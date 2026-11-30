@@ -15,6 +15,7 @@ Dokumentasi aturan, arsitektur, dan spesifikasi lengkap tersedia di folder [docs
   * Helper CLI untuk Antigravity Hooks (`scripts/antigravity-hook.sh`).
   * MCP Server stdio (`mcp/darkdev-mcp-server.mjs`) dengan tools `darkdev_set_state`, `darkdev_say`, `darkdev_notify`, `darkdev_activity`, `darkdev_attention`, dan `darkdev_agent_result`.
 * **Silent Mode & Finish Notification:** Toggle dari System Tray / klik kanan untuk membungkam TTS & SFX otomatis (bubble tetap tampil). Saat tugas berhasil, `assets/sfx/finish.wav` tetap diputar sebagai notifikasi penyelesaian.
+* **Silent Hours Otomatis:** Klik kanan Darkdev → **Focus & Schedule...** untuk mengatur jadwal senyap (mis. `22:00–08:00`, pilih hari, dukungan lintas tengah malam). Tersedia Snooze 1 jam dan Skip malam ini dari tray; jadwal disimpan di `focus.json`.
 * **Interaksi Teks & Suara Kucing:**
   * *Quick Prompt* melayang via **double-click** pada Darkdev atau *Global Hotkey* **`Cmd/Ctrl + Shift + D`**.
   * *Push-to-Talk* mikrofon (`cpal`) + STT cloud (Gemini / OpenAI Whisper).
@@ -40,8 +41,16 @@ npm run tauri dev
   npm run tauri build
   ```
   Output: `src-tauri/target/release/bundle/msi/*.msi` dan `src-tauri/target/release/bundle/nsis/*-setup.exe`.
+* **Linux (`.deb`, `.rpm`, `.AppImage` — jalankan di mesin Linux):**
+  ```bash
+  sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file \
+    libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev
+  npm run tauri build
+  ```
+  Output: `src-tauri/target/release/bundle/deb/*.deb`, `.../rpm/*.rpm`, dan `.../appimage/*.AppImage`.
+  Untuk ikon tray di GNOME, pastikan `libayatana-appindicator3-1` terpasang dan ekstensi **AppIndicator** aktif. Penempatan window absolut dan global shortcut hanya andal di sesi **X11**; Wayland membatasi keduanya.
 
-> **Catatan:** Tauri tidak bisa membuat installer Windows dari macOS/Linux. `"targets": "all"` hanya menghasilkan format untuk OS host. Gunakan mesin Windows, atau jalankan workflow **Build Windows Installer** (`.github/workflows/build-windows.yml`) dari tab **Actions** di GitHub — installer akan tersedia sebagai artifact `darkdev-windows-installers`.
+> **Catatan:** Tauri tidak bisa membuat installer Windows/Linux dari macOS. `"targets": "all"` hanya menghasilkan format untuk OS host. Gunakan mesin sesuai OS, atau jalankan workflow **Build Windows Installer** / **Build Linux Installer** (`.github/workflows/`) dari tab **Actions** di GitHub — installer tersedia sebagai artifact `darkdev-windows-installers` / `darkdev-linux-installers`.
 
 ---
 

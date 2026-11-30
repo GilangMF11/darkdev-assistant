@@ -1,6 +1,9 @@
 pub mod actions;
+pub mod active_window;
 pub mod ai;
 pub mod audio;
+pub mod focus;
+pub mod memory;
 pub mod platform;
 pub mod server;
 pub mod state;
@@ -8,6 +11,8 @@ pub mod tray;
 
 use crate::audio::voice_fx::CatSfx;
 use crate::audio::{new_shared_audio_engine, speak_with_cat_voice_async, SharedAudioEngine};
+use crate::focus::{FocusConfig, FocusManager};
+use crate::memory::{new_shared_chat_memory, SharedChatMemory};
 use crate::server::{ChatResponsePayload, ServerHub};
 use crate::state::{
     new_shared_state, PetSettings, PetState, SharedAppState, StateChangedPayload,
@@ -38,6 +43,48 @@ fn get_current_state(shared: State<'_, SharedAppState>) -> Result<PetState, Stri
         .lock()
         .map_err(|_| "State lock poisoned".to_string())?;
     Ok(guard.current())
+}
+
+#[tauri::command]
+fn get_active_app(
+    shared: State<'_, SharedAppState>,
+) -> Result<Option<active_window::ActiveApp>, String> {
+    let guard = shared
+        .lock()
+        .map_err(|_| "State lock poisoned".to_string())?;
+    Ok(guard.active_app())
+}
+
+#[tauri::command]
+fn get_accessibility_permission() -> bool {
+    active_window::is_accessibility_trusted()
+}
+
+#[tauri::command]
+fn open_accessibility_settings() -> Result<(), String> {
+    active_window::open_accessibility_settings()
+}
+
+#[tauri::command]
+fn set_window_title_context(
+    app: AppHandle,
+    shared: State<'_, SharedAppState>,
+    enabled: bool,
+) -> Result<PetSettings, String> {
+    let (changed, settings) = {
+        let mut guard = shared
+            .lock()
+            .map_err(|_| "State lock poisoned".to_string())?;
+        let changed = guard.set_window_title_context(enabled);
+        (changed, guard.settings())
+    };
+
+    if changed {
+        platform::save_persisted_settings(&app, settings)?;
+        app.emit(EVENT_SETTINGS_CHANGED, settings)
+            .map_err(|err| format!("Gagal memancarkan event settings: {err}"))?;
+    }
+    Ok(settings)
 }
 
 #[tauri::command]
@@ -135,6 +182,78 @@ fn set_silent_mode(
 }
 
 #[tauri::command]
+fn focus_get_config(focus_state: State<'_, Arc<FocusManager>>) -> FocusConfig {
+    focus_state.config()
+}
+
+#[tauri::command]
+fn focus_get_status(focus_state: State<'_, Arc<FocusManager>>) -> focus::FocusStatus {
+    focus_state.status()
+}
+
+#[tauri::command]
+fn focus_save_config(
+    app: AppHandle,
+    shared: State<'_, SharedAppState>,
+    focus_state: State<'_, Arc<FocusManager>>,
+    config: FocusConfig,
+) -> Result<focus::FocusStatus, String> {
+    focus::apply_config(&app, shared.inner(), focus_state.inner(), config)
+}
+
+#[tauri::command]
+fn focus_snooze(
+    app: AppHandle,
+    shared: State<'_, SharedAppState>,
+    focus_state: State<'_, Arc<FocusManager>>,
+    minutes: Option<u32>,
+) -> Result<focus::FocusStatus, String> {
+    focus::snooze(
+        &app,
+        shared.inner(),
+        focus_state.inner(),
+        minutes.unwrap_or(60),
+    )
+}
+
+#[tauri::command]
+fn focus_skip_today(
+    app: AppHandle,
+    shared: State<'_, SharedAppState>,
+    focus_state: State<'_, Arc<FocusManager>>,
+) -> Result<focus::FocusStatus, String> {
+    focus::skip_tonight(&app, shared.inner(), focus_state.inner())
+}
+
+#[tauri::command]
+fn chat_clear_memory(app: AppHandle, memory: State<'_, SharedChatMemory>) -> Result<(), String> {
+    let mut guard = memory
+        .lock()
+        .map_err(|_| "Memory lock poisoned".to_string())?;
+    guard.clear();
+    drop(guard);
+
+    let _ = app.emit(
+        EVENT_CHAT_RESPONSE,
+        ChatResponsePayload {
+            text: "Memori chat dibersihkan.".to_string(),
+            duration_ms: 3000,
+        },
+    );
+    Ok(())
+}
+
+#[tauri::command]
+fn chat_memory_status(
+    memory: State<'_, SharedChatMemory>,
+) -> Result<memory::ChatMemoryStatus, String> {
+    memory
+        .lock()
+        .map(|guard| guard.status())
+        .map_err(|_| "Memory lock poisoned".to_string())
+}
+
+#[tauri::command]
 fn set_ui_interactive(
     window: WebviewWindow,
     shared: State<'_, SharedAppState>,
@@ -193,6 +312,27 @@ fn try_handle_local_action(
             ),
             Err(err) => (format!("Meow? {err}"), CatSfx::Purr),
         },
+        actions::LocalAction::CloseApp(app_name) => match actions::close_application(&app_name) {
+            Ok(resolved) => (
+                format!("Meow! Menutup {}...", resolved.display_name),
+                CatSfx::Mew,
+            ),
+            Err(err) => (format!("Meow? {err}"), CatSfx::Purr),
+        },
+        actions::LocalAction::Media(cmd) => match actions::execute_media_command(cmd) {
+            Ok(msg) => (msg.to_string(), CatSfx::Mew),
+            Err(err) => (format!("Meow? {err}"), CatSfx::Purr),
+        },
+        actions::LocalAction::Suggest { input, suggestions } => {
+            let message = if suggestions.is_empty() {
+                format!(
+                    "Meow? Aku belum kenal '{input}'. Coba 'buka <nama app>' atau 'buka <url>'."
+                )
+            } else {
+                format!("Meow? Maksudmu: {}?", suggestions.join(" / "))
+            };
+            (message, CatSfx::Purr)
+        }
     };
 
     let _ = app.emit(
@@ -246,16 +386,22 @@ fn dispatch_ai_prompt(
     shared: SharedAppState,
     hub: Arc<ServerHub>,
     audio: SharedAudioEngine,
+    memory: SharedChatMemory,
     prompt: String,
 ) {
     hub.broadcast_user_prompt(&prompt);
 
-    let (changed, current) = match shared.lock() {
+    let history = memory
+        .lock()
+        .map(|mut guard| guard.snapshot())
+        .unwrap_or_default();
+
+    let (changed, current, active_app) = match shared.lock() {
         Ok(mut guard) => {
             let changed = guard.set_state(PetState::Working);
-            (changed, guard.current())
+            (changed, guard.current(), guard.active_app())
         }
-        Err(_) => (false, PetState::Idle),
+        Err(_) => (false, PetState::Idle, None),
     };
     if changed {
         let _ = emit_state(&app, current, Some("user-prompt".to_string()));
@@ -270,8 +416,12 @@ fn dispatch_ai_prompt(
     );
 
     tauri::async_runtime::spawn(async move {
-        match ai::ask_gemini(&prompt).await {
+        match ai::ask_gemini(&prompt, &history, active_app.as_ref()).await {
             Ok(answer) => {
+                if let Ok(mut guard) = memory.lock() {
+                    guard.push_exchange(&prompt, &answer);
+                }
+
                 let duration_ms = server::compute_bubble_duration_ms(&answer, None);
                 let _ = app.emit(
                     EVENT_CHAT_RESPONSE,
@@ -280,14 +430,40 @@ fn dispatch_ai_prompt(
                         duration_ms,
                     },
                 );
-                speak_with_cat_voice_async(
-                    app,
-                    shared,
-                    answer,
-                    CatSfx::Auto,
-                    audio.voice_config,
-                    false,
-                );
+
+                // When audio is muted, the TTS thread returns early and never
+                // transitions back to Idle. Restore the state explicitly so the
+                // pet does not stay in WORKING after answering.
+                let muted = shared
+                    .lock()
+                    .map(|guard| guard.is_audio_suppressed())
+                    .unwrap_or(false);
+
+                if muted {
+                    let restored = shared
+                        .lock()
+                        .map(|mut guard| {
+                            if guard.current() == PetState::Working {
+                                guard.set_state(PetState::Idle)
+                            } else {
+                                false
+                            }
+                        })
+                        .unwrap_or(false);
+                    if restored {
+                        let _ =
+                            emit_state(&app, PetState::Idle, Some("ai-answer-silent".to_string()));
+                    }
+                } else {
+                    speak_with_cat_voice_async(
+                        app,
+                        shared,
+                        answer,
+                        CatSfx::Auto,
+                        audio.voice_config,
+                        false,
+                    );
+                }
             }
             Err(err) => {
                 let _ = app.emit(
@@ -315,6 +491,7 @@ fn send_user_prompt(
     shared: State<'_, SharedAppState>,
     hub: State<'_, Arc<ServerHub>>,
     audio: State<'_, SharedAudioEngine>,
+    memory: State<'_, SharedChatMemory>,
     text: String,
 ) -> Result<(), String> {
     let trimmed = text.trim();
@@ -332,6 +509,7 @@ fn send_user_prompt(
         shared.inner().clone(),
         hub.inner().clone(),
         audio.inner().clone(),
+        memory.inner().clone(),
         trimmed.to_string(),
     );
     Ok(())
@@ -348,6 +526,7 @@ async fn stop_voice_capture(
     shared: State<'_, SharedAppState>,
     hub: State<'_, Arc<ServerHub>>,
     audio: State<'_, SharedAudioEngine>,
+    memory: State<'_, SharedChatMemory>,
 ) -> Result<String, String> {
     let clip = audio.mic.stop()?;
     match audio::mic::transcribe_wav(&clip).await {
@@ -360,6 +539,7 @@ async fn stop_voice_capture(
                 shared.inner().clone(),
                 hub.inner().clone(),
                 audio.inner().clone(),
+                memory.inner().clone(),
                 transcript.clone(),
             );
             Ok(transcript)
@@ -634,6 +814,7 @@ pub fn run() {
         )
         .manage(shared_state)
         .manage(audio_engine)
+        .manage(new_shared_chat_memory())
         .setup(move |app| {
             let handle = app.handle().clone();
             platform::load_dotenv(Some(&handle));
@@ -642,10 +823,24 @@ pub fn run() {
                 if let Ok(mut guard) = setup_state.lock() {
                     guard.set_autonomous_movement(saved.autonomous_movement);
                     guard.set_silent_mode(saved.silent_mode);
+                    guard.set_window_title_context(saved.window_title_context);
                 }
             }
 
-            tray::setup_tray(&handle, setup_state.clone())?;
+            let focus_config = platform::load_focus_config(&handle).unwrap_or_default();
+            let focus_manager = Arc::new(focus::FocusManager::new(focus_config));
+            app.manage(focus_manager.clone());
+
+            if let Err(err) =
+                tray::setup_tray(&handle, setup_state.clone(), focus_manager.clone())
+            {
+                // Keep the pet running even when the tray backend is unavailable.
+                eprintln!(
+                    "Peringatan: gagal membuat tray icon: {err}. Di Linux pastikan libayatana-appindicator3 terpasang dan ekstensi AppIndicator aktif (GNOME)."
+                );
+            }
+
+            focus::start_focus_engine(handle.clone(), setup_state.clone(), focus_manager.clone());
 
             // Start local HTTP/WebSocket event server for Antigravity hooks & MCP
             let hub = server::start_local_server(handle.clone(), setup_state.clone());
@@ -654,7 +849,7 @@ pub fn run() {
             // Register global shortcut (Cmd/Ctrl + Shift + D) for Quick Prompt
             if let Err(err) = app.global_shortcut().register(GLOBAL_PROMPT_SHORTCUT) {
                 eprintln!(
-                    "Peringatan: gagal mendaftarkan global shortcut {GLOBAL_PROMPT_SHORTCUT}: {err}"
+                    "Peringatan: gagal mendaftarkan global shortcut {GLOBAL_PROMPT_SHORTCUT}: {err}. Kemungkinan sudah dipakai aplikasi lain; gunakan tray 'Quick Prompt' atau double-click Darkdev. Di Linux, global shortcut hanya bekerja di X11."
                 );
             }
 
@@ -664,17 +859,29 @@ pub fn run() {
                 spawn_autonomous_movement_loop(handle.clone(), window, setup_state.clone());
             }
 
+            active_window::spawn_active_window_monitor(handle.clone(), setup_state.clone());
             spawn_auto_sleep_monitor(handle, setup_state.clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_current_state,
+            get_active_app,
+            get_accessibility_permission,
+            open_accessibility_settings,
             get_settings,
             get_ai_config,
             save_ai_config,
             set_pet_state,
             set_autonomous_movement,
             set_silent_mode,
+            set_window_title_context,
+            focus_get_config,
+            focus_get_status,
+            focus_save_config,
+            focus_snooze,
+            focus_skip_today,
+            chat_clear_memory,
+            chat_memory_status,
             set_ui_interactive,
             touch_activity,
             open_app,

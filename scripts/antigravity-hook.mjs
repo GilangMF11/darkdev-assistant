@@ -43,8 +43,24 @@ async function readStdinJson() {
   if (process.stdin.isTTY) return {};
 
   const chunks = [];
-  for await (const chunk of process.stdin) {
-    chunks.push(chunk);
+  // Never let a hook hang if the runner keeps stdin open. Proceed with whatever
+  // arrived after a short grace period so Stop can always restore the pet to idle.
+  const timer = setTimeout(() => {
+    try {
+      process.stdin.destroy();
+    } catch {
+      // ignore: we only need to release the stream
+    }
+  }, 800);
+
+  try {
+    for await (const chunk of process.stdin) {
+      chunks.push(chunk);
+    }
+  } catch {
+    // stdin was destroyed by the timeout; use the partial payload
+  } finally {
+    clearTimeout(timer);
   }
 
   const raw = Buffer.concat(chunks).toString("utf8").trim();

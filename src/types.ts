@@ -10,6 +10,24 @@ export interface StateChangedPayload {
 export interface PetSettings {
   autonomousMovement: boolean;
   silentMode: boolean;
+  windowTitleContext: boolean;
+}
+
+export type AppCategory =
+  | "coding"
+  | "browser"
+  | "meeting"
+  | "communication"
+  | "design"
+  | "media"
+  | "other";
+
+export interface ActiveApp {
+  name: string;
+  bundleId?: string;
+  pid: number;
+  category: AppCategory;
+  windowTitle?: string;
 }
 
 export interface AudioAmplitudePayload {
@@ -35,6 +53,27 @@ export interface AgentResultPayload {
   status: "success" | "error";
   summary: string;
   duration_ms: number;
+}
+
+export interface SilentHoursConfig {
+  enabled: boolean;
+  start: string;
+  end: string;
+  days: number[];
+  allowFinishSound: boolean;
+}
+
+export interface FocusConfig {
+  silentHours: SilentHoursConfig;
+}
+
+export interface FocusStatus {
+  silentHoursActive: boolean;
+  silentHoursEnabled: boolean;
+  allowFinishSound: boolean;
+  until?: string | null;
+  snoozeUntil?: string | null;
+  reason?: string | null;
 }
 
 export interface AiConfig {
@@ -67,3 +106,5 @@ export const EVENT_OPEN_SETTINGS = "darkdev://open-settings";
 export const EVENT_ACTIVITY_CHANGED = "darkdev://activity-changed";
 export const EVENT_ATTENTION = "darkdev://attention";
 export const EVENT_AGENT_RESULT = "darkdev://agent-result";
+export const EVENT_FOCUS_STATUS = "darkdev://focus-status";
+export const EVENT_ACTIVE_APP_CHANGED = "darkdev://active-app-changed";

@@ -60,3 +60,14 @@ Roadmap ini memecah pengembangan menjadi 5 fase berurutan sesuai PRD Bagian 8. S
 - [x] Silent Mode (System Tray + context menu) yang membungkam TTS/SFX otomatis, dipersist ke `settings.json`.
 - [x] Notifikasi penyelesaian `assets/sfx/finish.wav` yang selalu diputar saat `status: "success"`, termasuk di Silent Mode.
 - [ ] **DoD Fase 6:** Aktivitas agent tampil real-time, sesi sukses/gagal memicu bubble + SFX yang berbeda, dan alert perhatian muncul saat agent menunggu persetujuan *(verifikasi runtime via `npm run tauri dev` + `agy`)*.
+
+---
+
+## Fase 7: Fokus & Jadwal (Milestone 1 — Silent Hours)
+- [x] `FocusConfig` + persistensi `focus.json` (`src-tauri/src/focus.rs`, `platform.rs`).
+- [x] Evaluasi jadwal lokal: rentang lintas tengah malam, filter hari, DST-safe, evaluasi saat start/resume.
+- [x] Integrasi DND terjadwal ke gating audio (`AppState::is_audio_suppressed`, `allow_finish_notification`) + kebijakan `finish.wav`.
+- [x] Tray: toggle jadwal, Snooze 1 jam, Skip malam ini; tooltip status (macOS/Windows).
+- [x] Settings UI **Focus & Schedule** + badge bulan di jendela + event `darkdev://focus-status`.
+- [x] Unit test batas waktu (same-day, overnight, filter hari, override, skip).
+- [x] **DoD Fase 7:** Audio otomatis mati sesuai jadwal, kembali normal di batas akhir, snooze/skip bekerja, dan unit test lulus *(terverifikasi: `/health` menunjukkan `scheduled_silent`/`audio_suppressed` aktif & nonaktif sesuai jadwal)*.

@@ -13,7 +13,7 @@ Backend Rust menjalankan server HTTP/WebSocket lokal menggunakan `axum` di:
 ### Endpoint HTTP REST
 | Method | Endpoint | Request Body (JSON) | Fungsi |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/health` | — | Cek status server, state, `silent_mode`, dan `autonomous_movement` Darkdev. |
+| `GET` | `/health` | — | Cek status server, state, `silent_mode`, `scheduled_silent`, `audio_suppressed`, dan `autonomous_movement` Darkdev. |
 | `POST` | `/event/state` | `{ "state": "idle" \| "working" \| "talking" \| "sleep", "reason"?: string }` | Mengubah state Darkdev berdasarkan sinyal hook Antigravity. |
 | `POST` | `/event/speak` | `{ "text": string, "voice"?: boolean, "sfx"?: "mew" \| "purr" \| "auto" }` | Menampilkan *speech bubble* dan (opsional) memutar suara Cute Cat TTS. |
 | `POST` | `/event/notify` | `{ "message": string, "duration_ms"?: number }` | Menampilkan notifikasi singkat di atas kepala Darkdev tanpa mengubah state permanen. |

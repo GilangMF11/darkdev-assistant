@@ -22,6 +22,16 @@
         ></div>
       </div>
 
+      <!-- Silent Hours Badge -->
+      <div
+        id="focus-badge"
+        title="Silent Hours"
+        class="hidden absolute left-2 top-2 z-10 flex items-center gap-1 rounded-full border border-cyan-400/40 bg-slate-950/80 px-2 py-0.5 text-[10px] text-cyan-200 shadow-md shadow-cyan-500/20 backdrop-blur-md"
+      >
+        <span>🌙</span>
+        <span id="focus-badge-text" class="max-w-[120px] truncate">Silent Hours</span>
+      </div>
+
       <!-- Darkdev Character Canvas -->
       <canvas id="darkdev-canvas" width="260" height="260" class="mt-8"></canvas>
 
@@ -102,6 +112,18 @@
           Settings (AI &amp; Key)
         </button>
         <button
+          id="open-focus-btn"
+          class="w-full rounded-md px-2 py-1 text-left text-slate-200 hover:bg-cyan-500/20"
+        >
+          Focus &amp; Schedule...
+        </button>
+        <button
+          id="clear-memory-btn"
+          class="w-full rounded-md px-2 py-1 text-left text-slate-200 hover:bg-cyan-500/20"
+        >
+          Clear Chat Memory
+        </button>
+        <button
           id="toggle-autonomous-btn"
           class="w-full rounded-md px-2 py-1 text-left text-cyan-300 hover:bg-cyan-500/20"
         >
@@ -180,7 +202,7 @@
           />
         </label>
 
-        <label class="mb-3 block">
+        <label class="mb-2 block">
           <span class="mb-1 block text-[10px] text-slate-300">Voice TTS (macOS)</span>
           <input
             id="setting-tts-voice"
@@ -190,6 +212,27 @@
           />
         </label>
 
+        <div class="mb-3 rounded-lg border border-slate-800 bg-slate-900/60 p-2">
+          <label class="flex items-center gap-2 text-[11px] text-slate-200">
+            <input
+              id="setting-window-title-context"
+              type="checkbox"
+              class="accent-cyan-400"
+            />
+            <span>Baca judul window aktif (Level 2)</span>
+          </label>
+          <div class="mt-1 flex items-center justify-between gap-2 text-[10px] text-slate-400">
+            <span id="accessibility-status-text">Izin Accessibility: mengecek...</span>
+            <button
+              id="open-accessibility-btn"
+              type="button"
+              class="hidden text-cyan-400 hover:underline"
+            >
+              Buka Settings
+            </button>
+          </div>
+        </div>
+
         <div class="flex items-center justify-end gap-1.5">
           <button
             id="settings-cancel-btn"
@@ -198,6 +241,101 @@
           >
             Batal
           </button>
+          <button
+            type="submit"
+            class="rounded-lg bg-cyan-500/25 px-3 py-1 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/40"
+          >
+            Simpan
+          </button>
+        </div>
+      </form>
+
+      <!-- Focus & Schedule Modal -->
+      <form
+        id="focus-panel"
+        class="hidden absolute inset-x-3 top-6 z-40 rounded-2xl border border-cyan-400/60 bg-slate-950/95 p-3 text-xs text-slate-100 shadow-2xl shadow-cyan-500/25 backdrop-blur-md"
+      >
+        <div class="mb-2 flex items-center justify-between">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-cyan-400">
+            Focus &amp; Schedule
+          </span>
+          <button
+            id="focus-close-btn"
+            type="button"
+            class="rounded px-1.5 py-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+          >
+            ✕
+          </button>
+        </div>
+
+        <p
+          id="focus-status-text"
+          class="mb-2 rounded-lg border border-slate-700 bg-slate-900/70 px-2 py-1 text-[10px] text-slate-300"
+        >
+          Silent Hours: nonaktif
+        </p>
+
+        <label class="mb-2 flex items-center gap-2">
+          <input id="focus-silent-enabled" type="checkbox" class="accent-cyan-400" />
+          <span>Silent Hours otomatis</span>
+        </label>
+
+        <div class="mb-2 grid grid-cols-2 gap-2">
+          <label class="block">
+            <span class="mb-1 block text-[10px] text-slate-300">Mulai</span>
+            <input
+              id="focus-start"
+              type="time"
+              value="22:00"
+              class="w-full rounded-lg border border-slate-700 bg-slate-900/90 px-2 py-1.5 text-xs text-cyan-50 outline-none focus:border-cyan-400"
+            />
+          </label>
+          <label class="block">
+            <span class="mb-1 block text-[10px] text-slate-300">Selesai</span>
+            <input
+              id="focus-end"
+              type="time"
+              value="08:00"
+              class="w-full rounded-lg border border-slate-700 bg-slate-900/90 px-2 py-1.5 text-xs text-cyan-50 outline-none focus:border-cyan-400"
+            />
+          </label>
+        </div>
+
+        <div class="mb-2">
+          <span class="mb-1 block text-[10px] text-slate-300">Hari aktif</span>
+          <div class="flex flex-wrap gap-x-2 gap-y-1 text-[10px] text-slate-200">
+            <label class="flex items-center gap-1"><input type="checkbox" name="focus-day" value="0" class="accent-cyan-400" />Sen</label>
+            <label class="flex items-center gap-1"><input type="checkbox" name="focus-day" value="1" class="accent-cyan-400" />Sel</label>
+            <label class="flex items-center gap-1"><input type="checkbox" name="focus-day" value="2" class="accent-cyan-400" />Rab</label>
+            <label class="flex items-center gap-1"><input type="checkbox" name="focus-day" value="3" class="accent-cyan-400" />Kam</label>
+            <label class="flex items-center gap-1"><input type="checkbox" name="focus-day" value="4" class="accent-cyan-400" />Jum</label>
+            <label class="flex items-center gap-1"><input type="checkbox" name="focus-day" value="5" class="accent-cyan-400" />Sab</label>
+            <label class="flex items-center gap-1"><input type="checkbox" name="focus-day" value="6" class="accent-cyan-400" />Min</label>
+          </div>
+        </div>
+
+        <label class="mb-3 flex items-center gap-2">
+          <input id="focus-allow-finish" type="checkbox" class="accent-cyan-400" />
+          <span>Izinkan finish.wav saat Silent Hours</span>
+        </label>
+
+        <div class="flex items-center justify-between gap-1.5">
+          <div class="flex gap-1.5">
+            <button
+              id="focus-snooze-btn"
+              type="button"
+              class="rounded-lg border border-slate-700 px-2 py-1 text-[10px] text-slate-300 hover:bg-slate-800"
+            >
+              Snooze 1j
+            </button>
+            <button
+              id="focus-skip-btn"
+              type="button"
+              class="rounded-lg border border-slate-700 px-2 py-1 text-[10px] text-slate-300 hover:bg-slate-800"
+            >
+              Skip malam ini
+            </button>
+          </div>
           <button
             type="submit"
             class="rounded-lg bg-cyan-500/25 px-3 py-1 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/40"

@@ -101,6 +101,7 @@ flowchart LR
 | `darkdev://activity-changed` | `{ "activity": string, "state": PetState }` | Menampilkan aktivitas granular agent pada indikator aktivitas bawah karakter. |
 | `darkdev://attention` | `{ "reason": string, "tool"?: string }` | Menampilkan bubble peringatan saat agent butuh perhatian pengguna. |
 | `darkdev://agent-result` | `{ "status": "success" \| "error", "summary": string, "duration_ms": number }` | Menampilkan hasil akhir tugas agent (bubble hijau/merah + SFX). |
+| `darkdev://focus-status` | `{ "silentHoursActive": bool, "silentHoursEnabled": bool, "allowFinishSound": bool, "until"?: string, "snoozeUntil"?: string, "reason"?: string }` | Status Silent Hours / DND terjadwal. |
 | `darkdev://audio-amplitude` | `{ "level": number }` (`0.0` – `1.0`) | Dipancarkan saat mode `TALKING` untuk menggerakkan animasi mulut (*lip-sync*). |
 | `darkdev://toggle-prompt` | `{}` | Dipicu oleh Global Shortcut untuk membuka/menutup *Quick Prompt*. |
 
@@ -114,6 +115,9 @@ flowchart LR
 | `get_current_state` | — | Mengambil state awal saat frontend selesai dimuat. |
 | `get_settings` / `set_autonomous_movement` | `enabled?: bool` | Membaca/mengubah pengaturan pet (auto-walk). |
 | `set_silent_mode` | `enabled: bool` | Mengaktifkan/menonaktifkan Silent Mode (membungkam TTS & SFX otomatis). Dipersist ke `settings.json`. |
+| `focus_get_config` / `focus_save_config` | `config?: FocusConfig` | Membaca/menyimpan jadwal Silent Hours (`focus.json`). |
+| `focus_get_status` | — | Status Silent Hours aktif, `until`, dan snooze. |
+| `focus_snooze` / `focus_skip_today` | `minutes?: u32` | Override sementara Silent Hours. |
 
 ---
 

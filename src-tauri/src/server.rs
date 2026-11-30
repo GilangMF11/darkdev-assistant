@@ -1,3 +1,4 @@
+use crate::active_window::ActiveApp;
 use crate::audio::speak_with_cat_voice_async;
 use crate::audio::voice_fx::{CatSfx, CatVoiceConfig};
 use crate::state::{
@@ -90,7 +91,11 @@ struct HealthResponse {
     state: PetState,
     port: u16,
     silent_mode: bool,
+    scheduled_silent: bool,
+    audio_suppressed: bool,
     autonomous_movement: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    active_app: Option<ActiveApp>,
 }
 
 #[derive(Debug, Serialize)]
@@ -257,25 +262,31 @@ pub fn start_local_server(app: AppHandle, shared_state: SharedAppState) -> Arc<S
 }
 
 async fn handle_health(State(hub): State<Arc<ServerHub>>) -> impl IntoResponse {
-    let (current, silent_mode, autonomous_movement) = hub
-        .shared_state
-        .lock()
-        .map(|guard| {
-            let settings = guard.settings();
-            (
-                guard.current(),
-                settings.silent_mode,
-                settings.autonomous_movement,
-            )
-        })
-        .unwrap_or((PetState::Idle, false, false));
+    let (current, silent_mode, scheduled_silent, audio_suppressed, autonomous_movement, active_app) =
+        hub.shared_state
+            .lock()
+            .map(|guard| {
+                let settings = guard.settings();
+                (
+                    guard.current(),
+                    settings.silent_mode,
+                    guard.is_scheduled_silent(),
+                    guard.is_audio_suppressed(),
+                    settings.autonomous_movement,
+                    guard.active_app(),
+                )
+            })
+            .unwrap_or((PetState::Idle, false, false, false, false, None));
 
     Json(HealthResponse {
         status: "ok",
         state: current,
         port: hub.port,
         silent_mode,
+        scheduled_silent,
+        audio_suppressed,
         autonomous_movement,
+        active_app,
     })
 }
 
@@ -412,17 +423,9 @@ fn publish_agent_result(hub: &ServerHub, status: &str, raw_summary: Option<Strin
     );
     hub.broadcast_agent_result(status, &summary);
 
-    if is_error {
-        crate::audio::play_cat_sfx_async(
-            hub.app.clone(),
-            hub.shared_state.clone(),
-            CatSfx::Purr,
-            false,
-        );
-    } else {
-        // Success always plays the completion notification, even in silent mode.
-        crate::audio::play_finish_notification_async(hub.app.clone());
-    }
+    // Always play finish.wav when a session/task ends (follows active DND policy:
+    // manual silent allows it, scheduled Silent Hours makes it configurable).
+    crate::audio::play_finish_notification_async(hub.app.clone(), hub.shared_state.clone());
 }
 
 fn trigger_speak(

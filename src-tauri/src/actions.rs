@@ -6,11 +6,130 @@ pub struct ResolvedApp {
     pub launch_target: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaCommand {
+    PlayPause,
+    Next,
+    Previous,
+    Mute,
+    Unmute,
+    VolumeUp,
+    VolumeDown,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LocalAction {
-    OpenUrl { display: String, url: String },
+    OpenUrl {
+        display: String,
+        url: String,
+    },
     OpenApp(String),
+    CloseApp(String),
+    Media(MediaCommand),
+    Suggest {
+        input: String,
+        suggestions: Vec<String>,
+    },
 }
+
+const SITE_SHORTCUTS: &[(&str, &str, &str)] = &[
+    ("youtube", "YouTube", "https://www.youtube.com"),
+    ("yt", "YouTube", "https://www.youtube.com"),
+    ("github", "GitHub", "https://github.com"),
+    ("gh", "GitHub", "https://github.com"),
+    ("google", "Google", "https://www.google.com"),
+    ("gmail", "Gmail", "https://mail.google.com"),
+    ("mail", "Gmail", "https://mail.google.com"),
+    ("chatgpt", "ChatGPT", "https://chatgpt.com"),
+    ("gpt", "ChatGPT", "https://chatgpt.com"),
+    ("claude", "Claude", "https://claude.ai"),
+    ("gemini", "Gemini", "https://gemini.google.com"),
+    ("linkedin", "LinkedIn", "https://www.linkedin.com"),
+    ("li", "LinkedIn", "https://www.linkedin.com"),
+    ("x", "X", "https://x.com"),
+    ("twitter", "X", "https://x.com"),
+    ("tw", "X", "https://x.com"),
+    ("facebook", "Facebook", "https://www.facebook.com"),
+    ("fb", "Facebook", "https://www.facebook.com"),
+    ("instagram", "Instagram", "https://www.instagram.com"),
+    ("ig", "Instagram", "https://www.instagram.com"),
+    ("reddit", "Reddit", "https://www.reddit.com"),
+    ("netflix", "Netflix", "https://www.netflix.com"),
+    (
+        "stackoverflow",
+        "Stack Overflow",
+        "https://stackoverflow.com",
+    ),
+    ("so", "Stack Overflow", "https://stackoverflow.com"),
+    ("gdocs", "Google Docs", "https://docs.google.com"),
+    ("docs", "Google Docs", "https://docs.google.com"),
+    ("gmaps", "Google Maps", "https://maps.google.com"),
+    ("maps", "Google Maps", "https://maps.google.com"),
+    ("gdrive", "Google Drive", "https://drive.google.com"),
+    ("drive", "Google Drive", "https://drive.google.com"),
+    ("gmeet", "Google Meet", "https://meet.google.com"),
+    ("meet", "Google Meet", "https://meet.google.com"),
+    ("gcal", "Google Calendar", "https://calendar.google.com"),
+    ("sheets", "Google Sheets", "https://sheets.google.com"),
+    ("slides", "Google Slides", "https://slides.google.com"),
+    (
+        "translate",
+        "Google Translate",
+        "https://translate.google.com",
+    ),
+    ("tiktok", "TikTok", "https://www.tiktok.com"),
+];
+
+const APP_ALIASES: &[&str] = &[
+    "safari",
+    "chrome",
+    "google chrome",
+    "firefox",
+    "arc",
+    "brave",
+    "edge",
+    "vscode",
+    "vs code",
+    "vsc",
+    "code",
+    "visual studio code",
+    "cursor",
+    "terminal",
+    "term",
+    "iterm",
+    "iterm2",
+    "warp",
+    "finder",
+    "file",
+    "files",
+    "notes",
+    "catatan",
+    "calculator",
+    "kalkulator",
+    "kalku",
+    "calc",
+    "calendar",
+    "kalender",
+    "settings",
+    "pengaturan",
+    "system settings",
+    "spotify",
+    "music",
+    "musik",
+    "slack",
+    "discord",
+    "figma",
+    "notion",
+    "whatsapp",
+    "wa",
+    "telegram",
+    "postman",
+    "xcode",
+    "explorer",
+    "notepad",
+    "cmd",
+    "powershell",
+];
 
 /// Parses natural Indonesian/English commands for opening URLs, searching the web,
 /// or launching local applications.
@@ -30,7 +149,38 @@ pub fn parse_local_action(prompt: &str) -> Option<LocalAction> {
 
     let lower = trimmed.to_ascii_lowercase();
 
-    // 2. Quick web search ("cari ...", "search ...", "google ...")
+    // 2. Media & system volume controls ("pause youtube", "play", "next", "mute", "volume naik", ...)
+    if let Some(media) = parse_media_command(&lower) {
+        return Some(LocalAction::Media(media));
+    }
+
+    // 3. Close application ("tutup chrome", "close spotify", "quit slack")
+    let close_prefixes = [
+        "tolong tutup aplikasi ",
+        "tolong tutup ",
+        "tutup aplikasi ",
+        "tutup ",
+        "please close app ",
+        "please close ",
+        "close app ",
+        "close ",
+        "quit ",
+    ];
+    for prefix in close_prefixes {
+        if lower.starts_with(prefix) {
+            let candidate = trimmed[prefix.len()..]
+                .trim()
+                .trim_matches(|c: char| matches!(c, '!' | '?' | '"' | '\''));
+            if !candidate.is_empty() {
+                if let Some(alias) = fuzzy_app_alias(candidate) {
+                    return Some(LocalAction::CloseApp(alias.to_string()));
+                }
+                return Some(LocalAction::CloseApp(candidate.to_string()));
+            }
+        }
+    }
+
+    // 4. Quick web search ("cari ...", "search ...", "google ...")
     let search_prefixes = ["cari di google ", "cari ", "search ", "google "];
     for prefix in search_prefixes {
         if lower.starts_with(prefix) {
@@ -84,6 +234,18 @@ pub fn parse_local_action(prompt: &str) -> Option<LocalAction> {
                 });
             }
 
+            if let Some(alias) = fuzzy_app_alias(candidate) {
+                return Some(LocalAction::OpenApp(alias.to_string()));
+            }
+
+            let suggestions = suggest_targets(candidate);
+            if !suggestions.is_empty() {
+                return Some(LocalAction::Suggest {
+                    input: candidate.to_string(),
+                    suggestions,
+                });
+            }
+
             return Some(LocalAction::OpenApp(candidate.to_string()));
         }
     }
@@ -91,20 +253,276 @@ pub fn parse_local_action(prompt: &str) -> Option<LocalAction> {
     None
 }
 
-fn resolve_site_shortcut(candidate: &str) -> Option<(String, String)> {
-    let key = candidate.trim().to_ascii_lowercase();
-    let (display, url) = match key.as_str() {
-        "youtube" | "yt" => ("YouTube", "https://www.youtube.com"),
-        "github" => ("GitHub", "https://github.com"),
-        "google" => ("Google", "https://www.google.com"),
-        "gmail" => ("Gmail", "https://mail.google.com"),
-        "chatgpt" => ("ChatGPT", "https://chatgpt.com"),
-        "gemini" => ("Gemini", "https://gemini.google.com"),
-        "linkedin" => ("LinkedIn", "https://www.linkedin.com"),
-        "x" | "twitter" => ("X", "https://x.com"),
-        _ => return None,
+fn parse_media_command(lower: &str) -> Option<MediaCommand> {
+    let mut cleaned = lower
+        .trim()
+        .trim_matches(|c: char| matches!(c, '!' | '?' | '.' | '"' | '\''))
+        .trim();
+
+    // Strip optional polite prefixes.
+    for polite in ["tolong ", "please ", "coba "] {
+        if let Some(rest) = cleaned.strip_prefix(polite) {
+            cleaned = rest.trim();
+            break;
+        }
+    }
+
+    // Strip trailing filler words.
+    for suffix in [" dong", " ya", " dulu", " sekarang"] {
+        if let Some(rest) = cleaned.strip_suffix(suffix) {
+            cleaned = rest.trim();
+        }
+    }
+
+    if matches!(
+        cleaned,
+        "mute" | "bisukan" | "matikan suara" | "senyapkan" | "mute suara" | "mute volume"
+    ) {
+        return Some(MediaCommand::Mute);
+    }
+
+    if matches!(
+        cleaned,
+        "unmute" | "nyalakan suara" | "aktifkan suara" | "bunyikan" | "unmute suara"
+    ) {
+        return Some(MediaCommand::Unmute);
+    }
+
+    if matches!(
+        cleaned,
+        "volume up"
+            | "volume naik"
+            | "naikkan volume"
+            | "besarkan volume"
+            | "besarkan suara"
+            | "keraskan suara"
+            | "keraskan volume"
+            | "tambah volume"
+    ) {
+        return Some(MediaCommand::VolumeUp);
+    }
+
+    if matches!(
+        cleaned,
+        "volume down"
+            | "volume turun"
+            | "turunkan volume"
+            | "kecilkan volume"
+            | "kecilkan suara"
+            | "pelankan suara"
+            | "pelankan volume"
+            | "kurangi volume"
+    ) {
+        return Some(MediaCommand::VolumeDown);
+    }
+
+    if matches!(
+        cleaned,
+        "next"
+            | "next track"
+            | "next song"
+            | "next video"
+            | "lagu selanjutnya"
+            | "video selanjutnya"
+            | "selanjutnya"
+            | "skip"
+            | "skip lagu"
+            | "skip video"
+            | "lewatkan"
+    ) {
+        return Some(MediaCommand::Next);
+    }
+
+    if matches!(
+        cleaned,
+        "prev"
+            | "previous"
+            | "previous track"
+            | "previous song"
+            | "lagu sebelumnya"
+            | "video sebelumnya"
+            | "sebelumnya"
+    ) {
+        return Some(MediaCommand::Previous);
+    }
+
+    let is_media_target = |rest: &str| {
+        let target = rest.trim();
+        target.is_empty()
+            || matches!(
+                target,
+                "youtube"
+                    | "yt"
+                    | "video"
+                    | "videonya"
+                    | "musik"
+                    | "musiknya"
+                    | "music"
+                    | "lagu"
+                    | "lagunya"
+                    | "spotify"
+                    | "media"
+                    | "netflix"
+                    | "audio"
+                    | "podcast"
+                    | "ini"
+            )
     };
-    Some((display.to_string(), url.to_string()))
+
+    for verb in ["pause", "jeda", "play", "resume", "lanjutkan", "putar"] {
+        if cleaned == verb {
+            return Some(MediaCommand::PlayPause);
+        }
+        if let Some(rest) = cleaned.strip_prefix(verb) {
+            if rest.starts_with(' ') && is_media_target(rest) {
+                return Some(MediaCommand::PlayPause);
+            }
+        }
+    }
+
+    for stop_verb in ["stop ", "berhenti ", "hentikan "] {
+        if let Some(rest) = cleaned.strip_prefix(stop_verb) {
+            if !rest.trim().is_empty() && is_media_target(rest) {
+                return Some(MediaCommand::PlayPause);
+            }
+        }
+    }
+
+    None
+}
+
+fn normalize_word(value: &str) -> String {
+    value
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+fn max_auto_distance(len: usize) -> usize {
+    match len {
+        0..=3 => 0,
+        4..=7 => 1,
+        8..=12 => 2,
+        _ => 3,
+    }
+}
+
+fn max_suggest_distance(len: usize) -> usize {
+    max_auto_distance(len) + 1
+}
+
+fn shares_initial(input: &str, candidate: &str) -> bool {
+    input.chars().next() == candidate.chars().next()
+}
+
+fn edit_distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    if a.is_empty() {
+        return b.len();
+    }
+    if b.is_empty() {
+        return a.len();
+    }
+
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    let mut curr = vec![0; b.len() + 1];
+
+    for (i, ca) in a.iter().enumerate() {
+        curr[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let cost = if ca == cb { 0 } else { 1 };
+            curr[j + 1] = (prev[j + 1] + 1).min(curr[j] + 1).min(prev[j] + cost);
+        }
+        std::mem::swap(&mut prev, &mut curr);
+    }
+
+    prev[b.len()]
+}
+
+fn resolve_site_shortcut(candidate: &str) -> Option<(String, String)> {
+    let input = normalize_word(candidate);
+    if input.is_empty() {
+        return None;
+    }
+
+    let threshold = max_auto_distance(input.chars().count());
+    let mut best: Option<(usize, &(&str, &str, &str))> = None;
+
+    for entry in SITE_SHORTCUTS {
+        let key = normalize_word(entry.0);
+        let distance = edit_distance(&input, &key);
+        if distance <= threshold
+            && shares_initial(&input, &key)
+            && best.is_none_or(|(best_distance, _)| distance < best_distance)
+        {
+            best = Some((distance, entry));
+        }
+    }
+
+    best.map(|(_, entry)| (entry.1.to_string(), entry.2.to_string()))
+}
+
+fn fuzzy_app_alias(candidate: &str) -> Option<&'static str> {
+    let input = normalize_word(candidate);
+    if input.is_empty() {
+        return None;
+    }
+
+    let threshold = max_auto_distance(input.chars().count());
+    APP_ALIASES
+        .iter()
+        .filter_map(|alias| {
+            let key = normalize_word(alias);
+            let distance = edit_distance(&input, &key);
+            (distance <= threshold && shares_initial(&input, &key)).then_some((distance, *alias))
+        })
+        .min_by_key(|(distance, _)| *distance)
+        .map(|(_, alias)| alias)
+}
+
+fn suggest_targets(candidate: &str) -> Vec<String> {
+    let input = normalize_word(candidate);
+    if input.is_empty() {
+        return Vec::new();
+    }
+
+    let threshold = max_suggest_distance(input.chars().count());
+    let mut scored: Vec<(usize, String)> = Vec::new();
+
+    for entry in SITE_SHORTCUTS {
+        let key = normalize_word(entry.0);
+        let distance = edit_distance(&input, &key);
+        if distance <= threshold && shares_initial(&input, &key) {
+            scored.push((distance, entry.1.to_string()));
+        }
+    }
+
+    for alias in APP_ALIASES {
+        let key = normalize_word(alias);
+        let distance = edit_distance(&input, &key);
+        if distance <= threshold && shares_initial(&input, &key) {
+            scored.push((distance, alias.to_string()));
+        }
+    }
+
+    scored.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.len().cmp(&b.1.len())));
+
+    let mut suggestions: Vec<String> = Vec::new();
+    for (_, label) in scored {
+        if suggestions
+            .iter()
+            .any(|existing| existing.eq_ignore_ascii_case(&label))
+        {
+            continue;
+        }
+        suggestions.push(label);
+        if suggestions.len() == 3 {
+            break;
+        }
+    }
+    suggestions
 }
 
 /// Validates and normalizes an http/https URL or bare domain (e.g. `github.com`, `localhost:3000`).
@@ -225,7 +643,7 @@ pub fn resolve_app_target(raw_name: &str) -> Result<ResolvedApp, String> {
         "arc" => Some(("Arc", "Arc")),
         "brave" => Some(("Brave Browser", "Brave Browser")),
         "edge" => Some(("Microsoft Edge", "Microsoft Edge")),
-        "vscode" | "vs code" | "code" | "visual studio code" => {
+        "vscode" | "vs code" | "vsc" | "code" | "visual studio code" => {
             Some(("Visual Studio Code", "Visual Studio Code"))
         }
         "cursor" => Some(("Cursor", "Cursor")),
@@ -234,7 +652,7 @@ pub fn resolve_app_target(raw_name: &str) -> Result<ResolvedApp, String> {
         "warp" => Some(("Warp", "Warp")),
         "finder" | "file" | "files" => Some(("Finder", "Finder")),
         "notes" | "catatan" => Some(("Notes", "Notes")),
-        "calculator" | "kalkulator" | "calc" => Some(("Calculator", "Calculator")),
+        "calculator" | "kalkulator" | "kalku" | "calc" => Some(("Calculator", "Calculator")),
         "calendar" | "kalender" => Some(("Calendar", "Calendar")),
         "settings" | "pengaturan" | "system settings" => {
             Some(("System Settings", "System Settings"))
@@ -257,13 +675,13 @@ pub fn resolve_app_target(raw_name: &str) -> Result<ResolvedApp, String> {
         "browser" | "edge" => Some(("Microsoft Edge", "msedge")),
         "chrome" | "google chrome" => Some(("Google Chrome", "chrome")),
         "firefox" => Some(("Firefox", "firefox")),
-        "vscode" | "vs code" | "code" | "visual studio code" => {
+        "vscode" | "vs code" | "vsc" | "code" | "visual studio code" => {
             Some(("Visual Studio Code", "code"))
         }
-        "terminal" | "cmd" | "powershell" => Some(("Windows Terminal", "wt")),
+        "terminal" | "term" | "cmd" | "powershell" => Some(("Windows Terminal", "wt")),
         "explorer" | "finder" | "files" => Some(("File Explorer", "explorer")),
         "notepad" | "notes" | "catatan" => Some(("Notepad", "notepad")),
-        "calculator" | "kalkulator" | "calc" => Some(("Calculator", "calc")),
+        "calculator" | "kalkulator" | "kalku" | "calc" => Some(("Calculator", "calc")),
         "spotify" => Some(("Spotify", "spotify")),
         "discord" => Some(("Discord", "discord")),
         _ => None,
@@ -328,9 +746,252 @@ pub fn open_application(raw_name: &str) -> Result<ResolvedApp, String> {
     }
 }
 
+/// Gracefully quits the resolved application.
+pub fn close_application(raw_name: &str) -> Result<ResolvedApp, String> {
+    let resolved = resolve_app_target(raw_name)?;
+
+    #[cfg(target_os = "macos")]
+    {
+        let escaped = resolved.launch_target.replace('"', "\\\"");
+        let script = format!("tell application \"{escaped}\" to quit");
+        let status = Command::new("/usr/bin/osascript")
+            .args(["-e", &script])
+            .status()
+            .map_err(|err| format!("Gagal menutup aplikasi: {err}"))?;
+        if status.success() {
+            Ok(resolved)
+        } else {
+            Err(format!("Gagal menutup aplikasi '{}'.", resolved.display_name))
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err(format!(
+            "Menutup aplikasi '{}' belum didukung di OS ini.",
+            resolved.display_name
+        ))
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod macos_media {
+    use std::ffi::{c_char, c_void};
+
+    const NX_SYSDEFINED: u32 = 14;
+    const NX_SUBTYPE_AUX_CONTROL_BUTTONS: i16 = 8;
+    const K_IO_HID_PARAM_CONNECT_TYPE: u32 = 1;
+    const K_NX_EVENT_DATA_VERSION: u32 = 2;
+
+    pub const NX_KEYTYPE_PLAY: i32 = 16;
+    pub const NX_KEYTYPE_NEXT: i32 = 17;
+    pub const NX_KEYTYPE_PREVIOUS: i32 = 18;
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct IOGPoint {
+        x: i16,
+        y: i16,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct NXCompoundEvent {
+        reserved: i16,
+        sub_type: i16,
+        data: [i32; 11],
+    }
+
+    #[link(name = "IOKit", kind = "framework")]
+    extern "C" {
+        fn IOServiceMatching(name: *const c_char) -> *mut c_void;
+        fn IOServiceGetMatchingService(main_port: u32, matching: *mut c_void) -> u32;
+        fn IOServiceOpen(
+            service: u32,
+            owning_task: u32,
+            conn_type: u32,
+            connect: *mut u32,
+        ) -> i32;
+        fn IOServiceClose(connect: u32) -> i32;
+        fn IOObjectRelease(object: u32) -> i32;
+        fn IOHIDPostEvent(
+            connect: u32,
+            event_type: u32,
+            location: IOGPoint,
+            event_data: *const NXCompoundEvent,
+            event_data_version: u32,
+            event_flags: u32,
+            options: u32,
+        ) -> i32;
+    }
+
+    extern "C" {
+        static mach_task_self_: u32;
+    }
+
+    pub fn post_aux_key(key_code: i32) -> Result<(), String> {
+        unsafe {
+            let matching = IOServiceMatching(b"IOHIDSystem\0".as_ptr() as *const c_char);
+            if matching.is_null() {
+                return Err("Gagal membuat matching dict IOHIDSystem.".to_string());
+            }
+
+            let service = IOServiceGetMatchingService(0, matching);
+            if service == 0 {
+                return Err("Service IOHIDSystem tidak ditemukan.".to_string());
+            }
+
+            let mut connect: u32 = 0;
+            let open_res = IOServiceOpen(
+                service,
+                mach_task_self_,
+                K_IO_HID_PARAM_CONNECT_TYPE,
+                &mut connect,
+            );
+            IOObjectRelease(service);
+
+            if open_res != 0 || connect == 0 {
+                return Err(format!(
+                    "Gagal membuka koneksi HID (kode {open_res}). Pastikan izin Accessibility aktif."
+                ));
+            }
+
+            let loc = IOGPoint { x: 0, y: 0 };
+            let mut down = NXCompoundEvent {
+                reserved: 0,
+                sub_type: NX_SUBTYPE_AUX_CONTROL_BUTTONS,
+                data: [0; 11],
+            };
+            down.data[0] = (key_code << 16) | (0x0A << 8);
+
+            let mut up = down;
+            up.data[0] = (key_code << 16) | (0x0B << 8);
+
+            let r1 = IOHIDPostEvent(
+                connect,
+                NX_SYSDEFINED,
+                loc,
+                &down,
+                K_NX_EVENT_DATA_VERSION,
+                0,
+                0,
+            );
+            let r2 = IOHIDPostEvent(
+                connect,
+                NX_SYSDEFINED,
+                loc,
+                &up,
+                K_NX_EVENT_DATA_VERSION,
+                0,
+                0,
+            );
+            IOServiceClose(connect);
+
+            if r1 == 0 && r2 == 0 {
+                Ok(())
+            } else {
+                Err("Gagal mengirim tombol media ke sistem.".to_string())
+            }
+        }
+    }
+}
+
+/// Executes a global media or system volume command (works with YouTube, Spotify, Apple Music, etc.).
+pub fn execute_media_command(cmd: MediaCommand) -> Result<&'static str, String> {
+    #[cfg(target_os = "macos")]
+    {
+        match cmd {
+            MediaCommand::PlayPause => {
+                macos_media::post_aux_key(macos_media::NX_KEYTYPE_PLAY)?;
+                Ok("Meow! Play/Pause media dikirim.")
+            }
+            MediaCommand::Next => {
+                macos_media::post_aux_key(macos_media::NX_KEYTYPE_NEXT)?;
+                Ok("Meow! Lanjut ke media berikutnya.")
+            }
+            MediaCommand::Previous => {
+                macos_media::post_aux_key(macos_media::NX_KEYTYPE_PREVIOUS)?;
+                Ok("Meow! Kembali ke media sebelumnya.")
+            }
+            MediaCommand::Mute => run_osascript("set volume output muted true")
+                .map(|_| "Meow! Suara sistem dimute."),
+            MediaCommand::Unmute => run_osascript("set volume output muted false")
+                .map(|_| "Meow! Suara sistem di-unmute."),
+            MediaCommand::VolumeUp => run_osascript(
+                "set volume output volume ((output volume of (get volume settings)) + 10)",
+            )
+            .map(|_| "Meow! Volume dinaikkan."),
+            MediaCommand::VolumeDown => run_osascript(
+                "set volume output volume ((output volume of (get volume settings)) - 10)",
+            )
+            .map(|_| "Meow! Volume diturunkan."),
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = cmd;
+        Err("Kontrol media sistem belum didukung di OS ini.".to_string())
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn run_osascript(script: &str) -> Result<(), String> {
+    let status = Command::new("/usr/bin/osascript")
+        .args(["-e", script])
+        .status()
+        .map_err(|err| format!("Gagal menjalankan kontrol sistem: {err}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("Perintah kontrol sistem gagal dijalankan.".to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_media_and_close_app_commands() {
+        assert_eq!(
+            parse_local_action("pause youtube"),
+            Some(LocalAction::Media(MediaCommand::PlayPause))
+        );
+        assert_eq!(
+            parse_local_action("Tolong jeda video dong!"),
+            Some(LocalAction::Media(MediaCommand::PlayPause))
+        );
+        assert_eq!(
+            parse_local_action("play"),
+            Some(LocalAction::Media(MediaCommand::PlayPause))
+        );
+        assert_eq!(
+            parse_local_action("lagu selanjutnya"),
+            Some(LocalAction::Media(MediaCommand::Next))
+        );
+        assert_eq!(
+            parse_local_action("sebelumnya"),
+            Some(LocalAction::Media(MediaCommand::Previous))
+        );
+        assert_eq!(
+            parse_local_action("mute"),
+            Some(LocalAction::Media(MediaCommand::Mute))
+        );
+        assert_eq!(
+            parse_local_action("kecilkan volume"),
+            Some(LocalAction::Media(MediaCommand::VolumeDown))
+        );
+        assert_eq!(
+            parse_local_action("tutup chrome"),
+            Some(LocalAction::CloseApp("chrome".to_string()))
+        );
+        // Normal questions must still fall through to Gemini chat.
+        assert_eq!(
+            parse_local_action("kenapa youtube tidak bisa dipause?"),
+            None
+        );
+    }
 
     #[test]
     fn parses_open_app_commands() {
@@ -340,9 +1001,68 @@ mod tests {
         );
         assert_eq!(
             parse_local_action("Tolong buka aplikasi VS Code!"),
-            Some(LocalAction::OpenApp("VS Code".to_string()))
+            Some(LocalAction::OpenApp("vscode".to_string()))
         );
         assert_eq!(parse_local_action("halo darkdev"), None);
+    }
+
+    #[test]
+    fn corrects_common_typos_and_abbreviations() {
+        assert_eq!(
+            parse_local_action("buka yotube"),
+            Some(LocalAction::OpenUrl {
+                display: "YouTube".to_string(),
+                url: "https://www.youtube.com".to_string(),
+            })
+        );
+        assert_eq!(
+            parse_local_action("buka gh"),
+            Some(LocalAction::OpenUrl {
+                display: "GitHub".to_string(),
+                url: "https://github.com".to_string(),
+            })
+        );
+        assert_eq!(
+            parse_local_action("buka githb"),
+            Some(LocalAction::OpenUrl {
+                display: "GitHub".to_string(),
+                url: "https://github.com".to_string(),
+            })
+        );
+        assert_eq!(
+            parse_local_action("buka crome"),
+            Some(LocalAction::OpenApp("chrome".to_string()))
+        );
+        assert_eq!(
+            parse_local_action("buka spotfy"),
+            Some(LocalAction::OpenApp("spotify".to_string()))
+        );
+        assert_eq!(
+            parse_local_action("buka kalku"),
+            Some(LocalAction::OpenApp("kalku".to_string()))
+        );
+    }
+
+    #[test]
+    fn suggests_near_misses_without_opening() {
+        assert_eq!(
+            parse_local_action("buka youtb"),
+            Some(LocalAction::Suggest {
+                input: "youtb".to_string(),
+                suggestions: vec!["YouTube".to_string()],
+            })
+        );
+        assert_eq!(
+            parse_local_action("buka crom"),
+            Some(LocalAction::Suggest {
+                input: "crom".to_string(),
+                suggestions: vec!["chrome".to_string()],
+            })
+        );
+        assert_eq!(
+            parse_local_action("buka steam"),
+            Some(LocalAction::OpenApp("steam".to_string()))
+        );
     }
 
     #[test]

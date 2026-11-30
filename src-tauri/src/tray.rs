@@ -1,7 +1,11 @@
+use crate::focus::{self, FocusManager};
+use crate::memory::SharedChatMemory;
+use crate::server::ChatResponsePayload;
 use crate::state::{
-    PetState, SharedAppState, StateChangedPayload, EVENT_OPEN_SETTINGS, EVENT_SETTINGS_CHANGED,
-    EVENT_STATE_CHANGED,
+    PetState, SharedAppState, StateChangedPayload, EVENT_CHAT_RESPONSE, EVENT_OPEN_SETTINGS,
+    EVENT_SETTINGS_CHANGED, EVENT_STATE_CHANGED, EVENT_TOGGLE_PROMPT,
 };
+use std::sync::Arc;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager};
@@ -12,17 +16,41 @@ const ID_MODE_TALKING: &str = "mode_talking";
 const ID_MODE_SLEEP: &str = "mode_sleep";
 const ID_TOGGLE_AUTONOMOUS: &str = "toggle_autonomous";
 const ID_TOGGLE_SILENT: &str = "toggle_silent";
+const ID_TOGGLE_SILENT_HOURS: &str = "toggle_silent_hours";
+const ID_SNOOZE_SILENT_HOURS: &str = "snooze_silent_hours";
+const ID_SKIP_SILENT_HOURS: &str = "skip_silent_hours";
+const ID_OPEN_PROMPT: &str = "open_prompt";
+const ID_CLEAR_MEMORY: &str = "clear_memory";
 const ID_OPEN_SETTINGS: &str = "open_settings";
 const ID_CENTER_WINDOW: &str = "center_window";
 const ID_QUIT: &str = "quit_app";
 
-pub fn setup_tray(app: &AppHandle, shared_state: SharedAppState) -> tauri::Result<()> {
+pub fn setup_tray(
+    app: &AppHandle,
+    shared_state: SharedAppState,
+    focus_manager: Arc<FocusManager>,
+) -> tauri::Result<()> {
     let mode_idle = MenuItem::with_id(app, ID_MODE_IDLE, "Mode: Idle", true, None::<&str>)?;
     let mode_working =
         MenuItem::with_id(app, ID_MODE_WORKING, "Mode: Working", true, None::<&str>)?;
     let mode_talking =
         MenuItem::with_id(app, ID_MODE_TALKING, "Mode: Talking", true, None::<&str>)?;
     let mode_sleep = MenuItem::with_id(app, ID_MODE_SLEEP, "Mode: Sleep", true, None::<&str>)?;
+
+    let open_prompt = MenuItem::with_id(
+        app,
+        ID_OPEN_PROMPT,
+        "Quick Prompt (Ctrl/Cmd+Shift+D)",
+        true,
+        None::<&str>,
+    )?;
+    let clear_memory = MenuItem::with_id(
+        app,
+        ID_CLEAR_MEMORY,
+        "Clear Chat Memory",
+        true,
+        None::<&str>,
+    )?;
 
     let autonomous_enabled = shared_state
         .lock()
@@ -49,6 +77,30 @@ pub fn setup_tray(app: &AppHandle, shared_state: SharedAppState) -> tauri::Resul
         "Silent Mode",
         true,
         silent_enabled,
+        None::<&str>,
+    )?;
+
+    let silent_hours_enabled = focus_manager.config().silent_hours.enabled;
+    let toggle_silent_hours = CheckMenuItem::with_id(
+        app,
+        ID_TOGGLE_SILENT_HOURS,
+        "Silent Hours Schedule",
+        true,
+        silent_hours_enabled,
+        None::<&str>,
+    )?;
+    let snooze_silent_hours = MenuItem::with_id(
+        app,
+        ID_SNOOZE_SILENT_HOURS,
+        "Snooze Silent Hours 1h",
+        true,
+        None::<&str>,
+    )?;
+    let skip_silent_hours = MenuItem::with_id(
+        app,
+        ID_SKIP_SILENT_HOURS,
+        "Skip Silent Hours Tonight",
+        true,
         None::<&str>,
     )?;
 
@@ -79,8 +131,13 @@ pub fn setup_tray(app: &AppHandle, shared_state: SharedAppState) -> tauri::Resul
             &mode_talking,
             &mode_sleep,
             &sep1,
+            &open_prompt,
+            &clear_memory,
             &toggle_autonomous,
             &toggle_silent,
+            &toggle_silent_hours,
+            &snooze_silent_hours,
+            &skip_silent_hours,
             &open_settings,
             &center_window,
             &sep2,
@@ -122,6 +179,50 @@ pub fn setup_tray(app: &AppHandle, shared_state: SharedAppState) -> tauri::Resul
                         }
                     }
                 }
+                ID_TOGGLE_SILENT_HOURS => {
+                    let next = !focus_manager.config().silent_hours.enabled;
+                    match focus::set_enabled(app, &shared_state, &focus_manager, next) {
+                        Ok(status) => {
+                            let _ = toggle_silent_hours.set_checked(status.silent_hours_enabled);
+                        }
+                        Err(err) => {
+                            eprintln!("Gagal menyimpan Silent Hours: {err}");
+                            let actual = focus_manager.config().silent_hours.enabled;
+                            let _ = toggle_silent_hours.set_checked(actual);
+                        }
+                    }
+                }
+                ID_SNOOZE_SILENT_HOURS => {
+                    if let Err(err) = focus::snooze(app, &shared_state, &focus_manager, 60) {
+                        eprintln!("Gagal snooze Silent Hours: {err}");
+                    }
+                }
+                ID_SKIP_SILENT_HOURS => {
+                    if let Err(err) = focus::skip_tonight(app, &shared_state, &focus_manager) {
+                        eprintln!("Gagal skip Silent Hours: {err}");
+                    }
+                }
+                ID_OPEN_PROMPT => {
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.set_ignore_cursor_events(false);
+                        let _ = window.set_focus();
+                    }
+                    let _ = app.emit(EVENT_TOGGLE_PROMPT, ());
+                }
+                ID_CLEAR_MEMORY => {
+                    if let Some(memory) = app.try_state::<SharedChatMemory>() {
+                        if let Ok(mut guard) = memory.lock() {
+                            guard.clear();
+                        }
+                    }
+                    let _ = app.emit(
+                        EVENT_CHAT_RESPONSE,
+                        ChatResponsePayload {
+                            text: "Memori chat dibersihkan.".to_string(),
+                            duration_ms: 3000,
+                        },
+                    );
+                }
                 ID_OPEN_SETTINGS => {
                     if let Some(window) = app.get_webview_window("main") {
                         let _ = window.set_ignore_cursor_events(false);
@@ -131,7 +232,7 @@ pub fn setup_tray(app: &AppHandle, shared_state: SharedAppState) -> tauri::Resul
                 }
                 ID_CENTER_WINDOW => {
                     if let Some(window) = app.get_webview_window("main") {
-                        let _ = window.center();
+                        crate::platform::center_on_primary_monitor(&window);
                         crate::platform::save_window_position(app, &window);
                     }
                 }

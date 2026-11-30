@@ -54,7 +54,7 @@ pub fn play_cat_sfx_async(app: AppHandle, shared_state: SharedAppState, sfx: Cat
     std::thread::spawn(move || {
         let silent = shared_state
             .lock()
-            .map(|guard| guard.is_silent())
+            .map(|guard| guard.is_audio_suppressed())
             .unwrap_or(false);
         if !should_play_audio(silent, force) {
             return;
@@ -67,9 +67,17 @@ pub fn play_cat_sfx_async(app: AppHandle, shared_state: SharedAppState, sfx: Cat
     });
 }
 
-/// Plays the completion notification (`finish.wav`), always audible even in silent mode.
-pub fn play_finish_notification_async(app: AppHandle) {
+/// Plays the completion notification (`finish.wav`) when the active DND policy allows it.
+pub fn play_finish_notification_async(app: AppHandle, shared_state: SharedAppState) {
     std::thread::spawn(move || {
+        let allowed = shared_state
+            .lock()
+            .map(|guard| guard.allow_finish_notification())
+            .unwrap_or(true);
+        if !allowed {
+            return;
+        }
+
         let (samples, sample_rate) = build_finish_notification_samples();
         if let Err(err) = play_with_lipsync(&app, samples, sample_rate) {
             eprintln!("Gagal memutar notifikasi finish Darkdev: {err}");
@@ -89,7 +97,7 @@ pub fn speak_with_cat_voice_async(
     std::thread::spawn(move || {
         let silent = shared_state
             .lock()
-            .map(|guard| guard.is_silent())
+            .map(|guard| guard.is_audio_suppressed())
             .unwrap_or(false);
         if !should_play_audio(silent, force) {
             return;

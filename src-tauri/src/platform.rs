@@ -1,3 +1,4 @@
+use crate::focus::FocusConfig;
 use crate::state::PetSettings;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -5,6 +6,7 @@ use tauri::{App, AppHandle, Manager, PhysicalPosition, WebviewWindow};
 
 const POSITION_FILE_NAME: &str = "window_position.json";
 const SETTINGS_FILE_NAME: &str = "settings.json";
+const FOCUS_FILE_NAME: &str = "focus.json";
 
 /// Parses a single `.env` line (`KEY=VALUE`), ignoring comments and blank lines.
 pub fn parse_dotenv_line(line: &str) -> Option<(String, String)> {
@@ -189,6 +191,35 @@ pub fn save_persisted_settings(app: &AppHandle, settings: PetSettings) -> Result
     std::fs::write(path, json).map_err(|err| format!("Gagal menyimpan settings: {err}"))
 }
 
+fn focus_file_path(app: &AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|dir| dir.join(FOCUS_FILE_NAME))
+}
+
+/// Loads persisted focus/schedule settings if present.
+pub fn load_focus_config(app: &AppHandle) -> Option<FocusConfig> {
+    let path = focus_file_path(app)?;
+    let raw = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str::<FocusConfig>(&raw).ok()
+}
+
+/// Persists focus/schedule settings to `<app_config_dir>/focus.json`.
+pub fn save_focus_config(app: &AppHandle, config: &FocusConfig) -> Result<(), String> {
+    let path =
+        focus_file_path(app).ok_or_else(|| "Gagal menentukan direktori konfigurasi".to_string())?;
+
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|err| format!("Gagal membuat direktori konfigurasi: {err}"))?;
+    }
+
+    let json = serde_json::to_string_pretty(config)
+        .map_err(|err| format!("Gagal serialisasi focus config: {err}"))?;
+    std::fs::write(path, json).map_err(|err| format!("Gagal menyimpan focus config: {err}"))
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct SavedWindowPosition {
     pub x: i32,
@@ -218,20 +249,22 @@ pub fn save_window_position(app: &AppHandle, window: &WebviewWindow) {
 }
 
 /// Restores the last saved window position if present, clamping within the active monitor work area.
-pub fn restore_window_position(app: &AppHandle, window: &WebviewWindow) {
+/// Returns `true` when a saved position was applied.
+pub fn restore_window_position(app: &AppHandle, window: &WebviewWindow) -> bool {
     let Some(path) = position_file_path(app) else {
-        return;
+        return false;
     };
     let Ok(raw) = std::fs::read_to_string(path) else {
-        return;
+        return false;
     };
     let Ok(saved) = serde_json::from_str::<SavedWindowPosition>(&raw) else {
-        return;
+        return false;
     };
 
     let (Ok(Some(monitor)), Ok(size)) = (window.current_monitor(), window.outer_size()) else {
-        let _ = window.set_position(PhysicalPosition::new(saved.x, saved.y));
-        return;
+        return window
+            .set_position(PhysicalPosition::new(saved.x, saved.y))
+            .is_ok();
     };
 
     let work_area = monitor.work_area();
@@ -243,7 +276,24 @@ pub fn restore_window_position(app: &AppHandle, window: &WebviewWindow) {
 
     let clamped_x = saved.x.clamp(min_x, max_x);
     let clamped_y = saved.y.clamp(min_y, max_y);
-    let _ = window.set_position(PhysicalPosition::new(clamped_x, clamped_y));
+    window
+        .set_position(PhysicalPosition::new(clamped_x, clamped_y))
+        .is_ok()
+}
+
+/// Centers the pet window on the primary monitor (screen 1), matching macOS behavior on Linux.
+pub fn center_on_primary_monitor(window: &WebviewWindow) -> bool {
+    let Ok(Some(monitor)) = window.primary_monitor() else {
+        return window.center().is_ok();
+    };
+    let Ok(size) = window.outer_size() else {
+        return window.center().is_ok();
+    };
+
+    let work_area = monitor.work_area();
+    let x = work_area.position.x + (work_area.size.width as i32 - size.width as i32) / 2;
+    let y = work_area.position.y + (work_area.size.height as i32 - size.height as i32) / 2;
+    window.set_position(PhysicalPosition::new(x, y)).is_ok()
 }
 
 /// Applies OS-specific window and app optimizations per `docs/CODING_RULES.md`.
@@ -253,13 +303,25 @@ pub fn configure_app_and_window(app: &mut App, window: &WebviewWindow) {
     let _ = window.set_skip_taskbar(true);
     let _ = window.set_visible_on_all_workspaces(true);
 
-    restore_window_position(app.handle(), window);
+    // First launch (or reset) always starts on the primary monitor, like macOS.
+    if !restore_window_position(app.handle(), window) {
+        center_on_primary_monitor(window);
+    }
 
     #[cfg(target_os = "macos")]
     configure_macos(app, window);
 
     #[cfg(target_os = "windows")]
     configure_windows(app, window);
+
+    if std::env::var("XDG_SESSION_TYPE")
+        .map(|session| session.eq_ignore_ascii_case("wayland"))
+        .unwrap_or(false)
+    {
+        eprintln!(
+            "Peringatan: sesi Wayland terdeteksi. Penempatan window absolut dan global shortcut dibatasi compositor; gunakan sesi X11 untuk perilaku desktop-pet penuh."
+        );
+    }
 }
 
 #[cfg(target_os = "macos")]

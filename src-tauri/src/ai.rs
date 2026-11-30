@@ -1,5 +1,13 @@
-/// Lightweight Gemini chat client for answering general Quick Prompt & voice questions directly.
-pub async fn ask_gemini(prompt: &str) -> Result<String, String> {
+use crate::active_window::ActiveApp;
+use crate::memory::{ChatRole, ChatTurn};
+
+/// Lightweight Gemini chat client for answering Quick Prompt & voice questions.
+/// `history` is a small bounded buffer supplied by `memory::ChatMemory`.
+pub async fn ask_gemini(
+    prompt: &str,
+    history: &[ChatTurn],
+    active_app: Option<&ActiveApp>,
+) -> Result<String, String> {
     let api_key = std::env::var("GEMINI_API_KEY")
         .ok()
         .map(|k| k.trim().to_string())
@@ -16,16 +24,7 @@ pub async fn ask_gemini(prompt: &str) -> Result<String, String> {
         "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
     );
 
-    let body = serde_json::json!({
-        "system_instruction": {
-            "parts": [{
-                "text": "Kamu adalah Darkdev, asisten desktop pet kucing cyber-developer yang ramah, cerdas, dan ringkas. Jawab pertanyaan pengguna dalam Bahasa Indonesia yang natural dan singkat (maksimal 2-3 kalimat, tanpa markdown tebal/bullet) agar nyaman dibaca di speech bubble dan dibacakan dengan suara."
-            }]
-        },
-        "contents": [{
-            "parts": [{ "text": prompt }]
-        }]
-    });
+    let body = build_request_body(prompt, history, active_app);
 
     let client = reqwest::Client::new();
     let res = client
@@ -60,4 +59,119 @@ pub async fn ask_gemini(prompt: &str) -> Result<String, String> {
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .ok_or_else(|| "Respon Gemini kosong.".to_string())
+}
+
+fn build_request_body(
+    prompt: &str,
+    history: &[ChatTurn],
+    active_app: Option<&ActiveApp>,
+) -> serde_json::Value {
+    let mut contents: Vec<serde_json::Value> = history
+        .iter()
+        .map(|turn| {
+            let role = match turn.role {
+                ChatRole::User => "user",
+                ChatRole::Model => "model",
+            };
+            serde_json::json!({
+                "role": role,
+                "parts": [{ "text": turn.text }]
+            })
+        })
+        .collect();
+
+    contents.push(serde_json::json!({
+        "role": "user",
+        "parts": [{ "text": prompt }]
+    }));
+
+    let mut system_text = "Kamu adalah Darkdev, asisten desktop pet kucing cyber-developer yang ramah, cerdas, dan ringkas. Gunakan riwayat percakapan terakhir bila relevan agar jawaban nyambung, tetapi jangan mengarang. Jawab dalam Bahasa Indonesia natural dan singkat (maksimal 2-3 kalimat, tanpa markdown tebal/bullet) agar nyaman dibaca di speech bubble dan dibacakan dengan suara.".to_string();
+
+    if let Some(app) = active_app {
+        if let Some(title) = app.window_title.as_deref() {
+            system_text.push_str(&format!(
+                " Konteks desktop saat ini: user sedang membuka aplikasi {} (kategori: {}, judul window: \"{}\"). Gunakan konteks ini hanya bila relevan dengan pertanyaan user.",
+                app.name,
+                app.category.as_str(),
+                title
+            ));
+        } else {
+            system_text.push_str(&format!(
+                " Konteks desktop saat ini: user sedang membuka aplikasi {} (kategori: {}). Gunakan konteks ini hanya bila relevan dengan pertanyaan user.",
+                app.name,
+                app.category.as_str()
+            ));
+        }
+    }
+
+    serde_json::json!({
+        "system_instruction": {
+            "parts": [{
+                "text": system_text
+            }]
+        },
+        "contents": contents
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::active_window::AppCategory;
+
+    #[test]
+    fn builds_single_turn_request_without_history() {
+        let body = build_request_body("halo", &[], None);
+        let contents = body["contents"]
+            .as_array()
+            .expect("contents should be an array");
+
+        assert_eq!(contents.len(), 1);
+        assert_eq!(contents[0]["role"], "user");
+        assert_eq!(contents[0]["parts"][0]["text"], "halo");
+    }
+
+    #[test]
+    fn builds_multi_turn_request_with_history() {
+        let history = vec![
+            ChatTurn {
+                role: ChatRole::User,
+                text: "namaku Eko".to_string(),
+            },
+            ChatTurn {
+                role: ChatRole::Model,
+                text: "Halo Eko!".to_string(),
+            },
+        ];
+
+        let body = build_request_body("siapa namaku?", &history, None);
+        let contents = body["contents"]
+            .as_array()
+            .expect("contents should be an array");
+
+        assert_eq!(contents.len(), 3);
+        assert_eq!(contents[0]["role"], "user");
+        assert_eq!(contents[1]["role"], "model");
+        assert_eq!(contents[2]["role"], "user");
+        assert_eq!(contents[2]["parts"][0]["text"], "siapa namaku?");
+    }
+
+    #[test]
+    fn includes_active_app_context_in_system_instruction() {
+        let app = ActiveApp {
+            name: "Visual Studio Code".to_string(),
+            bundle_id: Some("com.microsoft.VSCode".to_string()),
+            pid: 1234,
+            category: AppCategory::Coding,
+            window_title: Some("active_window.rs — darkdev-assistant".to_string()),
+        };
+        let body = build_request_body("aku lagi buka apa?", &[], Some(&app));
+        let instruction = body["system_instruction"]["parts"][0]["text"]
+            .as_str()
+            .expect("system instruction text");
+
+        assert!(instruction.contains("Visual Studio Code"));
+        assert!(instruction.contains("coding"));
+        assert!(instruction.contains("active_window.rs — darkdev-assistant"));
+    }
 }

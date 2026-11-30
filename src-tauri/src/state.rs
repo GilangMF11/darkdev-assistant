@@ -1,3 +1,4 @@
+use crate::active_window::ActiveApp;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -11,6 +12,8 @@ pub const EVENT_OPEN_SETTINGS: &str = "darkdev://open-settings";
 pub const EVENT_ACTIVITY_CHANGED: &str = "darkdev://activity-changed";
 pub const EVENT_ATTENTION: &str = "darkdev://attention";
 pub const EVENT_AGENT_RESULT: &str = "darkdev://agent-result";
+pub const EVENT_FOCUS_STATUS: &str = "darkdev://focus-status";
+pub const EVENT_ACTIVE_APP_CHANGED: &str = "darkdev://active-app-changed";
 
 /// Default idle timeout before Darkdev falls asleep (15 minutes per PRD).
 pub const DEFAULT_AUTO_SLEEP_SECS: u64 = 15 * 60;
@@ -40,6 +43,8 @@ pub struct PetSettings {
     pub autonomous_movement: bool,
     #[serde(default)]
     pub silent_mode: bool,
+    #[serde(default)]
+    pub window_title_context: bool,
 }
 
 #[derive(Debug)]
@@ -50,7 +55,11 @@ pub struct AppState {
     auto_sleep_timeout: Duration,
     autonomous_movement: bool,
     silent_mode: bool,
+    window_title_context: bool,
+    scheduled_silent: bool,
+    scheduled_allow_finish: bool,
     ui_interactive: bool,
+    active_app: Option<ActiveApp>,
 }
 
 impl Default for AppState {
@@ -72,8 +81,24 @@ impl AppState {
             auto_sleep_timeout,
             autonomous_movement: false,
             silent_mode: false,
+            window_title_context: false,
+            scheduled_silent: false,
+            scheduled_allow_finish: false,
             ui_interactive: false,
+            active_app: None,
         }
+    }
+
+    pub fn active_app(&self) -> Option<ActiveApp> {
+        self.active_app.clone()
+    }
+
+    pub fn set_active_app(&mut self, next: Option<ActiveApp>) -> bool {
+        if self.active_app == next {
+            return false;
+        }
+        self.active_app = next;
+        true
     }
 
     pub fn current(&self) -> PetState {
@@ -84,6 +109,7 @@ impl AppState {
         PetSettings {
             autonomous_movement: self.autonomous_movement,
             silent_mode: self.silent_mode,
+            window_title_context: self.window_title_context,
         }
     }
 
@@ -103,8 +129,46 @@ impl AppState {
         true
     }
 
+    pub fn set_window_title_context(&mut self, enabled: bool) -> bool {
+        if self.window_title_context == enabled {
+            return false;
+        }
+        self.window_title_context = enabled;
+        if !enabled {
+            if let Some(app) = self.active_app.as_mut() {
+                app.window_title = None;
+            }
+        }
+        true
+    }
+
     pub fn is_silent(&self) -> bool {
         self.silent_mode
+    }
+
+    /// True when any DND source (manual or scheduled) should mute automatic audio.
+    pub fn is_audio_suppressed(&self) -> bool {
+        self.silent_mode || self.scheduled_silent
+    }
+
+    /// Finish notifications stay allowed for manual silent mode, and follow the
+    /// scheduled Silent Hours policy when that source is active.
+    pub fn allow_finish_notification(&self) -> bool {
+        !self.scheduled_silent || self.scheduled_allow_finish
+    }
+
+    pub fn is_scheduled_silent(&self) -> bool {
+        self.scheduled_silent
+    }
+
+    /// Updates the scheduled DND state. Returns true when anything changed.
+    pub fn set_scheduled_silent(&mut self, active: bool, allow_finish: bool) -> bool {
+        if self.scheduled_silent == active && self.scheduled_allow_finish == allow_finish {
+            return false;
+        }
+        self.scheduled_silent = active;
+        self.scheduled_allow_finish = allow_finish;
+        true
     }
 
     pub fn is_ui_interactive(&self) -> bool {
@@ -268,6 +332,28 @@ mod tests {
         assert!(!state.set_silent_mode(true));
         assert!(state.set_silent_mode(false));
         assert!(!state.is_silent());
+    }
+
+    #[test]
+    fn audio_gating_combines_manual_and_scheduled_silent() {
+        let mut state = AppState::new();
+        assert!(!state.is_audio_suppressed());
+        assert!(state.allow_finish_notification());
+
+        assert!(state.set_scheduled_silent(true, false));
+        assert!(state.is_audio_suppressed());
+        assert!(!state.allow_finish_notification());
+
+        assert!(state.set_scheduled_silent(true, true));
+        assert!(state.is_audio_suppressed());
+        assert!(state.allow_finish_notification());
+
+        assert!(state.set_scheduled_silent(false, false));
+        assert!(!state.is_audio_suppressed());
+
+        assert!(state.set_silent_mode(true));
+        assert!(state.is_audio_suppressed());
+        assert!(state.allow_finish_notification());
     }
 
     #[test]

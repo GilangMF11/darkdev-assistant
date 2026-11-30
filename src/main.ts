@@ -9,6 +9,7 @@ import {
   EVENT_AUDIO_AMPLITUDE,
   EVENT_CHAT_RESPONSE,
   EVENT_FACING_CHANGED,
+  EVENT_FOCUS_STATUS,
   EVENT_OPEN_SETTINGS,
   EVENT_SETTINGS_CHANGED,
   EVENT_STATE_CHANGED,
@@ -20,13 +21,19 @@ import {
   type AudioAmplitudePayload,
   type ChatResponsePayload,
   type FacingDirection,
+  type FocusConfig,
+  type FocusStatus,
   type PetSettings,
   type PetState,
   type StateChangedPayload,
 } from "./types";
 
 let currentState: PetState = "idle";
-let currentSettings: PetSettings = { autonomousMovement: false, silentMode: false };
+let currentSettings: PetSettings = {
+  autonomousMovement: false,
+  silentMode: false,
+  windowTitleContext: false,
+};
 let facing: FacingDirection = "right";
 let audioAmplitude = 0;
 let elapsed = 0;
@@ -34,10 +41,11 @@ let elapsed = 0;
 let isContextMenuOpen = false;
 let isPromptOpen = false;
 let isSettingsOpen = false;
+let isFocusOpen = false;
 let bubbleTimeoutId: number | null = null;
 
 function syncUiInteractive(): void {
-  const interactive = isContextMenuOpen || isPromptOpen || isSettingsOpen;
+  const interactive = isContextMenuOpen || isPromptOpen || isSettingsOpen || isFocusOpen;
   void invoke("set_ui_interactive", { interactive });
 }
 
@@ -285,6 +293,35 @@ function setupSettingsPanel(): {
   const closeBtn = document.getElementById("settings-close-btn");
   const cancelBtn = document.getElementById("settings-cancel-btn");
   const toggleVisibilityBtn = document.getElementById("toggle-key-visibility");
+  const windowTitleToggle = document.getElementById("setting-window-title-context");
+  const accessibilityStatusText = document.getElementById("accessibility-status-text");
+  const openAccessibilityBtn = document.getElementById("open-accessibility-btn");
+
+  const refreshAccessibilityStatus = async () => {
+    try {
+      const trusted = await invoke<boolean>("get_accessibility_permission");
+      if (accessibilityStatusText) {
+        accessibilityStatusText.textContent = trusted
+          ? "Izin Accessibility: Aktif"
+          : "Perlu izin Accessibility (fallback ke Level 1)";
+      }
+      if (openAccessibilityBtn) {
+        openAccessibilityBtn.classList.toggle("hidden", trusted);
+      }
+    } catch {
+      if (accessibilityStatusText) {
+        accessibilityStatusText.textContent = "Izin Accessibility: tidak tersedia";
+      }
+    }
+  };
+
+  openAccessibilityBtn?.addEventListener("click", async () => {
+    try {
+      await invoke("open_accessibility_settings");
+    } catch (err) {
+      console.error("Gagal membuka System Settings Accessibility:", err);
+    }
+  });
 
   const closeSettings = () => {
     if (!isSettingsOpen) return;
@@ -305,7 +342,10 @@ function setupSettingsPanel(): {
   const openSettings = async () => {
     if (!panel) return;
     try {
-      const cfg = await invoke<AiConfig>("get_ai_config");
+      const [cfg, petSettings] = await Promise.all([
+        invoke<AiConfig>("get_ai_config"),
+        invoke<PetSettings>("get_settings"),
+      ]);
       if (modelInput instanceof HTMLInputElement) {
         modelInput.value = cfg.geminiModel;
       }
@@ -318,9 +358,14 @@ function setupSettingsPanel(): {
       if (voiceInput instanceof HTMLInputElement) {
         voiceInput.value = cfg.ttsVoice;
       }
+      if (windowTitleToggle instanceof HTMLInputElement) {
+        windowTitleToggle.checked = Boolean(petSettings.windowTitleContext);
+      }
     } catch (err) {
       console.error("Gagal memuat konfigurasi AI:", err);
     }
+
+    await refreshAccessibilityStatus();
 
     isSettingsOpen = true;
     panel.classList.remove("hidden");
@@ -362,6 +407,11 @@ function setupSettingsPanel(): {
 
     try {
       await invoke("save_ai_config", { config });
+      if (windowTitleToggle instanceof HTMLInputElement) {
+        await invoke("set_window_title_context", {
+          enabled: windowTitleToggle.checked,
+        });
+      }
       closeSettings();
     } catch (err) {
       console.error("Gagal menyimpan konfigurasi AI:", err);
@@ -377,11 +427,155 @@ function setupSettingsPanel(): {
   return { openSettings, closeSettings };
 }
 
+function setupFocusPanel(): {
+  openFocus: () => Promise<void>;
+  closeFocus: () => void;
+  updateStatus: (status: FocusStatus) => void;
+} {
+  const panel = document.getElementById("focus-panel");
+  const enabledInput = document.getElementById("focus-silent-enabled");
+  const startInput = document.getElementById("focus-start");
+  const endInput = document.getElementById("focus-end");
+  const allowFinishInput = document.getElementById("focus-allow-finish");
+  const statusText = document.getElementById("focus-status-text");
+  const badge = document.getElementById("focus-badge");
+  const badgeText = document.getElementById("focus-badge-text");
+  const closeBtn = document.getElementById("focus-close-btn");
+  const snoozeBtn = document.getElementById("focus-snooze-btn");
+  const skipBtn = document.getElementById("focus-skip-btn");
+  const dayInputs = Array.from(
+    document.querySelectorAll<HTMLInputElement>('input[name="focus-day"]'),
+  );
+
+  const updateStatus = (status: FocusStatus) => {
+    if (badge) {
+      if (status.silentHoursActive) {
+        badge.classList.remove("hidden");
+        if (badgeText) {
+          badgeText.textContent = status.until
+            ? `until ${status.until}`
+            : "Silent Hours";
+        }
+        badge.title = status.until
+          ? `Silent Hours aktif sampai ${status.until}`
+          : "Silent Hours aktif";
+      } else {
+        badge.classList.add("hidden");
+      }
+    }
+
+    if (!statusText) return;
+    if (!status.silentHoursEnabled) {
+      statusText.textContent = "Silent Hours: nonaktif";
+    } else if (status.silentHoursActive) {
+      statusText.textContent = `Silent Hours: aktif${status.until ? ` sampai ${status.until}` : ""}`;
+    } else if (status.snoozeUntil) {
+      statusText.textContent = `Silent Hours: di-snooze sampai ${status.snoozeUntil}`;
+    } else {
+      statusText.textContent = "Silent Hours: menunggu jadwal";
+    }
+  };
+
+  const notifyError = (error: unknown) => {
+    if (statusText) {
+      statusText.textContent = `Gagal: ${String(error)}`;
+    }
+  };
+
+  const closeFocus = () => {
+    if (!isFocusOpen) return;
+    isFocusOpen = false;
+    panel?.classList.add("hidden");
+    syncUiInteractive();
+  };
+
+  const openFocus = async () => {
+    if (!panel) return;
+    try {
+      const config = await invoke<FocusConfig>("focus_get_config");
+      if (enabledInput instanceof HTMLInputElement) {
+        enabledInput.checked = config.silentHours.enabled;
+      }
+      if (startInput instanceof HTMLInputElement) {
+        startInput.value = config.silentHours.start;
+      }
+      if (endInput instanceof HTMLInputElement) {
+        endInput.value = config.silentHours.end;
+      }
+      if (allowFinishInput instanceof HTMLInputElement) {
+        allowFinishInput.checked = config.silentHours.allowFinishSound;
+      }
+      const selectedDays = new Set(config.silentHours.days);
+      dayInputs.forEach((input) => {
+        input.checked = selectedDays.has(Number(input.value));
+      });
+      updateStatus(await invoke<FocusStatus>("focus_get_status"));
+    } catch (err) {
+      console.error("Gagal memuat konfigurasi fokus:", err);
+    }
+
+    isFocusOpen = true;
+    panel.classList.remove("hidden");
+    syncUiInteractive();
+  };
+
+  panel?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const config: FocusConfig = {
+      silentHours: {
+        enabled: enabledInput instanceof HTMLInputElement ? enabledInput.checked : false,
+        start: startInput instanceof HTMLInputElement ? startInput.value : "22:00",
+        end: endInput instanceof HTMLInputElement ? endInput.value : "08:00",
+        days: dayInputs
+          .filter((input) => input.checked)
+          .map((input) => Number(input.value)),
+        allowFinishSound:
+          allowFinishInput instanceof HTMLInputElement
+            ? allowFinishInput.checked
+            : false,
+      },
+    };
+
+    try {
+      updateStatus(await invoke<FocusStatus>("focus_save_config", { config }));
+      closeFocus();
+    } catch (err) {
+      notifyError(err);
+    }
+  });
+
+  snoozeBtn?.addEventListener("click", async () => {
+    try {
+      updateStatus(await invoke<FocusStatus>("focus_snooze", { minutes: 60 }));
+    } catch (err) {
+      notifyError(err);
+    }
+  });
+
+  skipBtn?.addEventListener("click", async () => {
+    try {
+      updateStatus(await invoke<FocusStatus>("focus_skip_today"));
+    } catch (err) {
+      notifyError(err);
+    }
+  });
+
+  closeBtn?.addEventListener("click", closeFocus);
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && isFocusOpen) {
+      closeFocus();
+    }
+  });
+
+  return { openFocus, closeFocus, updateStatus };
+}
+
 function setupContextMenu(
   canvas: HTMLCanvasElement,
   ctx: CanvasRenderingContext2D,
   onOpenPrompt: () => void,
   onOpenSettings: () => void,
+  onOpenFocus: () => void,
 ): { updateMenuUI: () => void } {
   const menu = document.getElementById("context-menu");
   const toggleBtn = document.getElementById("toggle-autonomous-btn");
@@ -465,6 +659,18 @@ function setupContextMenu(
         return;
       }
 
+      if (target.id === "open-focus-btn") {
+        closeMenu();
+        onOpenFocus();
+        return;
+      }
+
+      if (target.id === "clear-memory-btn") {
+        closeMenu();
+        void invoke("chat_clear_memory");
+        return;
+      }
+
       if (target.id === "toggle-autonomous-btn") {
         const next = !currentSettings.autonomousMovement;
         void invoke("set_autonomous_movement", { enabled: next });
@@ -529,10 +735,25 @@ async function bootstrap(): Promise<void> {
   const { showBubble } = setupSpeechBubble();
   const { showActivity, hideActivity } = setupActivityIndicator();
   const { openPrompt, togglePrompt } = setupQuickPrompt();
-  const { openSettings } = setupSettingsPanel();
-  const { updateMenuUI } = setupContextMenu(canvas, ctx, openPrompt, () => {
-    void openSettings();
-  });
+  const { openSettings, closeSettings } = setupSettingsPanel();
+  const {
+    openFocus,
+    closeFocus,
+    updateStatus: updateFocusStatus,
+  } = setupFocusPanel();
+  const { updateMenuUI } = setupContextMenu(
+    canvas,
+    ctx,
+    openPrompt,
+    () => {
+      closeFocus();
+      void openSettings();
+    },
+    () => {
+      closeSettings();
+      void openFocus();
+    },
+  );
 
   // Sync initial state & settings from Rust backend
   try {
@@ -585,6 +806,16 @@ async function bootstrap(): Promise<void> {
     const tone: BubbleTone = event.payload.status === "error" ? "error" : "success";
     showBubble(event.payload.summary, event.payload.duration_ms, tone);
   });
+
+  await listen<FocusStatus>(EVENT_FOCUS_STATUS, (event) => {
+    updateFocusStatus(event.payload);
+  });
+
+  try {
+    updateFocusStatus(await invoke<FocusStatus>("focus_get_status"));
+  } catch (err) {
+    console.warn("Gagal memuat status fokus awal:", err);
+  }
 
   await listen(EVENT_TOGGLE_PROMPT, () => {
     togglePrompt();

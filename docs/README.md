@@ -14,7 +14,9 @@ Untuk mengoptimalkan konteks saat mengerjakan tugas tertentu, baca dokumen sesua
 | [CODING_RULES.md](./CODING_RULES.md) | Standar coding Rust & TypeScript, aturan error handling, UI/CSS, serta aturan khusus macOS & Windows. | Selalu jadikan acuan saat menulis atau mereview kode. |
 | [STATE_MACHINE_AND_ASSETS.md](./STATE_MACHINE_AND_ASSETS.md) | 5 state karakter (`IDLE`, `WORKING`, `TALKING`, `SLEEP`, `DRAGGING`), transisi, fisika jendela transparan, sprite & SFX. | Saat mengerjakan animasi Canvas, fisika desktop pet, *click-through*, atau manajemen aset. |
 | [INTEGRATION_SPEC.md](./INTEGRATION_SPEC.md) | Kontrak Local HTTP/WS Server (`localhost:49152`), Antigravity Hooks, MCP Server, Chat Bubble, STT & Cute Cat TTS DSP. | Saat mengerjakan server lokal, integrasi Antigravity/MCP, chat UI, atau modul audio. |
-| [ROADMAP.md](./ROADMAP.md) | Rencana kerja bertahap (Fase 1–5) lengkap dengan *Definition of Done* (DoD). | Saat memulai fase baru atau memverifikasi progres implementasi. |
+| [ROADMAP.md](./ROADMAP.md) | Rencana kerja bertahap (Fase 1–6) lengkap dengan *Definition of Done* (DoD). | Saat memulai fase baru atau memverifikasi progres implementasi. |
+| [SPOTIFY_FEATURE.md](./SPOTIFY_FEATURE.md) | Desain fitur Spotify: kelayakan API gratis, batasan Dev Mode 2026, OAuth PKCE, kontrak IPC, UI, dan milestone. | Saat mengerjakan integrasi Spotify atau fitur musik. |
+| [FOCUS_SCHEDULE_PRD.md](./FOCUS_SCHEDULE_PRD.md) | PRD Fokus & Jadwal: Silent Hours otomatis, Pomodoro + pengingat istirahat, Calendar DND, prioritas DND, dan arsitektur. | Saat mengerjakan fitur fokus, jadwal, atau integrasi kalender. |
 
 ---
 
