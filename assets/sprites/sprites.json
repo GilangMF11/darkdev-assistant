@@ -1,0 +1,40 @@
+{
+  "version": "1.0.0",
+  "states": {
+    "idle": {
+      "file": "darkdev_idle.png",
+      "frameWidth": 260,
+      "frameHeight": 260,
+      "frameCount": 8,
+      "fps": 12
+    },
+    "working": {
+      "file": "darkdev_working.png",
+      "frameWidth": 260,
+      "frameHeight": 260,
+      "frameCount": 8,
+      "fps": 18
+    },
+    "talking": {
+      "file": "darkdev_talking.png",
+      "frameWidth": 260,
+      "frameHeight": 260,
+      "frameCount": 4,
+      "fps": 16
+    },
+    "sleep": {
+      "file": "darkdev_sleep.png",
+      "frameWidth": 260,
+      "frameHeight": 260,
+      "frameCount": 6,
+      "fps": 8
+    },
+    "dragging": {
+      "file": "darkdev_dragging.png",
+      "frameWidth": 260,
+      "frameHeight": 260,
+      "frameCount": 4,
+      "fps": 16
+    }
+  }
+}

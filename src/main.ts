@@ -1,0 +1,656 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { attachPetPhysics, isOpaquePixel } from "./petPhysics";
+import { LOGICAL_SIZE, SpriteAnimator } from "./spriteAnimator";
+import {
+  EVENT_ACTIVITY_CHANGED,
+  EVENT_AGENT_RESULT,
+  EVENT_ATTENTION,
+  EVENT_AUDIO_AMPLITUDE,
+  EVENT_CHAT_RESPONSE,
+  EVENT_FACING_CHANGED,
+  EVENT_OPEN_SETTINGS,
+  EVENT_SETTINGS_CHANGED,
+  EVENT_STATE_CHANGED,
+  EVENT_TOGGLE_PROMPT,
+  type ActivityChangedPayload,
+  type AgentResultPayload,
+  type AiConfig,
+  type AttentionPayload,
+  type AudioAmplitudePayload,
+  type ChatResponsePayload,
+  type FacingDirection,
+  type PetSettings,
+  type PetState,
+  type StateChangedPayload,
+} from "./types";
+
+let currentState: PetState = "idle";
+let currentSettings: PetSettings = { autonomousMovement: false, silentMode: false };
+let facing: FacingDirection = "right";
+let audioAmplitude = 0;
+let elapsed = 0;
+
+let isContextMenuOpen = false;
+let isPromptOpen = false;
+let isSettingsOpen = false;
+let bubbleTimeoutId: number | null = null;
+
+function syncUiInteractive(): void {
+  const interactive = isContextMenuOpen || isPromptOpen || isSettingsOpen;
+  void invoke("set_ui_interactive", { interactive });
+}
+
+function setupCanvas(
+  canvas: HTMLCanvasElement,
+): CanvasRenderingContext2D | null {
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = LOGICAL_SIZE * dpr;
+  canvas.height = LOGICAL_SIZE * dpr;
+  canvas.style.width = `${LOGICAL_SIZE}px`;
+  canvas.style.height = `${LOGICAL_SIZE}px`;
+
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return ctx;
+}
+
+type BubbleTone = "info" | "success" | "warning" | "error";
+
+const BUBBLE_TONES: Record<
+  BubbleTone,
+  { border: string; text: string; shadow: string }
+> = {
+  info: {
+    border: "border-cyan-400/60",
+    text: "text-cyan-50",
+    shadow: "shadow-cyan-500/20",
+  },
+  success: {
+    border: "border-emerald-400/60",
+    text: "text-emerald-50",
+    shadow: "shadow-emerald-500/25",
+  },
+  warning: {
+    border: "border-amber-400/70",
+    text: "text-amber-100",
+    shadow: "shadow-amber-500/25",
+  },
+  error: {
+    border: "border-rose-400/60",
+    text: "text-rose-50",
+    shadow: "shadow-rose-500/25",
+  },
+};
+
+const ALL_TONE_BORDERS = Object.values(BUBBLE_TONES).map((tone) => tone.border);
+const ALL_TONE_TEXT = Object.values(BUBBLE_TONES).map((tone) => tone.text);
+const ALL_TONE_SHADOWS = Object.values(BUBBLE_TONES).map((tone) => tone.shadow);
+
+function setupSpeechBubble(): {
+  showBubble: (text: string, durationMs: number, tone?: BubbleTone) => void;
+  hideBubble: () => void;
+} {
+  const bubble = document.getElementById("speech-bubble");
+  const bubbleText = document.getElementById("speech-bubble-text");
+  const bubbleArrow = document.getElementById("speech-bubble-arrow");
+
+  const applyTone = (tone: BubbleTone) => {
+    const styles = BUBBLE_TONES[tone];
+    bubble?.classList.remove(...ALL_TONE_BORDERS, ...ALL_TONE_SHADOWS);
+    bubble?.classList.add(styles.border, styles.shadow);
+    bubbleText?.classList.remove(...ALL_TONE_TEXT);
+    bubbleText?.classList.add(styles.text);
+    bubbleArrow?.classList.remove(...ALL_TONE_BORDERS);
+    bubbleArrow?.classList.add(styles.border);
+  };
+
+  const hideBubble = () => {
+    if (bubbleTimeoutId !== null) {
+      window.clearTimeout(bubbleTimeoutId);
+      bubbleTimeoutId = null;
+    }
+    bubble?.classList.add("hidden");
+  };
+
+  const showBubble = (text: string, durationMs: number, tone: BubbleTone = "info") => {
+    if (!bubble || !bubbleText) return;
+    const trimmed = text.trim();
+    if (!trimmed) return;
+
+    bubbleText.textContent = trimmed;
+    applyTone(tone);
+    bubble.classList.remove("hidden");
+
+    if (bubbleTimeoutId !== null) {
+      window.clearTimeout(bubbleTimeoutId);
+    }
+    bubbleTimeoutId = window.setTimeout(() => {
+      bubble.classList.add("hidden");
+      bubbleTimeoutId = null;
+    }, Math.max(1500, durationMs));
+  };
+
+  bubble?.addEventListener("click", hideBubble);
+  return { showBubble, hideBubble };
+}
+
+function setupActivityIndicator(): {
+  showActivity: (text: string) => void;
+  hideActivity: () => void;
+} {
+  const pill = document.getElementById("activity-pill");
+  const textEl = document.getElementById("activity-text");
+  let timeoutId: number | null = null;
+
+  const hideActivity = () => {
+    if (timeoutId !== null) {
+      window.clearTimeout(timeoutId);
+      timeoutId = null;
+    }
+    pill?.classList.add("hidden");
+  };
+
+  const showActivity = (text: string) => {
+    if (!pill || !textEl) return;
+    const trimmed = text.trim();
+    if (!trimmed) return;
+
+    textEl.textContent = trimmed;
+    pill.classList.remove("hidden");
+
+    if (timeoutId !== null) {
+      window.clearTimeout(timeoutId);
+    }
+    timeoutId = window.setTimeout(hideActivity, 15_000);
+  };
+
+  return { showActivity, hideActivity };
+}
+
+function setupQuickPrompt(): {
+  openPrompt: () => void;
+  closePrompt: () => void;
+  togglePrompt: () => void;
+} {
+  const form = document.getElementById("quick-prompt-form");
+  const input = document.getElementById("quick-prompt-input");
+  const pttBtn = document.getElementById("ptt-voice-btn");
+  let isRecording = false;
+
+  const setRecordingVisual = (recording: boolean) => {
+    isRecording = recording;
+    if (!pttBtn) return;
+    pttBtn.textContent = recording ? "Rec..." : "Mic";
+    pttBtn.classList.toggle("bg-rose-500/35", recording);
+    pttBtn.classList.toggle("text-rose-200", recording);
+    pttBtn.classList.toggle("border-rose-400/70", recording);
+  };
+
+  if (pttBtn) {
+    pttBtn.addEventListener("pointerdown", async (event) => {
+      event.preventDefault();
+      if (isRecording) return;
+      try {
+        await invoke("start_voice_capture");
+        setRecordingVisual(true);
+      } catch (err) {
+        console.error("Gagal memulai rekaman mic:", err);
+      }
+    });
+
+    const stopPtt = async () => {
+      if (!isRecording) return;
+      setRecordingVisual(false);
+      try {
+        await invoke<string>("stop_voice_capture");
+        closePrompt();
+      } catch (err) {
+        console.warn("STT status:", err);
+      }
+    };
+
+    pttBtn.addEventListener("pointerup", () => {
+      void stopPtt();
+    });
+    pttBtn.addEventListener("pointercancel", () => {
+      void stopPtt();
+    });
+  }
+
+  const closePrompt = () => {
+    if (!isPromptOpen) return;
+    isPromptOpen = false;
+    form?.classList.add("hidden");
+    syncUiInteractive();
+  };
+
+  const openPrompt = () => {
+    if (!form) return;
+    isPromptOpen = true;
+    form.classList.remove("hidden");
+    syncUiInteractive();
+    if (input instanceof HTMLInputElement) {
+      input.focus();
+      input.select();
+    }
+  };
+
+  const togglePrompt = () => {
+    if (isPromptOpen) {
+      closePrompt();
+    } else {
+      openPrompt();
+    }
+  };
+
+  form?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!(input instanceof HTMLInputElement)) return;
+    const text = input.value.trim();
+    if (!text) {
+      closePrompt();
+      return;
+    }
+
+    input.value = "";
+    closePrompt();
+
+    try {
+      await invoke("send_user_prompt", { text });
+    } catch (err) {
+      console.error("Gagal mengirim prompt:", err);
+    }
+  });
+
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && isPromptOpen) {
+      closePrompt();
+    }
+  });
+
+  return { openPrompt, closePrompt, togglePrompt };
+}
+
+function setupSettingsPanel(): {
+  openSettings: () => Promise<void>;
+  closeSettings: () => void;
+} {
+  const panel = document.getElementById("settings-panel");
+  const modelInput = document.getElementById("setting-gemini-model");
+  const geminiKeyInput = document.getElementById("setting-gemini-key");
+  const openaiKeyInput = document.getElementById("setting-openai-key");
+  const voiceInput = document.getElementById("setting-tts-voice");
+  const closeBtn = document.getElementById("settings-close-btn");
+  const cancelBtn = document.getElementById("settings-cancel-btn");
+  const toggleVisibilityBtn = document.getElementById("toggle-key-visibility");
+
+  const closeSettings = () => {
+    if (!isSettingsOpen) return;
+    isSettingsOpen = false;
+    panel?.classList.add("hidden");
+    if (geminiKeyInput instanceof HTMLInputElement) {
+      geminiKeyInput.type = "password";
+    }
+    if (openaiKeyInput instanceof HTMLInputElement) {
+      openaiKeyInput.type = "password";
+    }
+    if (toggleVisibilityBtn) {
+      toggleVisibilityBtn.textContent = "Lihat";
+    }
+    syncUiInteractive();
+  };
+
+  const openSettings = async () => {
+    if (!panel) return;
+    try {
+      const cfg = await invoke<AiConfig>("get_ai_config");
+      if (modelInput instanceof HTMLInputElement) {
+        modelInput.value = cfg.geminiModel;
+      }
+      if (geminiKeyInput instanceof HTMLInputElement) {
+        geminiKeyInput.value = cfg.geminiApiKey;
+      }
+      if (openaiKeyInput instanceof HTMLInputElement) {
+        openaiKeyInput.value = cfg.openaiApiKey;
+      }
+      if (voiceInput instanceof HTMLInputElement) {
+        voiceInput.value = cfg.ttsVoice;
+      }
+    } catch (err) {
+      console.error("Gagal memuat konfigurasi AI:", err);
+    }
+
+    isSettingsOpen = true;
+    panel.classList.remove("hidden");
+    syncUiInteractive();
+    if (modelInput instanceof HTMLInputElement) {
+      modelInput.focus();
+    }
+  };
+
+  toggleVisibilityBtn?.addEventListener("click", () => {
+    if (!(geminiKeyInput instanceof HTMLInputElement)) return;
+    const nextType = geminiKeyInput.type === "password" ? "text" : "password";
+    geminiKeyInput.type = nextType;
+    if (openaiKeyInput instanceof HTMLInputElement) {
+      openaiKeyInput.type = nextType;
+    }
+    toggleVisibilityBtn.textContent = nextType === "text" ? "Sembunyikan" : "Lihat";
+  });
+
+  closeBtn?.addEventListener("click", closeSettings);
+  cancelBtn?.addEventListener("click", closeSettings);
+
+  panel?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const config: AiConfig = {
+      geminiModel:
+        modelInput instanceof HTMLInputElement ? modelInput.value.trim() : "",
+      geminiApiKey:
+        geminiKeyInput instanceof HTMLInputElement
+          ? geminiKeyInput.value.trim()
+          : "",
+      openaiApiKey:
+        openaiKeyInput instanceof HTMLInputElement
+          ? openaiKeyInput.value.trim()
+          : "",
+      ttsVoice:
+        voiceInput instanceof HTMLInputElement ? voiceInput.value.trim() : "",
+    };
+
+    try {
+      await invoke("save_ai_config", { config });
+      closeSettings();
+    } catch (err) {
+      console.error("Gagal menyimpan konfigurasi AI:", err);
+    }
+  });
+
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && isSettingsOpen) {
+      closeSettings();
+    }
+  });
+
+  return { openSettings, closeSettings };
+}
+
+function setupContextMenu(
+  canvas: HTMLCanvasElement,
+  ctx: CanvasRenderingContext2D,
+  onOpenPrompt: () => void,
+  onOpenSettings: () => void,
+): { updateMenuUI: () => void } {
+  const menu = document.getElementById("context-menu");
+  const toggleBtn = document.getElementById("toggle-autonomous-btn");
+  const silentBtn = document.getElementById("toggle-silent-btn");
+
+  const updateMenuUI = () => {
+    if (toggleBtn) {
+      toggleBtn.textContent = `Auto Walk: ${currentSettings.autonomousMovement ? "ON" : "OFF"}`;
+    }
+    if (silentBtn) {
+      silentBtn.textContent = `Silent Mode: ${currentSettings.silentMode ? "ON" : "OFF"}`;
+    }
+    if (!menu) return;
+    const buttons = menu.querySelectorAll<HTMLButtonElement>("button[data-state]");
+    buttons.forEach((btn) => {
+      const isActive = btn.dataset.state === currentState;
+      btn.classList.toggle("bg-cyan-500/25", isActive);
+      btn.classList.toggle("text-cyan-300", isActive);
+      btn.classList.toggle("font-semibold", isActive);
+    });
+  };
+
+  const closeMenu = () => {
+    if (!isContextMenuOpen) return;
+    isContextMenuOpen = false;
+    menu?.classList.add("hidden");
+    syncUiInteractive();
+  };
+
+  const openMenu = (clientX: number, clientY: number) => {
+    if (!menu) return;
+    updateMenuUI();
+    const clampedX = Math.max(8, Math.min(clientX, window.innerWidth - 168));
+    const clampedY = Math.max(8, Math.min(clientY, window.innerHeight - 205));
+    menu.style.left = `${clampedX}px`;
+    menu.style.top = `${clampedY}px`;
+    menu.classList.remove("hidden");
+    isContextMenuOpen = true;
+    syncUiInteractive();
+  };
+
+  canvas.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    if (!isOpaquePixel(canvas, ctx, event.clientX, event.clientY)) {
+      closeMenu();
+      return;
+    }
+    openMenu(event.clientX, event.clientY);
+  });
+
+  if (menu) {
+    menu.addEventListener("click", (event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLButtonElement)) return;
+
+      const requestedState = target.dataset.state as PetState | undefined;
+      if (requestedState) {
+        void invoke("set_pet_state", {
+          newState: requestedState,
+          reason: "context-menu",
+        });
+        closeMenu();
+        return;
+      }
+
+      if (target.id === "open-prompt-btn") {
+        closeMenu();
+        onOpenPrompt();
+        return;
+      }
+
+      if (target.id === "test-voice-btn") {
+        closeMenu();
+        void invoke("test_cat_voice", { text: null });
+        return;
+      }
+
+      if (target.id === "open-settings-btn") {
+        closeMenu();
+        onOpenSettings();
+        return;
+      }
+
+      if (target.id === "toggle-autonomous-btn") {
+        const next = !currentSettings.autonomousMovement;
+        void invoke("set_autonomous_movement", { enabled: next });
+        closeMenu();
+      }
+
+      if (target.id === "toggle-silent-btn") {
+        const next = !currentSettings.silentMode;
+        void invoke("set_silent_mode", { enabled: next });
+        closeMenu();
+      }
+    });
+  }
+
+  window.addEventListener("pointerdown", (event) => {
+    if (!isContextMenuOpen || !menu) return;
+    const target = event.target;
+    if (target instanceof Node && !menu.contains(target)) {
+      closeMenu();
+    }
+  });
+
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && isContextMenuOpen) {
+      closeMenu();
+    }
+  });
+
+  window.addEventListener("blur", closeMenu);
+
+  return { updateMenuUI };
+}
+
+async function bootstrap(): Promise<void> {
+  const canvas = document.getElementById("darkdev-canvas");
+  if (!(canvas instanceof HTMLCanvasElement)) {
+    throw new Error("Element #darkdev-canvas tidak ditemukan.");
+  }
+
+  const initialCtx = setupCanvas(canvas);
+  if (!initialCtx) {
+    throw new Error("Gagal membuat CanvasRenderingContext2D.");
+  }
+  let ctx: CanvasRenderingContext2D = initialCtx;
+
+  // Re-sync Retina / multi-monitor DPI scaling when moving across displays
+  let lastDpr = window.devicePixelRatio || 1;
+  window.addEventListener("resize", () => {
+    const nextDpr = window.devicePixelRatio || 1;
+    if (nextDpr !== lastDpr) {
+      lastDpr = nextDpr;
+      const updated = setupCanvas(canvas);
+      if (updated) {
+        ctx = updated;
+      }
+    }
+  });
+
+  const animator = new SpriteAnimator();
+  await animator.preload();
+
+  const { showBubble } = setupSpeechBubble();
+  const { showActivity, hideActivity } = setupActivityIndicator();
+  const { openPrompt, togglePrompt } = setupQuickPrompt();
+  const { openSettings } = setupSettingsPanel();
+  const { updateMenuUI } = setupContextMenu(canvas, ctx, openPrompt, () => {
+    void openSettings();
+  });
+
+  // Sync initial state & settings from Rust backend
+  try {
+    currentState = await invoke<PetState>("get_current_state");
+    currentSettings = await invoke<PetSettings>("get_settings");
+    updateMenuUI();
+  } catch (err) {
+    console.warn("Gagal sinkronisasi state awal:", err);
+  }
+
+  // Subscribe to backend events
+  await listen<StateChangedPayload>(EVENT_STATE_CHANGED, (event) => {
+    currentState = event.payload.state;
+    if (currentState !== "talking") {
+      audioAmplitude = 0;
+    }
+    if (currentState === "idle" || currentState === "sleep") {
+      hideActivity();
+    }
+    updateMenuUI();
+  });
+
+  await listen<PetSettings>(EVENT_SETTINGS_CHANGED, (event) => {
+    currentSettings = event.payload;
+    updateMenuUI();
+  });
+
+  await listen<FacingDirection>(EVENT_FACING_CHANGED, (event) => {
+    facing = event.payload;
+  });
+
+  await listen<AudioAmplitudePayload>(EVENT_AUDIO_AMPLITUDE, (event) => {
+    audioAmplitude = Math.max(0, Math.min(1, event.payload.level));
+  });
+
+  await listen<ChatResponsePayload>(EVENT_CHAT_RESPONSE, (event) => {
+    showBubble(event.payload.text, event.payload.duration_ms);
+  });
+
+  await listen<ActivityChangedPayload>(EVENT_ACTIVITY_CHANGED, (event) => {
+    showActivity(event.payload.activity);
+  });
+
+  await listen<AttentionPayload>(EVENT_ATTENTION, (event) => {
+    const toolPrefix = event.payload.tool ? `${event.payload.tool}: ` : "";
+    showBubble(`⚠ ${toolPrefix}${event.payload.reason}`, 6000, "warning");
+  });
+
+  await listen<AgentResultPayload>(EVENT_AGENT_RESULT, (event) => {
+    const tone: BubbleTone = event.payload.status === "error" ? "error" : "success";
+    showBubble(event.payload.summary, event.payload.duration_ms, tone);
+  });
+
+  await listen(EVENT_TOGGLE_PROMPT, () => {
+    togglePrompt();
+  });
+
+  await listen(EVENT_OPEN_SETTINGS, () => {
+    void openSettings();
+  });
+
+  // Wake Darkdev on click when sleeping
+  canvas.addEventListener("click", (event) => {
+    if (!isOpaquePixel(canvas, ctx, event.clientX, event.clientY)) return;
+    if (currentState === "sleep") {
+      void invoke("touch_activity");
+    }
+  });
+
+  // Double-click Darkdev opens Quick Prompt
+  canvas.addEventListener("dblclick", (event) => {
+    if (!isOpaquePixel(canvas, ctx, event.clientX, event.clientY)) return;
+    openPrompt();
+  });
+
+  // Attach drag-and-drop physics
+  attachPetPhysics({
+    canvas,
+    ctx,
+    onDragChange: (dragging) => {
+      if (dragging) {
+        currentState = "dragging";
+      }
+    },
+  });
+
+  // Delta-time throttled animation loop
+  let lastFrameTime = performance.now();
+  let accumulator = 0;
+
+  const tick = (now: number) => {
+    const dt = Math.min((now - lastFrameTime) / 1000, 0.1);
+    lastFrameTime = now;
+    elapsed += dt;
+
+    const frameInterval = 1 / animator.getTargetFps(currentState);
+    accumulator += dt;
+
+    if (accumulator >= frameInterval) {
+      accumulator %= frameInterval;
+      animator.render(ctx, {
+        state: currentState,
+        timeSec: elapsed,
+        facing,
+        amplitude: audioAmplitude,
+      });
+    }
+
+    requestAnimationFrame(tick);
+  };
+
+  animator.render(ctx, {
+    state: currentState,
+    timeSec: 0,
+    facing,
+    amplitude: audioAmplitude,
+  });
+  requestAnimationFrame(tick);
+}
+
+void bootstrap();

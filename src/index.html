@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Darkdev Assistant</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div id="app" class="relative flex h-full w-full flex-col items-center justify-center">
+      <!-- Speech Bubble (Response / Notification) -->
+      <div
+        id="speech-bubble"
+        role="status"
+        title="Klik untuk menutup"
+        class="hidden absolute top-2 z-20 max-w-[304px] cursor-pointer rounded-2xl border border-cyan-400/60 bg-slate-950/90 px-3.5 py-2 text-center text-xs leading-relaxed text-cyan-50 shadow-lg shadow-cyan-500/20 backdrop-blur-md transition-opacity"
+      >
+        <p id="speech-bubble-text" class="break-words"></p>
+        <div
+          id="speech-bubble-arrow"
+          class="absolute -bottom-1.5 left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 border-r border-b border-cyan-400/60 bg-slate-950/95"
+        ></div>
+      </div>
+
+      <!-- Darkdev Character Canvas -->
+      <canvas id="darkdev-canvas" width="260" height="260" class="mt-8"></canvas>
+
+      <!-- Agent Activity Indicator (from Antigravity hooks / MCP) -->
+      <div
+        id="activity-pill"
+        class="hidden absolute bottom-3 z-20 flex max-w-[300px] items-center gap-1.5 rounded-full border border-cyan-400/50 bg-slate-950/85 px-3 py-1 text-[10px] text-cyan-100 shadow-md shadow-cyan-500/20 backdrop-blur-md"
+      >
+        <span class="inline-block h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-cyan-400"></span>
+        <span id="activity-text" class="truncate"></span>
+      </div>
+
+      <!-- Quick Prompt Floating Input (Double-click / Cmd+Shift+D) -->
+      <form
+        id="quick-prompt-form"
+        class="hidden absolute bottom-2 z-30 flex w-[312px] items-center gap-1.5 rounded-xl border border-cyan-400/60 bg-slate-950/95 p-1.5 shadow-xl shadow-cyan-500/20 backdrop-blur-md"
+      >
+        <button
+          id="ptt-voice-btn"
+          type="button"
+          title="Tahan untuk bicara (Push-to-Talk)"
+          class="shrink-0 rounded-lg border border-cyan-400/30 bg-slate-900 px-2 py-1 text-[11px] font-semibold text-cyan-300 transition hover:bg-cyan-500/20"
+        >
+          Mic
+        </button>
+        <input
+          id="quick-prompt-input"
+          type="text"
+          autocomplete="off"
+          placeholder="Tanya Darkdev... (Enter)"
+          class="w-full bg-transparent px-1.5 py-1 text-xs text-cyan-50 placeholder-slate-400 outline-none"
+        />
+        <button
+          type="submit"
+          class="shrink-0 rounded-lg bg-cyan-500/20 px-2.5 py-1 text-[11px] font-semibold text-cyan-300 transition hover:bg-cyan-500/35"
+        >
+          Kirim
+        </button>
+      </form>
+
+      <!-- Right-Click Context Menu -->
+      <div
+        id="context-menu"
+        class="hidden absolute z-30 w-40 rounded-xl border border-cyan-400/40 bg-slate-950/90 p-1.5 text-xs text-slate-100 shadow-lg shadow-cyan-500/15 backdrop-blur-md"
+      >
+        <div class="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-cyan-400">
+          Darkdev Mode
+        </div>
+        <button data-state="idle" class="menu-btn w-full rounded-md px-2 py-1 text-left hover:bg-cyan-500/20">
+          Idle
+        </button>
+        <button data-state="working" class="menu-btn w-full rounded-md px-2 py-1 text-left hover:bg-cyan-500/20">
+          Working
+        </button>
+        <button data-state="talking" class="menu-btn w-full rounded-md px-2 py-1 text-left hover:bg-cyan-500/20">
+          Talking
+        </button>
+        <button data-state="sleep" class="menu-btn w-full rounded-md px-2 py-1 text-left hover:bg-cyan-500/20">
+          Sleep
+        </button>
+        <div class="my-1 border-t border-slate-700/80"></div>
+        <button
+          id="open-prompt-btn"
+          class="w-full rounded-md px-2 py-1 text-left text-slate-200 hover:bg-cyan-500/20"
+        >
+          Quick Prompt
+        </button>
+        <button
+          id="test-voice-btn"
+          class="w-full rounded-md px-2 py-1 text-left text-slate-200 hover:bg-cyan-500/20"
+        >
+          Test Cat Voice
+        </button>
+        <button
+          id="open-settings-btn"
+          class="w-full rounded-md px-2 py-1 text-left text-slate-200 hover:bg-cyan-500/20"
+        >
+          Settings (AI &amp; Key)
+        </button>
+        <button
+          id="toggle-autonomous-btn"
+          class="w-full rounded-md px-2 py-1 text-left text-cyan-300 hover:bg-cyan-500/20"
+        >
+          Auto Walk: OFF
+        </button>
+        <button
+          id="toggle-silent-btn"
+          class="w-full rounded-md px-2 py-1 text-left text-cyan-300 hover:bg-cyan-500/20"
+        >
+          Silent Mode: OFF
+        </button>
+      </div>
+
+      <!-- AI & API Key Settings Modal -->
+      <form
+        id="settings-panel"
+        class="hidden absolute inset-x-3 top-6 z-40 rounded-2xl border border-cyan-400/60 bg-slate-950/95 p-3 text-xs text-slate-100 shadow-2xl shadow-cyan-500/25 backdrop-blur-md"
+      >
+        <div class="mb-2 flex items-center justify-between">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-cyan-400">
+            Darkdev AI Settings
+          </span>
+          <button
+            id="settings-close-btn"
+            type="button"
+            class="rounded px-1.5 py-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+          >
+            ✕
+          </button>
+        </div>
+
+        <label class="mb-2 block">
+          <span class="mb-1 block text-[10px] text-slate-300">Gemini Model</span>
+          <input
+            id="setting-gemini-model"
+            type="text"
+            list="gemini-model-presets"
+            placeholder="gemini-3.8-flash"
+            class="w-full rounded-lg border border-slate-700 bg-slate-900/90 px-2 py-1.5 text-xs text-cyan-50 outline-none focus:border-cyan-400"
+          />
+          <datalist id="gemini-model-presets">
+            <option value="gemini-3.8-flash"></option>
+            <option value="gemini-2.5-flash"></option>
+            <option value="gemini-2.5-pro"></option>
+          </datalist>
+        </label>
+
+        <label class="mb-2 block">
+          <span class="mb-1 flex items-center justify-between text-[10px] text-slate-300">
+            <span>Gemini API Key</span>
+            <button
+              id="toggle-key-visibility"
+              type="button"
+              class="text-[10px] text-cyan-400 hover:underline"
+            >
+              Lihat
+            </button>
+          </span>
+          <input
+            id="setting-gemini-key"
+            type="password"
+            autocomplete="off"
+            placeholder="AIzaSy..."
+            class="w-full rounded-lg border border-slate-700 bg-slate-900/90 px-2 py-1.5 text-xs text-cyan-50 outline-none focus:border-cyan-400"
+          />
+        </label>
+
+        <label class="mb-2 block">
+          <span class="mb-1 block text-[10px] text-slate-300">OpenAI API Key (Opsional STT)</span>
+          <input
+            id="setting-openai-key"
+            type="password"
+            autocomplete="off"
+            placeholder="sk-..."
+            class="w-full rounded-lg border border-slate-700 bg-slate-900/90 px-2 py-1.5 text-xs text-cyan-50 outline-none focus:border-cyan-400"
+          />
+        </label>
+
+        <label class="mb-3 block">
+          <span class="mb-1 block text-[10px] text-slate-300">Voice TTS (macOS)</span>
+          <input
+            id="setting-tts-voice"
+            type="text"
+            placeholder="Damayanti"
+            class="w-full rounded-lg border border-slate-700 bg-slate-900/90 px-2 py-1.5 text-xs text-cyan-50 outline-none focus:border-cyan-400"
+          />
+        </label>
+
+        <div class="flex items-center justify-end gap-1.5">
+          <button
+            id="settings-cancel-btn"
+            type="button"
+            class="rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-slate-800"
+          >
+            Batal
+          </button>
+          <button
+            type="submit"
+            class="rounded-lg bg-cyan-500/25 px-3 py-1 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/40"
+          >
+            Simpan
+          </button>
+        </div>
+      </form>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

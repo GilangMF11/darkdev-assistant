@@ -1,0 +1,317 @@
+use crate::state::PetSettings;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use tauri::{App, AppHandle, Manager, PhysicalPosition, WebviewWindow};
+
+const POSITION_FILE_NAME: &str = "window_position.json";
+const SETTINGS_FILE_NAME: &str = "settings.json";
+
+/// Parses a single `.env` line (`KEY=VALUE`), ignoring comments and blank lines.
+pub fn parse_dotenv_line(line: &str) -> Option<(String, String)> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.starts_with('#') {
+        return None;
+    }
+
+    let cleaned = trimmed.strip_prefix("export ").unwrap_or(trimmed);
+    let (raw_key, raw_val) = cleaned.split_once('=')?;
+    let key = raw_key.trim();
+    if key.is_empty() || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return None;
+    }
+
+    let val = raw_val.trim();
+    let unquoted = if (val.starts_with('"') && val.ends_with('"') && val.len() >= 2)
+        || (val.starts_with('\'') && val.ends_with('\'') && val.len() >= 2)
+    {
+        &val[1..val.len() - 1]
+    } else {
+        val
+    };
+
+    Some((key.to_string(), unquoted.to_string()))
+}
+
+fn load_dotenv_file(path: &Path) {
+    let Ok(contents) = std::fs::read_to_string(path) else {
+        return;
+    };
+
+    for line in contents.lines() {
+        if let Some((key, val)) = parse_dotenv_line(line) {
+            // Do not overwrite variables already provided by the shell environment
+            if std::env::var_os(&key).is_none() && !val.is_empty() {
+                std::env::set_var(key, val);
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiConfig {
+    pub gemini_model: String,
+    pub gemini_api_key: String,
+    pub openai_api_key: String,
+    pub tts_voice: String,
+}
+
+pub fn read_ai_config() -> AiConfig {
+    let gemini_model = std::env::var("GEMINI_MODEL")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "gemini-3.8-flash".to_string());
+    let gemini_api_key = std::env::var("GEMINI_API_KEY")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .unwrap_or_default();
+    let openai_api_key = std::env::var("OPENAI_API_KEY")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .unwrap_or_default();
+    let tts_voice = std::env::var("DARKDEV_TTS_VOICE")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "Damayanti".to_string());
+
+    AiConfig {
+        gemini_model,
+        gemini_api_key,
+        openai_api_key,
+        tts_voice,
+    }
+}
+
+/// Applies AI config immediately to process env and persists it to `<app_config_dir>/.env`.
+pub fn save_ai_config(app: &AppHandle, config: &AiConfig) -> Result<AiConfig, String> {
+    let model = if config.gemini_model.trim().is_empty() {
+        "gemini-3.8-flash".to_string()
+    } else {
+        config.gemini_model.trim().to_string()
+    };
+    let gemini_key = config.gemini_api_key.trim().to_string();
+    let openai_key = config.openai_api_key.trim().to_string();
+    let tts_voice = if config.tts_voice.trim().is_empty() {
+        "Damayanti".to_string()
+    } else {
+        config.tts_voice.trim().to_string()
+    };
+
+    std::env::set_var("GEMINI_MODEL", &model);
+    std::env::set_var("DARKDEV_TTS_VOICE", &tts_voice);
+    if gemini_key.is_empty() {
+        std::env::remove_var("GEMINI_API_KEY");
+    } else {
+        std::env::set_var("GEMINI_API_KEY", &gemini_key);
+    }
+    if openai_key.is_empty() {
+        std::env::remove_var("OPENAI_API_KEY");
+    } else {
+        std::env::set_var("OPENAI_API_KEY", &openai_key);
+    }
+
+    let config_dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|err| format!("Gagal menentukan direktori konfigurasi: {err}"))?;
+    std::fs::create_dir_all(&config_dir)
+        .map_err(|err| format!("Gagal membuat direktori konfigurasi: {err}"))?;
+
+    let env_path = config_dir.join(".env");
+    let content = format!(
+        "# Disimpan otomatis oleh Darkdev Assistant Settings\nGEMINI_MODEL={model}\nGEMINI_API_KEY={gemini_key}\nOPENAI_API_KEY={openai_key}\nDARKDEV_TTS_VOICE={tts_voice}\n"
+    );
+    std::fs::write(&env_path, content)
+        .map_err(|err| format!("Gagal menyimpan file konfigurasi: {err}"))?;
+
+    Ok(AiConfig {
+        gemini_model: model,
+        gemini_api_key: gemini_key,
+        openai_api_key: openai_key,
+        tts_voice,
+    })
+}
+
+/// Loads `.env` from app config directory (UI settings, highest priority) and project root (dev).
+pub fn load_dotenv(app: Option<&AppHandle>) {
+    if let Some(handle) = app {
+        if let Ok(config_dir) = handle.path().app_config_dir() {
+            // UI-saved settings override project `.env` values when present
+            let ui_env = config_dir.join(".env");
+            if let Ok(contents) = std::fs::read_to_string(ui_env) {
+                for line in contents.lines() {
+                    if let Some((key, val)) = parse_dotenv_line(line) {
+                        if !val.is_empty() {
+                            std::env::set_var(key, val);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if let Ok(cwd) = std::env::current_dir() {
+        load_dotenv_file(&cwd.join(".env"));
+        if let Some(parent) = cwd.parent() {
+            load_dotenv_file(&parent.join(".env"));
+        }
+    }
+}
+
+fn settings_file_path(app: &AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|dir| dir.join(SETTINGS_FILE_NAME))
+}
+
+/// Loads persisted pet settings (autonomous movement, silent mode) if present.
+pub fn load_persisted_settings(app: &AppHandle) -> Option<PetSettings> {
+    let path = settings_file_path(app)?;
+    let raw = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str::<PetSettings>(&raw).ok()
+}
+
+/// Persists pet settings to `<app_config_dir>/settings.json`.
+pub fn save_persisted_settings(app: &AppHandle, settings: PetSettings) -> Result<(), String> {
+    let path = settings_file_path(app)
+        .ok_or_else(|| "Gagal menentukan direktori konfigurasi".to_string())?;
+
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|err| format!("Gagal membuat direktori konfigurasi: {err}"))?;
+    }
+
+    let json = serde_json::to_string_pretty(&settings)
+        .map_err(|err| format!("Gagal serialisasi settings: {err}"))?;
+    std::fs::write(path, json).map_err(|err| format!("Gagal menyimpan settings: {err}"))
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct SavedWindowPosition {
+    pub x: i32,
+    pub y: i32,
+}
+
+fn position_file_path(app: &AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|dir| dir.join(POSITION_FILE_NAME))
+}
+
+/// Persists the window's current physical position to the app config directory.
+pub fn save_window_position(app: &AppHandle, window: &WebviewWindow) {
+    let (Some(path), Ok(pos)) = (position_file_path(app), window.outer_position()) else {
+        return;
+    };
+
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+
+    if let Ok(json) = serde_json::to_string(&SavedWindowPosition { x: pos.x, y: pos.y }) {
+        let _ = std::fs::write(path, json);
+    }
+}
+
+/// Restores the last saved window position if present, clamping within the active monitor work area.
+pub fn restore_window_position(app: &AppHandle, window: &WebviewWindow) {
+    let Some(path) = position_file_path(app) else {
+        return;
+    };
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return;
+    };
+    let Ok(saved) = serde_json::from_str::<SavedWindowPosition>(&raw) else {
+        return;
+    };
+
+    let (Ok(Some(monitor)), Ok(size)) = (window.current_monitor(), window.outer_size()) else {
+        let _ = window.set_position(PhysicalPosition::new(saved.x, saved.y));
+        return;
+    };
+
+    let work_area = monitor.work_area();
+    let min_x = work_area.position.x;
+    let min_y = work_area.position.y;
+    let max_x = (work_area.position.x + work_area.size.width as i32 - size.width as i32).max(min_x);
+    let max_y =
+        (work_area.position.y + work_area.size.height as i32 - size.height as i32).max(min_y);
+
+    let clamped_x = saved.x.clamp(min_x, max_x);
+    let clamped_y = saved.y.clamp(min_y, max_y);
+    let _ = window.set_position(PhysicalPosition::new(clamped_x, clamped_y));
+}
+
+/// Applies OS-specific window and app optimizations per `docs/CODING_RULES.md`.
+pub fn configure_app_and_window(app: &mut App, window: &WebviewWindow) {
+    let _ = window.set_always_on_top(true);
+    let _ = window.set_shadow(false);
+    let _ = window.set_skip_taskbar(true);
+    let _ = window.set_visible_on_all_workspaces(true);
+
+    restore_window_position(app.handle(), window);
+
+    #[cfg(target_os = "macos")]
+    configure_macos(app, window);
+
+    #[cfg(target_os = "windows")]
+    configure_windows(app, window);
+}
+
+#[cfg(target_os = "macos")]
+fn configure_macos(app: &mut App, window: &WebviewWindow) {
+    use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior};
+
+    // Run as an Accessory app (System Tray + floating pet, no Dock icon clutter)
+    app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
+    // Configure AppKit NSWindow collection behavior & floating level so Darkdev
+    // stays visible above macOS Fullscreen apps and across Spaces.
+    if let Ok(ns_win_ptr) = window.ns_window() {
+        if !ns_win_ptr.is_null() {
+            // SAFETY: Tauri guarantees `ns_window()` returns a valid `NSWindow` pointer
+            // on the main thread during `setup`.
+            let ns_window = unsafe { &*(ns_win_ptr as *const NSWindow) };
+            let behavior = NSWindowCollectionBehavior::CanJoinAllSpaces
+                | NSWindowCollectionBehavior::Stationary
+                | NSWindowCollectionBehavior::FullScreenAuxiliary
+                | NSWindowCollectionBehavior::IgnoresCycle;
+            ns_window.setCollectionBehavior(behavior);
+            // NSStatusWindowLevel (25) floats above normal & fullscreen app windows
+            ns_window.setLevel(25);
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn configure_windows(_app: &mut App, window: &WebviewWindow) {
+    // Ensure Taskbar icon stays hidden on Windows (System Tray only)
+    let _ = window.set_skip_taskbar(true);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_dotenv_lines_cleanly() {
+        assert_eq!(parse_dotenv_line("# comment"), None);
+        assert_eq!(parse_dotenv_line("   "), None);
+        assert_eq!(
+            parse_dotenv_line("DARKDEV_PORT=49152"),
+            Some(("DARKDEV_PORT".to_string(), "49152".to_string()))
+        );
+        assert_eq!(
+            parse_dotenv_line("export DARKDEV_TTS_VOICE=\"Damayanti\""),
+            Some(("DARKDEV_TTS_VOICE".to_string(), "Damayanti".to_string()))
+        );
+        assert_eq!(
+            parse_dotenv_line("GEMINI_API_KEY='abc123'"),
+            Some(("GEMINI_API_KEY".to_string(), "abc123".to_string()))
+        );
+    }
+}

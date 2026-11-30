@@ -1,0 +1,168 @@
+use crate::state::{
+    PetState, SharedAppState, StateChangedPayload, EVENT_OPEN_SETTINGS, EVENT_SETTINGS_CHANGED,
+    EVENT_STATE_CHANGED,
+};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Emitter, Manager};
+
+const ID_MODE_IDLE: &str = "mode_idle";
+const ID_MODE_WORKING: &str = "mode_working";
+const ID_MODE_TALKING: &str = "mode_talking";
+const ID_MODE_SLEEP: &str = "mode_sleep";
+const ID_TOGGLE_AUTONOMOUS: &str = "toggle_autonomous";
+const ID_TOGGLE_SILENT: &str = "toggle_silent";
+const ID_OPEN_SETTINGS: &str = "open_settings";
+const ID_CENTER_WINDOW: &str = "center_window";
+const ID_QUIT: &str = "quit_app";
+
+pub fn setup_tray(app: &AppHandle, shared_state: SharedAppState) -> tauri::Result<()> {
+    let mode_idle = MenuItem::with_id(app, ID_MODE_IDLE, "Mode: Idle", true, None::<&str>)?;
+    let mode_working =
+        MenuItem::with_id(app, ID_MODE_WORKING, "Mode: Working", true, None::<&str>)?;
+    let mode_talking =
+        MenuItem::with_id(app, ID_MODE_TALKING, "Mode: Talking", true, None::<&str>)?;
+    let mode_sleep = MenuItem::with_id(app, ID_MODE_SLEEP, "Mode: Sleep", true, None::<&str>)?;
+
+    let autonomous_enabled = shared_state
+        .lock()
+        .map(|guard| guard.settings().autonomous_movement)
+        .unwrap_or(false);
+
+    let toggle_autonomous = CheckMenuItem::with_id(
+        app,
+        ID_TOGGLE_AUTONOMOUS,
+        "Autonomous Movement",
+        true,
+        autonomous_enabled,
+        None::<&str>,
+    )?;
+
+    let silent_enabled = shared_state
+        .lock()
+        .map(|guard| guard.settings().silent_mode)
+        .unwrap_or(false);
+
+    let toggle_silent = CheckMenuItem::with_id(
+        app,
+        ID_TOGGLE_SILENT,
+        "Silent Mode",
+        true,
+        silent_enabled,
+        None::<&str>,
+    )?;
+
+    let open_settings = MenuItem::with_id(
+        app,
+        ID_OPEN_SETTINGS,
+        "Settings (AI & API Key)...",
+        true,
+        None::<&str>,
+    )?;
+    let center_window = MenuItem::with_id(
+        app,
+        ID_CENTER_WINDOW,
+        "Reset Position (Center)",
+        true,
+        None::<&str>,
+    )?;
+    let quit = MenuItem::with_id(app, ID_QUIT, "Quit Darkdev", true, None::<&str>)?;
+
+    let sep1 = PredefinedMenuItem::separator(app)?;
+    let sep2 = PredefinedMenuItem::separator(app)?;
+
+    let menu = Menu::with_items(
+        app,
+        &[
+            &mode_idle,
+            &mode_working,
+            &mode_talking,
+            &mode_sleep,
+            &sep1,
+            &toggle_autonomous,
+            &toggle_silent,
+            &open_settings,
+            &center_window,
+            &sep2,
+            &quit,
+        ],
+    )?;
+
+    let mut builder = TrayIconBuilder::with_id("darkdev-tray")
+        .tooltip("Darkdev Assistant")
+        .menu(&menu)
+        .on_menu_event(move |app, event| {
+            let id = event.id().as_ref();
+            match id {
+                ID_MODE_IDLE => apply_manual_state(app, &shared_state, PetState::Idle),
+                ID_MODE_WORKING => apply_manual_state(app, &shared_state, PetState::Working),
+                ID_MODE_TALKING => apply_manual_state(app, &shared_state, PetState::Talking),
+                ID_MODE_SLEEP => apply_manual_state(app, &shared_state, PetState::Sleep),
+                ID_TOGGLE_AUTONOMOUS => {
+                    if let Ok(mut guard) = shared_state.lock() {
+                        let next = !guard.settings().autonomous_movement;
+                        if guard.set_autonomous_movement(next) {
+                            let settings = guard.settings();
+                            drop(guard);
+                            let _ = toggle_autonomous.set_checked(next);
+                            let _ = app.emit(EVENT_SETTINGS_CHANGED, settings);
+                            let _ = crate::platform::save_persisted_settings(app, settings);
+                        }
+                    }
+                }
+                ID_TOGGLE_SILENT => {
+                    if let Ok(mut guard) = shared_state.lock() {
+                        let next = !guard.settings().silent_mode;
+                        if guard.set_silent_mode(next) {
+                            let settings = guard.settings();
+                            drop(guard);
+                            let _ = toggle_silent.set_checked(next);
+                            let _ = app.emit(EVENT_SETTINGS_CHANGED, settings);
+                            let _ = crate::platform::save_persisted_settings(app, settings);
+                        }
+                    }
+                }
+                ID_OPEN_SETTINGS => {
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.set_ignore_cursor_events(false);
+                        let _ = window.set_focus();
+                    }
+                    let _ = app.emit(EVENT_OPEN_SETTINGS, ());
+                }
+                ID_CENTER_WINDOW => {
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.center();
+                        crate::platform::save_window_position(app, &window);
+                    }
+                }
+                ID_QUIT => {
+                    app.exit(0);
+                }
+                _ => {}
+            }
+        });
+
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+
+    builder.build(app)?;
+    Ok(())
+}
+
+fn apply_manual_state(app: &AppHandle, shared_state: &SharedAppState, next: PetState) {
+    let changed = shared_state
+        .lock()
+        .map(|mut guard| guard.set_state(next))
+        .unwrap_or(false);
+
+    if changed {
+        let _ = app.emit(
+            EVENT_STATE_CHANGED,
+            StateChangedPayload {
+                state: next,
+                reason: Some("tray-manual".to_string()),
+            },
+        );
+    }
+}

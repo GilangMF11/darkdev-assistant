@@ -1,0 +1,28 @@
+# Dokumentasi & Panduan Konteks — Darkdev Assistant
+
+Folder `/docs` ini berisi aturan, spesifikasi teknis, dan batasan arsitektur yang diturunkan dari [darkdev_assistant_prd.md](../darkdev_assistant_prd.md). Seluruh pengembangan fitur dan eksekusi oleh agen AI **wajib** mengacu pada dokumen di sini agar implementasi tetap konsisten, ringan, dan sesuai spesifikasi.
+
+---
+
+## Peta Dokumen (Context Map)
+
+Untuk mengoptimalkan konteks saat mengerjakan tugas tertentu, baca dokumen sesuai relevansinya:
+
+| Dokumen | Fokus Utama | Kapan Harus Dibaca |
+| :--- | :--- | :--- |
+| [ARCHITECTURE.md](./ARCHITECTURE.md) | Tech stack Tauri v2, struktur folder, batas modul, kontrak IPC (Commands/Events), dan target performa. | Sebelum membuat file baru, menambah dependency, atau menghubungkan Rust ↔ Frontend. |
+| [CODING_RULES.md](./CODING_RULES.md) | Standar coding Rust & TypeScript, aturan error handling, UI/CSS, serta aturan khusus macOS & Windows. | Selalu jadikan acuan saat menulis atau mereview kode. |
+| [STATE_MACHINE_AND_ASSETS.md](./STATE_MACHINE_AND_ASSETS.md) | 5 state karakter (`IDLE`, `WORKING`, `TALKING`, `SLEEP`, `DRAGGING`), transisi, fisika jendela transparan, sprite & SFX. | Saat mengerjakan animasi Canvas, fisika desktop pet, *click-through*, atau manajemen aset. |
+| [INTEGRATION_SPEC.md](./INTEGRATION_SPEC.md) | Kontrak Local HTTP/WS Server (`localhost:49152`), Antigravity Hooks, MCP Server, Chat Bubble, STT & Cute Cat TTS DSP. | Saat mengerjakan server lokal, integrasi Antigravity/MCP, chat UI, atau modul audio. |
+| [ROADMAP.md](./ROADMAP.md) | Rencana kerja bertahap (Fase 1–5) lengkap dengan *Definition of Done* (DoD). | Saat memulai fase baru atau memverifikasi progres implementasi. |
+
+---
+
+## Ringkasan Prinsip Inti Proyek
+
+1. **Ringan & Efisien:** Target RAM **< 80–120 MB** saat *idle* dan CPU **< 2%** saat tidak memproses audio.
+2. **Lintas Platform (macOS & Windows):** Setiap fitur jendela, DPI scaling, audio, dan system tray wajib mempertimbangkan perilaku kedua OS sejak awal.
+3. **Pemisahan Tanggung Jawab yang Tegas:**
+   * **Rust (`src-tauri/`)** menangani state utama, server lokal, integrasi Antigravity/MCP, global shortcut, dan seluruh pemrosesan audio (STT/TTS/DSP).
+   * **Frontend (`src/`)** menangani rendering Canvas/sprite, fisika visual/drag, *hit-testing* area transparan, serta UI *chat bubble* & pengaturan.
+4. **Spec-Driven:** Jangan menambahkan fitur di luar cakupan [darkdev_assistant_prd.md](../darkdev_assistant_prd.md) tanpa pembaruan spesifikasi terlebih dahulu.
