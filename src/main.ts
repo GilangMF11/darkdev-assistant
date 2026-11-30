@@ -4,6 +4,7 @@ import { attachPetPhysics, isOpaquePixel } from "./petPhysics";
 import { LOGICAL_SIZE, SpriteAnimator } from "./spriteAnimator";
 import {
   EVENT_ACTIVITY_CHANGED,
+  EVENT_AGENT_APPROVAL,
   EVENT_AGENT_RESULT,
   EVENT_ATTENTION,
   EVENT_AUDIO_AMPLITUDE,
@@ -17,6 +18,7 @@ import {
   type ActivityChangedPayload,
   type AgentResultPayload,
   type AiConfig,
+  type ApprovalRequestPayload,
   type AttentionPayload,
   type AudioAmplitudePayload,
   type ChatResponsePayload,
@@ -33,6 +35,9 @@ let currentSettings: PetSettings = {
   autonomousMovement: false,
   silentMode: false,
   windowTitleContext: false,
+  deepAppContext: false,
+  screenVisionEnabled: false,
+  agentMode: false,
 };
 let facing: FacingDirection = "right";
 let audioAmplitude = 0;
@@ -42,10 +47,16 @@ let isContextMenuOpen = false;
 let isPromptOpen = false;
 let isSettingsOpen = false;
 let isFocusOpen = false;
+let isApprovalOpen = false;
 let bubbleTimeoutId: number | null = null;
 
 function syncUiInteractive(): void {
-  const interactive = isContextMenuOpen || isPromptOpen || isSettingsOpen || isFocusOpen;
+  const interactive =
+    isContextMenuOpen ||
+    isPromptOpen ||
+    isSettingsOpen ||
+    isFocusOpen ||
+    isApprovalOpen;
   void invoke("set_ui_interactive", { interactive });
 }
 
@@ -294,23 +305,43 @@ function setupSettingsPanel(): {
   const cancelBtn = document.getElementById("settings-cancel-btn");
   const toggleVisibilityBtn = document.getElementById("toggle-key-visibility");
   const windowTitleToggle = document.getElementById("setting-window-title-context");
+  const deepAppToggle = document.getElementById("setting-deep-app-context");
+  const screenVisionToggle = document.getElementById("setting-screen-vision");
+  const agentModeToggle = document.getElementById("setting-agent-mode");
+  const workspaceRootInput = document.getElementById("setting-workspace-root");
   const accessibilityStatusText = document.getElementById("accessibility-status-text");
   const openAccessibilityBtn = document.getElementById("open-accessibility-btn");
+  const screenRecordingStatusText = document.getElementById("screen-recording-status-text");
+  const openScreenRecordingBtn = document.getElementById("open-screen-recording-btn");
 
-  const refreshAccessibilityStatus = async () => {
+  const refreshPermissionStatus = async () => {
     try {
-      const trusted = await invoke<boolean>("get_accessibility_permission");
+      const [axTrusted, screenGranted] = await Promise.all([
+        invoke<boolean>("get_accessibility_permission"),
+        invoke<boolean>("get_screen_recording_permission"),
+      ]);
       if (accessibilityStatusText) {
-        accessibilityStatusText.textContent = trusted
+        accessibilityStatusText.textContent = axTrusted
           ? "Izin Accessibility: Aktif"
           : "Perlu izin Accessibility (fallback ke Level 1)";
       }
       if (openAccessibilityBtn) {
-        openAccessibilityBtn.classList.toggle("hidden", trusted);
+        openAccessibilityBtn.classList.toggle("hidden", axTrusted);
+      }
+      if (screenRecordingStatusText) {
+        screenRecordingStatusText.textContent = screenGranted
+          ? "Izin Screen Recording: Aktif"
+          : "Perlu izin Screen Recording";
+      }
+      if (openScreenRecordingBtn) {
+        openScreenRecordingBtn.classList.toggle("hidden", screenGranted);
       }
     } catch {
       if (accessibilityStatusText) {
         accessibilityStatusText.textContent = "Izin Accessibility: tidak tersedia";
+      }
+      if (screenRecordingStatusText) {
+        screenRecordingStatusText.textContent = "Izin Screen Recording: tidak tersedia";
       }
     }
   };
@@ -320,6 +351,14 @@ function setupSettingsPanel(): {
       await invoke("open_accessibility_settings");
     } catch (err) {
       console.error("Gagal membuka System Settings Accessibility:", err);
+    }
+  });
+
+  openScreenRecordingBtn?.addEventListener("click", async () => {
+    try {
+      await invoke("open_screen_recording_settings");
+    } catch (err) {
+      console.error("Gagal membuka System Settings Screen Recording:", err);
     }
   });
 
@@ -358,14 +397,26 @@ function setupSettingsPanel(): {
       if (voiceInput instanceof HTMLInputElement) {
         voiceInput.value = cfg.ttsVoice;
       }
+      if (workspaceRootInput instanceof HTMLInputElement) {
+        workspaceRootInput.value = cfg.workspaceRoot ?? "";
+      }
       if (windowTitleToggle instanceof HTMLInputElement) {
         windowTitleToggle.checked = Boolean(petSettings.windowTitleContext);
+      }
+      if (deepAppToggle instanceof HTMLInputElement) {
+        deepAppToggle.checked = Boolean(petSettings.deepAppContext);
+      }
+      if (screenVisionToggle instanceof HTMLInputElement) {
+        screenVisionToggle.checked = Boolean(petSettings.screenVisionEnabled);
+      }
+      if (agentModeToggle instanceof HTMLInputElement) {
+        agentModeToggle.checked = Boolean(petSettings.agentMode);
       }
     } catch (err) {
       console.error("Gagal memuat konfigurasi AI:", err);
     }
 
-    await refreshAccessibilityStatus();
+    await refreshPermissionStatus();
 
     isSettingsOpen = true;
     panel.classList.remove("hidden");
@@ -403,6 +454,10 @@ function setupSettingsPanel(): {
           : "",
       ttsVoice:
         voiceInput instanceof HTMLInputElement ? voiceInput.value.trim() : "",
+      workspaceRoot:
+        workspaceRootInput instanceof HTMLInputElement
+          ? workspaceRootInput.value.trim()
+          : "",
     };
 
     try {
@@ -410,6 +465,21 @@ function setupSettingsPanel(): {
       if (windowTitleToggle instanceof HTMLInputElement) {
         await invoke("set_window_title_context", {
           enabled: windowTitleToggle.checked,
+        });
+      }
+      if (deepAppToggle instanceof HTMLInputElement) {
+        await invoke("set_deep_app_context", {
+          enabled: deepAppToggle.checked,
+        });
+      }
+      if (screenVisionToggle instanceof HTMLInputElement) {
+        await invoke("set_screen_vision_enabled", {
+          enabled: screenVisionToggle.checked,
+        });
+      }
+      if (agentModeToggle instanceof HTMLInputElement) {
+        await invoke("set_agent_mode", {
+          enabled: agentModeToggle.checked,
         });
       }
       closeSettings();
@@ -425,6 +495,57 @@ function setupSettingsPanel(): {
   });
 
   return { openSettings, closeSettings };
+}
+
+function setupApprovalPanel(): {
+  showApproval: (req: ApprovalRequestPayload) => void;
+} {
+  const panel = document.getElementById("approval-panel");
+  const toolBadge = document.getElementById("approval-tool-badge");
+  const summaryEl = document.getElementById("approval-summary");
+  const detailEl = document.getElementById("approval-detail");
+  const allowBtn = document.getElementById("approval-allow-btn");
+  const denyBtn = document.getElementById("approval-deny-btn");
+  const stopBtn = document.getElementById("agent-stop-btn");
+
+  stopBtn?.addEventListener("click", async () => {
+    try {
+      await invoke("agent_cancel");
+    } catch (err) {
+      console.error("Gagal menghentikan agent:", err);
+    }
+  });
+
+  let activeRequestId: string | null = null;
+
+  const respond = async (approved: boolean) => {
+    const id = activeRequestId;
+    activeRequestId = null;
+    isApprovalOpen = false;
+    panel?.classList.add("hidden");
+    syncUiInteractive();
+    if (!id) return;
+    try {
+      await invoke("agent_respond_approval", { id, approved });
+    } catch (err) {
+      console.error("Gagal mengirim respon approval agent:", err);
+    }
+  };
+
+  allowBtn?.addEventListener("click", () => void respond(true));
+  denyBtn?.addEventListener("click", () => void respond(false));
+
+  const showApproval = (req: ApprovalRequestPayload) => {
+    activeRequestId = req.id;
+    if (toolBadge) toolBadge.textContent = req.tool;
+    if (summaryEl) summaryEl.textContent = req.summary;
+    if (detailEl) detailEl.textContent = req.detail;
+    isApprovalOpen = true;
+    panel?.classList.remove("hidden");
+    syncUiInteractive();
+  };
+
+  return { showApproval };
 }
 
 function setupFocusPanel(): {
@@ -736,6 +857,7 @@ async function bootstrap(): Promise<void> {
   const { showActivity, hideActivity } = setupActivityIndicator();
   const { openPrompt, togglePrompt } = setupQuickPrompt();
   const { openSettings, closeSettings } = setupSettingsPanel();
+  const { showApproval } = setupApprovalPanel();
   const {
     openFocus,
     closeFocus,
@@ -809,6 +931,10 @@ async function bootstrap(): Promise<void> {
 
   await listen<FocusStatus>(EVENT_FOCUS_STATUS, (event) => {
     updateFocusStatus(event.payload);
+  });
+
+  await listen<ApprovalRequestPayload>(EVENT_AGENT_APPROVAL, (event) => {
+    showApproval(event.payload);
   });
 
   try {

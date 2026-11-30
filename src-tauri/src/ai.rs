@@ -3,10 +3,12 @@ use crate::memory::{ChatRole, ChatTurn};
 
 /// Lightweight Gemini chat client for answering Quick Prompt & voice questions.
 /// `history` is a small bounded buffer supplied by `memory::ChatMemory`.
+/// When `image_jpeg_b64` is `Some`, attaches a Level 4 on-demand screenshot as multimodal input.
 pub async fn ask_gemini(
     prompt: &str,
     history: &[ChatTurn],
     active_app: Option<&ActiveApp>,
+    image_jpeg_b64: Option<&str>,
 ) -> Result<String, String> {
     let api_key = std::env::var("GEMINI_API_KEY")
         .ok()
@@ -24,7 +26,7 @@ pub async fn ask_gemini(
         "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
     );
 
-    let body = build_request_body(prompt, history, active_app);
+    let body = build_request_body(prompt, history, active_app, image_jpeg_b64);
 
     let client = reqwest::Client::new();
     let res = client
@@ -65,6 +67,7 @@ fn build_request_body(
     prompt: &str,
     history: &[ChatTurn],
     active_app: Option<&ActiveApp>,
+    image_jpeg_b64: Option<&str>,
 ) -> serde_json::Value {
     let mut contents: Vec<serde_json::Value> = history
         .iter()
@@ -80,28 +83,39 @@ fn build_request_body(
         })
         .collect();
 
+    let mut user_parts = vec![serde_json::json!({ "text": prompt })];
+    if let Some(b64) = image_jpeg_b64 {
+        user_parts.push(serde_json::json!({
+            "inline_data": {
+                "mime_type": "image/jpeg",
+                "data": b64
+            }
+        }));
+    }
+
     contents.push(serde_json::json!({
         "role": "user",
-        "parts": [{ "text": prompt }]
+        "parts": user_parts
     }));
 
     let mut system_text = "Kamu adalah Darkdev, asisten desktop pet kucing cyber-developer yang ramah, cerdas, dan ringkas. Gunakan riwayat percakapan terakhir bila relevan agar jawaban nyambung, tetapi jangan mengarang. Jawab dalam Bahasa Indonesia natural dan singkat (maksimal 2-3 kalimat, tanpa markdown tebal/bullet) agar nyaman dibaca di speech bubble dan dibacakan dengan suara.".to_string();
 
     if let Some(app) = active_app {
+        let mut details = vec![format!("kategori: {}", app.category.as_str())];
         if let Some(title) = app.window_title.as_deref() {
-            system_text.push_str(&format!(
-                " Konteks desktop saat ini: user sedang membuka aplikasi {} (kategori: {}, judul window: \"{}\"). Gunakan konteks ini hanya bila relevan dengan pertanyaan user.",
-                app.name,
-                app.category.as_str(),
-                title
-            ));
-        } else {
-            system_text.push_str(&format!(
-                " Konteks desktop saat ini: user sedang membuka aplikasi {} (kategori: {}). Gunakan konteks ini hanya bila relevan dengan pertanyaan user.",
-                app.name,
-                app.category.as_str()
-            ));
+            details.push(format!("judul window: \"{title}\""));
         }
+        if let Some(url) = app.url.as_deref() {
+            details.push(format!("URL: {url}"));
+        }
+        if let Some(track) = app.media_track.as_deref() {
+            details.push(format!("sedang memutar: \"{track}\""));
+        }
+        system_text.push_str(&format!(
+            " Konteks desktop saat ini: user sedang membuka aplikasi {} ({}). Gunakan konteks ini hanya bila relevan dengan pertanyaan user.",
+            app.name,
+            details.join(", ")
+        ));
     }
 
     serde_json::json!({
@@ -121,7 +135,7 @@ mod tests {
 
     #[test]
     fn builds_single_turn_request_without_history() {
-        let body = build_request_body("halo", &[], None);
+        let body = build_request_body("halo", &[], None, None);
         let contents = body["contents"]
             .as_array()
             .expect("contents should be an array");
@@ -144,7 +158,7 @@ mod tests {
             },
         ];
 
-        let body = build_request_body("siapa namaku?", &history, None);
+        let body = build_request_body("siapa namaku?", &history, None, None);
         let contents = body["contents"]
             .as_array()
             .expect("contents should be an array");
@@ -164,8 +178,10 @@ mod tests {
             pid: 1234,
             category: AppCategory::Coding,
             window_title: Some("active_window.rs — darkdev-assistant".to_string()),
+            url: Some("github.com/GilangMF11/darkdev-assistant".to_string()),
+            media_track: Some("Lofi Beats - Chillhop".to_string()),
         };
-        let body = build_request_body("aku lagi buka apa?", &[], Some(&app));
+        let body = build_request_body("aku lagi buka apa?", &[], Some(&app), Some("ZmFrZWpwZw=="));
         let instruction = body["system_instruction"]["parts"][0]["text"]
             .as_str()
             .expect("system instruction text");
@@ -173,5 +189,14 @@ mod tests {
         assert!(instruction.contains("Visual Studio Code"));
         assert!(instruction.contains("coding"));
         assert!(instruction.contains("active_window.rs — darkdev-assistant"));
+        assert!(instruction.contains("github.com/GilangMF11/darkdev-assistant"));
+        assert!(instruction.contains("Lofi Beats - Chillhop"));
+
+        let parts = body["contents"][0]["parts"]
+            .as_array()
+            .expect("user parts array");
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[1]["inline_data"]["mime_type"], "image/jpeg");
+        assert_eq!(parts[1]["inline_data"]["data"], "ZmFrZWpwZw==");
     }
 }

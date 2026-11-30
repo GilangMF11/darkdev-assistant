@@ -14,6 +14,7 @@ pub const EVENT_ATTENTION: &str = "darkdev://attention";
 pub const EVENT_AGENT_RESULT: &str = "darkdev://agent-result";
 pub const EVENT_FOCUS_STATUS: &str = "darkdev://focus-status";
 pub const EVENT_ACTIVE_APP_CHANGED: &str = "darkdev://active-app-changed";
+pub const EVENT_AGENT_APPROVAL: &str = "darkdev://agent-approval";
 
 /// Default idle timeout before Darkdev falls asleep (15 minutes per PRD).
 pub const DEFAULT_AUTO_SLEEP_SECS: u64 = 15 * 60;
@@ -45,6 +46,12 @@ pub struct PetSettings {
     pub silent_mode: bool,
     #[serde(default)]
     pub window_title_context: bool,
+    #[serde(default)]
+    pub deep_app_context: bool,
+    #[serde(default)]
+    pub screen_vision_enabled: bool,
+    #[serde(default)]
+    pub agent_mode: bool,
 }
 
 #[derive(Debug)]
@@ -56,6 +63,9 @@ pub struct AppState {
     autonomous_movement: bool,
     silent_mode: bool,
     window_title_context: bool,
+    deep_app_context: bool,
+    screen_vision_enabled: bool,
+    agent_mode: bool,
     scheduled_silent: bool,
     scheduled_allow_finish: bool,
     ui_interactive: bool,
@@ -82,6 +92,9 @@ impl AppState {
             autonomous_movement: false,
             silent_mode: false,
             window_title_context: false,
+            deep_app_context: false,
+            screen_vision_enabled: false,
+            agent_mode: false,
             scheduled_silent: false,
             scheduled_allow_finish: false,
             ui_interactive: false,
@@ -110,6 +123,9 @@ impl AppState {
             autonomous_movement: self.autonomous_movement,
             silent_mode: self.silent_mode,
             window_title_context: self.window_title_context,
+            deep_app_context: self.deep_app_context,
+            screen_vision_enabled: self.screen_vision_enabled,
+            agent_mode: self.agent_mode,
         }
     }
 
@@ -139,6 +155,36 @@ impl AppState {
                 app.window_title = None;
             }
         }
+        true
+    }
+
+    pub fn set_deep_app_context(&mut self, enabled: bool) -> bool {
+        if self.deep_app_context == enabled {
+            return false;
+        }
+        self.deep_app_context = enabled;
+        if !enabled {
+            if let Some(app) = self.active_app.as_mut() {
+                app.url = None;
+                app.media_track = None;
+            }
+        }
+        true
+    }
+
+    pub fn set_screen_vision_enabled(&mut self, enabled: bool) -> bool {
+        if self.screen_vision_enabled == enabled {
+            return false;
+        }
+        self.screen_vision_enabled = enabled;
+        true
+    }
+
+    pub fn set_agent_mode(&mut self, enabled: bool) -> bool {
+        if self.agent_mode == enabled {
+            return false;
+        }
+        self.agent_mode = enabled;
         true
     }
 

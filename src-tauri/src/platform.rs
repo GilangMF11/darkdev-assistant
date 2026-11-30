@@ -56,6 +56,21 @@ pub struct AiConfig {
     pub gemini_api_key: String,
     pub openai_api_key: String,
     pub tts_voice: String,
+    #[serde(default)]
+    pub workspace_root: String,
+}
+
+pub fn default_workspace_root() -> String {
+    std::env::var("DARKDEV_WORKSPACE")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .or_else(|| {
+            std::env::current_dir()
+                .ok()
+                .map(|p| p.to_string_lossy().to_string())
+        })
+        .unwrap_or_default()
 }
 
 pub fn read_ai_config() -> AiConfig {
@@ -77,12 +92,14 @@ pub fn read_ai_config() -> AiConfig {
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| "Damayanti".to_string());
+    let workspace_root = default_workspace_root();
 
     AiConfig {
         gemini_model,
         gemini_api_key,
         openai_api_key,
         tts_voice,
+        workspace_root,
     }
 }
 
@@ -100,6 +117,7 @@ pub fn save_ai_config(app: &AppHandle, config: &AiConfig) -> Result<AiConfig, St
     } else {
         config.tts_voice.trim().to_string()
     };
+    let workspace_root = config.workspace_root.trim().to_string();
 
     std::env::set_var("GEMINI_MODEL", &model);
     std::env::set_var("DARKDEV_TTS_VOICE", &tts_voice);
@@ -113,6 +131,11 @@ pub fn save_ai_config(app: &AppHandle, config: &AiConfig) -> Result<AiConfig, St
     } else {
         std::env::set_var("OPENAI_API_KEY", &openai_key);
     }
+    if workspace_root.is_empty() {
+        std::env::remove_var("DARKDEV_WORKSPACE");
+    } else {
+        std::env::set_var("DARKDEV_WORKSPACE", &workspace_root);
+    }
 
     let config_dir = app
         .path()
@@ -123,7 +146,7 @@ pub fn save_ai_config(app: &AppHandle, config: &AiConfig) -> Result<AiConfig, St
 
     let env_path = config_dir.join(".env");
     let content = format!(
-        "# Disimpan otomatis oleh Darkdev Assistant Settings\nGEMINI_MODEL={model}\nGEMINI_API_KEY={gemini_key}\nOPENAI_API_KEY={openai_key}\nDARKDEV_TTS_VOICE={tts_voice}\n"
+        "# Disimpan otomatis oleh Darkdev Assistant Settings\nGEMINI_MODEL={model}\nGEMINI_API_KEY={gemini_key}\nOPENAI_API_KEY={openai_key}\nDARKDEV_TTS_VOICE={tts_voice}\nDARKDEV_WORKSPACE={workspace_root}\n"
     );
     std::fs::write(&env_path, content)
         .map_err(|err| format!("Gagal menyimpan file konfigurasi: {err}"))?;
@@ -133,6 +156,7 @@ pub fn save_ai_config(app: &AppHandle, config: &AiConfig) -> Result<AiConfig, St
         gemini_api_key: gemini_key,
         openai_api_key: openai_key,
         tts_voice,
+        workspace_root,
     })
 }
 

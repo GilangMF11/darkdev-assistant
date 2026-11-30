@@ -1,0 +1,839 @@
+use crate::active_window::ActiveApp;
+use crate::memory::{ChatRole, ChatTurn};
+use crate::server::ActivityChangedPayload;
+use crate::state::{PetState, EVENT_ACTIVITY_CHANGED, EVENT_AGENT_APPROVAL};
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tauri::{AppHandle, Emitter};
+use tokio::sync::oneshot;
+
+/// Maximum Gemini tool-calling turns per user request to prevent runaway loops.
+pub const MAX_AGENT_ITERATIONS: usize = 25;
+
+/// Maximum bytes returned by a single tool result to keep context lean.
+const MAX_TOOL_OUTPUT_BYTES: usize = 16_384;
+
+/// Timeout while waiting for the user to approve/deny a mutating tool in the UI.
+const APPROVAL_TIMEOUT_SECS: u64 = 120;
+
+/// Timeout for a single `run_command` execution (supports longer builds/tests).
+const COMMAND_TIMEOUT_SECS: u64 = 90;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalRequestPayload {
+    pub id: String,
+    pub tool: String,
+    pub summary: String,
+    pub detail: String,
+}
+
+#[derive(Debug)]
+pub struct AgentTurnResult {
+    pub answer: String,
+    pub used_tools: usize,
+}
+
+/// Manages pending Allow/Deny confirmations and cancellation between the async agent loop and UI.
+#[derive(Default)]
+pub struct AgentApprovalHub {
+    next_id: AtomicU64,
+    cancelled: AtomicBool,
+    pending: Mutex<HashMap<String, oneshot::Sender<bool>>>,
+}
+
+pub type SharedApprovalHub = Arc<AgentApprovalHub>;
+
+pub fn new_shared_approval_hub() -> SharedApprovalHub {
+    Arc::new(AgentApprovalHub::default())
+}
+
+impl AgentApprovalHub {
+    pub fn reset_cancel(&self) {
+        self.cancelled.store(false, Ordering::SeqCst);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
+    }
+
+    pub fn cancel_all(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
+        if let Ok(mut guard) = self.pending.lock() {
+            for (_, tx) in guard.drain() {
+                let _ = tx.send(false);
+            }
+        }
+    }
+    pub async fn request_approval(
+        &self,
+        app: &AppHandle,
+        tool: &str,
+        summary: String,
+        detail: String,
+    ) -> bool {
+        let id = format!("appr-{}", self.next_id.fetch_add(1, Ordering::Relaxed) + 1);
+        let (tx, rx) = oneshot::channel();
+
+        if let Ok(mut guard) = self.pending.lock() {
+            guard.insert(id.clone(), tx);
+        } else {
+            return false;
+        }
+
+        let _ = app.emit(
+            EVENT_AGENT_APPROVAL,
+            ApprovalRequestPayload {
+                id: id.clone(),
+                tool: tool.to_string(),
+                summary,
+                detail,
+            },
+        );
+
+        match tokio::time::timeout(Duration::from_secs(APPROVAL_TIMEOUT_SECS), rx).await {
+            Ok(Ok(approved)) => approved,
+            _ => {
+                if let Ok(mut guard) = self.pending.lock() {
+                    guard.remove(&id);
+                }
+                false
+            }
+        }
+    }
+
+    pub fn respond(&self, id: &str, approved: bool) -> bool {
+        let sender = self
+            .pending
+            .lock()
+            .ok()
+            .and_then(|mut guard| guard.remove(id));
+        if let Some(tx) = sender {
+            tx.send(approved).is_ok()
+        } else {
+            false
+        }
+    }
+}
+
+/// Resolves a relative or workspace-contained path safely, preventing directory traversal.
+pub fn resolve_workspace_path(workspace: &Path, raw_path: &str) -> Result<PathBuf, String> {
+    let canonical_root = workspace
+        .canonicalize()
+        .map_err(|err| format!("Workspace tidak valid ({}): {err}", workspace.display()))?;
+
+    let trimmed = raw_path.trim();
+    let candidate = if trimmed.is_empty() || trimmed == "." {
+        canonical_root.clone()
+    } else {
+        let p = Path::new(trimmed);
+        if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            canonical_root.join(p)
+        }
+    };
+
+    // Normalize lexical components so `..` cannot escape root even for non-existent files.
+    let mut normalized = PathBuf::new();
+    for comp in candidate.components() {
+        match comp {
+            Component::ParentDir => {
+                normalized.pop();
+            }
+            Component::CurDir => {}
+            other => normalized.push(other.as_os_str()),
+        }
+    }
+
+    if !normalized.starts_with(&canonical_root) {
+        return Err(format!(
+            "Akses ditolak: path '{}' berada di luar workspace.",
+            raw_path
+        ));
+    }
+
+    // If the target already exists, verify its canonical path (protects against symlinks).
+    if normalized.exists() {
+        let canonical_target = normalized
+            .canonicalize()
+            .map_err(|err| format!("Gagal memverifikasi path: {err}"))?;
+        if !canonical_target.starts_with(&canonical_root) {
+            return Err(format!(
+                "Akses ditolak: symlink '{}' keluar dari workspace.",
+                raw_path
+            ));
+        }
+        return Ok(canonical_target);
+    }
+
+    Ok(normalized)
+}
+
+fn truncate_bytes(text: String, max_bytes: usize) -> String {
+    if text.len() <= max_bytes {
+        return text;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}\n... (terpotong)", &text[..end])
+}
+
+pub fn tool_list_dir(workspace: &Path, rel_path: &str) -> Result<String, String> {
+    let target = resolve_workspace_path(workspace, rel_path)?;
+    let entries = std::fs::read_dir(&target)
+        .map_err(|err| format!("Gagal membaca direktori '{}': {err}", rel_path))?;
+
+    let mut names = Vec::new();
+    for entry in entries.flatten() {
+        let file_name = entry.file_name().to_string_lossy().to_string();
+        if matches!(file_name.as_str(), ".git" | "node_modules" | "target") {
+            continue;
+        }
+        let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
+        names.push(if is_dir {
+            format!("{file_name}/")
+        } else {
+            file_name
+        });
+    }
+    names.sort();
+    if names.is_empty() {
+        Ok("(direktori kosong)".to_string())
+    } else {
+        Ok(truncate_bytes(names.join("\n"), MAX_TOOL_OUTPUT_BYTES))
+    }
+}
+
+pub fn tool_read_file(
+    workspace: &Path,
+    rel_path: &str,
+    start_line: Option<usize>,
+    end_line: Option<usize>,
+) -> Result<String, String> {
+    let target = resolve_workspace_path(workspace, rel_path)?;
+    let content = std::fs::read_to_string(&target)
+        .map_err(|err| format!("Gagal membaca file '{}': {err}", rel_path))?;
+
+    let lines: Vec<&str> = content.lines().collect();
+    let total = lines.len();
+    let start = start_line.unwrap_or(1).max(1);
+    let end = end_line.unwrap_or((start + 199).min(total)).min(total);
+
+    if start > total && total > 0 {
+        return Ok(format!("File hanya memiliki {total} baris."));
+    }
+
+    let mut out = String::new();
+    for (idx, line) in lines
+        .iter()
+        .enumerate()
+        .skip(start.saturating_sub(1))
+        .take(end.saturating_sub(start) + 1)
+    {
+        out.push_str(&format!("{}: {line}\n", idx + 1));
+    }
+    Ok(truncate_bytes(out, MAX_TOOL_OUTPUT_BYTES))
+}
+
+pub fn tool_search_text(
+    workspace: &Path,
+    query: &str,
+    rel_path: &str,
+) -> Result<String, String> {
+    let needle = query.trim();
+    if needle.is_empty() {
+        return Err("Query pencarian kosong.".to_string());
+    }
+
+    let root = resolve_workspace_path(workspace, rel_path)?;
+    let canonical_ws = workspace
+        .canonicalize()
+        .unwrap_or_else(|_| workspace.to_path_buf());
+    let needle_lc = needle.to_ascii_lowercase();
+    let mut matches = Vec::new();
+
+    fn walk(
+        dir: &Path,
+        ws_root: &Path,
+        needle_lc: &str,
+        matches: &mut Vec<String>,
+        depth: usize,
+    ) {
+        if depth > 8 || matches.len() >= 40 {
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            if matches.len() >= 40 {
+                break;
+            }
+            let name = entry.file_name().to_string_lossy().to_string();
+            if matches!(
+                name.as_str(),
+                ".git" | "node_modules" | "target" | "dist" | ".DS_Store"
+            ) {
+                continue;
+            }
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, ws_root, needle_lc, matches, depth + 1);
+            } else if let Ok(meta) = entry.metadata() {
+                if meta.len() > 256_000 {
+                    continue;
+                }
+                if let Ok(text) = std::fs::read_to_string(&path) {
+                    let rel = path
+                        .strip_prefix(ws_root)
+                        .unwrap_or(&path)
+                        .to_string_lossy()
+                        .to_string();
+                    for (i, line) in text.lines().enumerate() {
+                        if line.to_ascii_lowercase().contains(needle_lc) {
+                            matches.push(format!("{rel}:{}: {}", i + 1, line.trim()));
+                            if matches.len() >= 40 {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.is_file() {
+        if let Ok(text) = std::fs::read_to_string(&root) {
+            for (i, line) in text.lines().enumerate() {
+                if line.to_ascii_lowercase().contains(&needle_lc) {
+                    matches.push(format!("{rel_path}:{}: {}", i + 1, line.trim()));
+                    if matches.len() >= 40 {
+                        break;
+                    }
+                }
+            }
+        }
+    } else {
+        walk(&root, &canonical_ws, &needle_lc, &mut matches, 0);
+    }
+
+    if matches.is_empty() {
+        Ok(format!("Tidak ditemukan kecocokan untuk '{needle}'."))
+    } else {
+        Ok(truncate_bytes(matches.join("\n"), MAX_TOOL_OUTPUT_BYTES))
+    }
+}
+
+pub fn tool_write_file(workspace: &Path, rel_path: &str, content: &str) -> Result<String, String> {
+    let target = resolve_workspace_path(workspace, rel_path)?;
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|err| format!("Gagal membuat direktori induk: {err}"))?;
+    }
+    std::fs::write(&target, content)
+        .map_err(|err| format!("Gagal menulis file '{}': {err}", rel_path))?;
+    Ok(format!("Berhasil menulis '{}' ({} byte).", rel_path, content.len()))
+}
+
+pub fn tool_edit_file(
+    workspace: &Path,
+    rel_path: &str,
+    target_text: &str,
+    replacement: &str,
+) -> Result<String, String> {
+    let target = resolve_workspace_path(workspace, rel_path)?;
+    let existing = std::fs::read_to_string(&target)
+        .map_err(|err| format!("Gagal membaca file '{}': {err}", rel_path))?;
+
+    if target_text.is_empty() {
+        return Err("Parameter 'target' tidak boleh kosong.".to_string());
+    }
+    if !existing.contains(target_text) {
+        return Err(format!(
+            "Teks target tidak ditemukan di '{}'. Pastikan spasi/baris cocok persis.",
+            rel_path
+        ));
+    }
+
+    let updated = existing.replacen(target_text, replacement, 1);
+    std::fs::write(&target, updated)
+        .map_err(|err| format!("Gagal menyimpan perubahan '{}': {err}", rel_path))?;
+    Ok(format!("Berhasil mengedit '{}'.", rel_path))
+}
+
+pub async fn tool_run_command(workspace: &Path, command: &str) -> Result<String, String> {
+    let cmd = command.trim();
+    if cmd.is_empty() {
+        return Err("Perintah kosong.".to_string());
+    }
+
+    let canonical_root = workspace
+        .canonicalize()
+        .map_err(|err| format!("Workspace tidak valid: {err}"))?;
+
+    let fut = tokio::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg(cmd)
+        .current_dir(&canonical_root)
+        .output();
+
+    let output = tokio::time::timeout(Duration::from_secs(COMMAND_TIMEOUT_SECS), fut)
+        .await
+        .map_err(|_| format!("Perintah timeout setelah {COMMAND_TIMEOUT_SECS} detik."))?
+        .map_err(|err| format!("Gagal menjalankan perintah: {err}"))?;
+
+    let code = output.status.code().unwrap_or(-1);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    let mut combined = format!("Exit code: {code}\n");
+    if !stdout.trim().is_empty() {
+        combined.push_str("STDOUT:\n");
+        combined.push_str(stdout.trim());
+        combined.push('\n');
+    }
+    if !stderr.trim().is_empty() {
+        combined.push_str("STDERR:\n");
+        combined.push_str(stderr.trim());
+        combined.push('\n');
+    }
+
+    Ok(truncate_bytes(combined, MAX_TOOL_OUTPUT_BYTES))
+}
+
+/// Gemini function declarations exposed in Native Agent Mode.
+pub fn tool_declarations() -> Value {
+    json!([{
+        "function_declarations": [
+            {
+                "name": "list_dir",
+                "description": "Melihat daftar file dan folder di dalam workspace.",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "path": { "type": "STRING", "description": "Path relatif dari workspace root (kosongkan atau '.' untuk root)." }
+                    }
+                }
+            },
+            {
+                "name": "read_file",
+                "description": "Membaca isi file teks di dalam workspace dengan nomor baris.",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "path": { "type": "STRING", "description": "Path relatif file." },
+                        "start_line": { "type": "INTEGER", "description": "Baris awal (1-based, opsional)." },
+                        "end_line": { "type": "INTEGER", "description": "Baris akhir (inklusif, opsional)." }
+                    },
+                    "required": ["path"]
+                }
+            },
+            {
+                "name": "search_text",
+                "description": "Mencari teks/symbol di seluruh file workspace (case-insensitive).",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "query": { "type": "STRING", "description": "Teks yang dicari." },
+                        "path": { "type": "STRING", "description": "Subfolder opsional untuk mempersempit pencarian." }
+                    },
+                    "required": ["query"]
+                }
+            },
+            {
+                "name": "write_file",
+                "description": "Membuat atau menimpa file di dalam workspace (membutuhkan izin user).",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "path": { "type": "STRING", "description": "Path relatif file." },
+                        "content": { "type": "STRING", "description": "Isi lengkap file." }
+                    },
+                    "required": ["path", "content"]
+                }
+            },
+            {
+                "name": "edit_file",
+                "description": "Mengganti potongan teks spesifik di dalam file workspace (membutuhkan izin user).",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "path": { "type": "STRING", "description": "Path relatif file." },
+                        "target": { "type": "STRING", "description": "Teks lama yang persis ada di file." },
+                        "replacement": { "type": "STRING", "description": "Teks baru pengganti." }
+                    },
+                    "required": ["path", "target", "replacement"]
+                }
+            },
+            {
+                "name": "run_command",
+                "description": "Menjalankan perintah shell/terminal di workspace seperti cargo test, npm run build, git status, git push (membutuhkan izin user).",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "command": { "type": "STRING", "description": "Perintah shell yang akan dijalankan." }
+                    },
+                    "required": ["command"]
+                }
+            }
+        ]
+    }])
+}
+
+fn emit_activity(app: &AppHandle, activity: impl Into<String>) {
+    let _ = app.emit(
+        EVENT_ACTIVITY_CHANGED,
+        ActivityChangedPayload {
+            activity: activity.into(),
+            state: PetState::Working,
+        },
+    );
+}
+
+/// Runs a multi-step Gemini Function Calling loop inside `workspace_root`,
+/// enforcing interactive UI approval before mutating files or running shell commands.
+pub async fn run_agent_turn(
+    app: &AppHandle,
+    approval_hub: &SharedApprovalHub,
+    workspace_root: &Path,
+    prompt: &str,
+    history: &[ChatTurn],
+    active_app: Option<&ActiveApp>,
+    image_jpeg_b64: Option<&str>,
+) -> Result<AgentTurnResult, String> {
+    let api_key = std::env::var("GEMINI_API_KEY")
+        .ok()
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty())
+        .ok_or_else(|| "GEMINI_API_KEY belum diset di .env.".to_string())?;
+
+    let model = std::env::var("GEMINI_MODEL")
+        .ok()
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty())
+        .unwrap_or_else(|| "gemini-3.8-flash".to_string());
+
+    let url = format!(
+        "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+    );
+
+    let mut contents: Vec<Value> = history
+        .iter()
+        .map(|turn| {
+            let role = match turn.role {
+                ChatRole::User => "user",
+                ChatRole::Model => "model",
+            };
+            json!({
+                "role": role,
+                "parts": [{ "text": turn.text }]
+            })
+        })
+        .collect();
+
+    let mut user_parts = vec![json!({ "text": prompt })];
+    if let Some(b64) = image_jpeg_b64 {
+        user_parts.push(json!({
+            "inline_data": {
+                "mime_type": "image/jpeg",
+                "data": b64
+            }
+        }));
+    }
+    contents.push(json!({
+        "role": "user",
+        "parts": user_parts
+    }));
+
+    let mut system_text = format!(
+        "Kamu adalah Darkdev, agentic cyber-cat developer assistant lokal yang berjalan langsung di komputer user. Workspace aktif: {}. Gunakan tools (list_dir, read_file, search_text, write_file, edit_file, run_command) bila user meminta memeriksa kode, mengedit file, menjalankan test/build, atau git. Untuk pertanyaan obrolan biasa, jawab langsung tanpa memanggil tool. Jawab akhir dalam Bahasa Indonesia natural dan ringkas (2-4 kalimat, tanpa markdown berlebihan) agar nyaman dibaca di speech bubble.",
+        workspace_root.display()
+    );
+
+    if let Some(active) = active_app {
+        let mut details = vec![format!("kategori: {}", active.category.as_str())];
+        if let Some(title) = active.window_title.as_deref() {
+            details.push(format!("judul window: \"{title}\""));
+        }
+        if let Some(u) = active.url.as_deref() {
+            details.push(format!("URL: {u}"));
+        }
+        if let Some(track) = active.media_track.as_deref() {
+            details.push(format!("sedang memutar: \"{track}\""));
+        }
+        system_text.push_str(&format!(
+            " Konteks desktop saat ini: aplikasi {} ({}).",
+            active.name,
+            details.join(", ")
+        ));
+    }
+
+    let client = reqwest::Client::new();
+    let tools = tool_declarations();
+    let mut used_tools = 0usize;
+    approval_hub.reset_cancel();
+
+    for _step in 0..MAX_AGENT_ITERATIONS {
+        if approval_hub.is_cancelled() {
+            return Ok(AgentTurnResult {
+                answer: "Meow! Tugas agent dihentikan atas permintaanmu.".to_string(),
+                used_tools,
+            });
+        }
+        let body = json!({
+            "system_instruction": {
+                "parts": [{ "text": system_text }]
+            },
+            "tools": tools,
+            "contents": contents
+        });
+
+        let res = client
+            .post(&url)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|err| format!("Gagal menghubungi Gemini API: {err}"))?;
+
+        if !res.status().is_success() {
+            let status = res.status();
+            let detail = res
+                .json::<Value>()
+                .await
+                .ok()
+                .and_then(|v| {
+                    v.pointer("/error/message")
+                        .and_then(|m| m.as_str())
+                        .map(String::from)
+                })
+                .unwrap_or_else(|| format!("HTTP {status}"));
+            return Err(format!("Gemini API error: {detail}"));
+        }
+
+        let response_json: Value = res
+            .json()
+            .await
+            .map_err(|err| format!("Gagal parse respon Gemini: {err}"))?;
+
+        let Some(model_content) = response_json.pointer("/candidates/0/content").cloned() else {
+            return Err("Respon Gemini kosong.".to_string());
+        };
+
+        let parts = model_content
+            .get("parts")
+            .and_then(|p| p.as_array())
+            .cloned()
+            .unwrap_or_default();
+
+        let function_calls: Vec<(String, Value)> = parts
+            .iter()
+            .filter_map(|part| {
+                let fc = part.get("functionCall")?;
+                let name = fc.get("name")?.as_str()?.to_string();
+                let args = fc.get("args").cloned().unwrap_or_else(|| json!({}));
+                Some((name, args))
+            })
+            .collect();
+
+        if function_calls.is_empty() {
+            let answer = parts
+                .iter()
+                .filter_map(|p| p.get("text").and_then(|t| t.as_str()))
+                .collect::<Vec<_>>()
+                .join("\n")
+                .trim()
+                .to_string();
+            if answer.is_empty() {
+                return Err("Respon Gemini kosong.".to_string());
+            }
+            return Ok(AgentTurnResult { answer, used_tools });
+        }
+
+        // Append the model's functionCall turn before executing tools.
+        contents.push(model_content);
+
+        let mut response_parts = Vec::new();
+        for (name, args) in function_calls {
+            if approval_hub.is_cancelled() {
+                return Ok(AgentTurnResult {
+                    answer: "Meow! Tugas agent dihentikan atas permintaanmu.".to_string(),
+                    used_tools,
+                });
+            }
+            used_tools += 1;
+            let result_text = execute_tool_call(app, approval_hub, workspace_root, &name, &args).await;
+            response_parts.push(json!({
+                "functionResponse": {
+                    "name": name,
+                    "response": { "result": result_text }
+                }
+            }));
+        }
+
+        contents.push(json!({
+            "role": "user",
+            "parts": response_parts
+        }));
+    }
+
+    Ok(AgentTurnResult {
+        answer: "Meow! Aku sudah mencapai batas langkah maksimum untuk satu permintaan. Coba lanjutkan dengan instruksi berikutnya ya.".to_string(),
+        used_tools,
+    })
+}
+
+async fn execute_tool_call(
+    app: &AppHandle,
+    approval_hub: &SharedApprovalHub,
+    workspace: &Path,
+    name: &str,
+    args: &Value,
+) -> String {
+    match name {
+        "list_dir" => {
+            let path = args.get("path").and_then(|v| v.as_str()).unwrap_or(".");
+            emit_activity(app, format!("Membaca folder {path}..."));
+            tool_list_dir(workspace, path).unwrap_or_else(|e| format!("ERROR: {e}"))
+        }
+        "read_file" => {
+            let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            let start = args
+                .get("start_line")
+                .and_then(|v| v.as_u64())
+                .map(|n| n as usize);
+            let end = args
+                .get("end_line")
+                .and_then(|v| v.as_u64())
+                .map(|n| n as usize);
+            emit_activity(app, format!("Membaca {path}..."));
+            tool_read_file(workspace, path, start, end).unwrap_or_else(|e| format!("ERROR: {e}"))
+        }
+        "search_text" => {
+            let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
+            let path = args.get("path").and_then(|v| v.as_str()).unwrap_or(".");
+            emit_activity(app, format!("Mencari '{query}'..."));
+            tool_search_text(workspace, query, path).unwrap_or_else(|e| format!("ERROR: {e}"))
+        }
+        "write_file" => {
+            let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            let content = args.get("content").and_then(|v| v.as_str()).unwrap_or("");
+            emit_activity(app, format!("Menunggu izin tulis {path}..."));
+            let approved = approval_hub
+                .request_approval(
+                    app,
+                    "write_file",
+                    format!("Tulis file: {path}"),
+                    truncate_bytes(content.to_string(), 400),
+                )
+                .await;
+            if !approved {
+                return "DENIED: User menolak menulis file ini.".to_string();
+            }
+            emit_activity(app, format!("Menulis {path}..."));
+            tool_write_file(workspace, path, content).unwrap_or_else(|e| format!("ERROR: {e}"))
+        }
+        "edit_file" => {
+            let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            let target = args.get("target").and_then(|v| v.as_str()).unwrap_or("");
+            let replacement = args
+                .get("replacement")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            emit_activity(app, format!("Menunggu izin edit {path}..."));
+            let approved = approval_hub
+                .request_approval(
+                    app,
+                    "edit_file",
+                    format!("Edit file: {path}"),
+                    truncate_bytes(format!("- {target}\n+ {replacement}"), 400),
+                )
+                .await;
+            if !approved {
+                return "DENIED: User menolak mengedit file ini.".to_string();
+            }
+            emit_activity(app, format!("Mengedit {path}..."));
+            tool_edit_file(workspace, path, target, replacement)
+                .unwrap_or_else(|e| format!("ERROR: {e}"))
+        }
+        "run_command" => {
+            let cmd = args.get("command").and_then(|v| v.as_str()).unwrap_or("");
+            emit_activity(app, format!("Menunggu izin jalankan perintah..."));
+            let approved = approval_hub
+                .request_approval(
+                    app,
+                    "run_command",
+                    "Jalankan perintah terminal".to_string(),
+                    cmd.to_string(),
+                )
+                .await;
+            if !approved {
+                return "DENIED: User menolak menjalankan perintah ini.".to_string();
+            }
+            emit_activity(app, format!("Menjalankan: {cmd}"));
+            tool_run_command(workspace, cmd)
+                .await
+                .unwrap_or_else(|e| format!("ERROR: {e}"))
+        }
+        other => format!("ERROR: Tool '{other}' tidak dikenal."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blocks_path_traversal_outside_workspace() {
+        let dir = std::env::temp_dir().join(format!("darkdev_agent_test_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+
+        assert!(resolve_workspace_path(&dir, "../../etc/passwd").is_err());
+        assert!(resolve_workspace_path(&dir, "/etc/passwd").is_err());
+        assert!(resolve_workspace_path(&dir, "notes.txt").is_ok());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn file_tools_read_write_edit_and_search_inside_workspace() {
+        let dir = std::env::temp_dir().join(format!("darkdev_agent_tools_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+
+        let written = tool_write_file(&dir, "hello.txt", "baris satu\nbaris dua\n")
+            .expect("write should succeed");
+        assert!(written.contains("hello.txt"));
+
+        let listed = tool_list_dir(&dir, ".").expect("list_dir should succeed");
+        assert!(listed.contains("hello.txt"));
+
+        let edited = tool_edit_file(&dir, "hello.txt", "baris dua", "baris kedua")
+            .expect("edit should succeed");
+        assert!(edited.contains("hello.txt"));
+
+        let content = tool_read_file(&dir, "hello.txt", Some(1), Some(5))
+            .expect("read_file should succeed");
+        assert!(content.contains("2: baris kedua"));
+
+        let found = tool_search_text(&dir, "kedua", ".").expect("search_text should succeed");
+        assert!(found.contains("hello.txt:2:"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn declares_all_six_core_developer_tools() {
+        let decls = tool_declarations();
+        let arr = decls[0]["function_declarations"]
+            .as_array()
+            .expect("function_declarations array");
+        assert_eq!(arr.len(), 6);
+    }
+}

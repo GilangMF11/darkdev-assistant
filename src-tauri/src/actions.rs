@@ -7,6 +7,20 @@ pub struct ResolvedApp {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppMediaAction {
+    Play,
+    Pause,
+    Next,
+    Previous,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BrowserCommand {
+    CloseTab,
+    ReloadTab,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MediaCommand {
     PlayPause,
     Next,
@@ -15,6 +29,10 @@ pub enum MediaCommand {
     Unmute,
     VolumeUp,
     VolumeDown,
+    AppSpecific {
+        app: &'static str,
+        action: AppMediaAction,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +44,7 @@ pub enum LocalAction {
     OpenApp(String),
     CloseApp(String),
     Media(MediaCommand),
+    Browser(BrowserCommand),
     Suggest {
         input: String,
         suggestions: Vec<String>,
@@ -149,9 +168,14 @@ pub fn parse_local_action(prompt: &str) -> Option<LocalAction> {
 
     let lower = trimmed.to_ascii_lowercase();
 
-    // 2. Media & system volume controls ("pause youtube", "play", "next", "mute", "volume naik", ...)
+    // 2. Media & system volume controls ("pause youtube", "pause spotify", "play", "next", "mute", ...)
     if let Some(media) = parse_media_command(&lower) {
         return Some(LocalAction::Media(media));
+    }
+
+    // 2b. Active browser tab controls ("tutup tab", "reload tab", "refresh halaman")
+    if let Some(browser_cmd) = parse_browser_command(&lower) {
+        return Some(LocalAction::Browser(browser_cmd));
     }
 
     // 3. Close application ("tutup chrome", "close spotify", "quit slack")
@@ -274,6 +298,40 @@ fn parse_media_command(lower: &str) -> Option<MediaCommand> {
         }
     }
 
+    // Targeted Spotify / Apple Music commands (Level 3 AppleScript control without touching YouTube)
+    for (target_phrase, app_name) in [
+        ("spotify", "Spotify"),
+        ("apple music", "Music"),
+    ] {
+        if let Some(prefix) = cleaned.strip_suffix(target_phrase) {
+            let verb = prefix.trim();
+            if matches!(verb, "pause" | "jeda" | "stop" | "berhenti" | "hentikan") {
+                return Some(MediaCommand::AppSpecific {
+                    app: app_name,
+                    action: AppMediaAction::Pause,
+                });
+            }
+            if matches!(verb, "play" | "resume" | "lanjutkan" | "putar") {
+                return Some(MediaCommand::AppSpecific {
+                    app: app_name,
+                    action: AppMediaAction::Play,
+                });
+            }
+            if matches!(verb, "next" | "skip" | "selanjutnya") {
+                return Some(MediaCommand::AppSpecific {
+                    app: app_name,
+                    action: AppMediaAction::Next,
+                });
+            }
+            if matches!(verb, "prev" | "previous" | "sebelumnya") {
+                return Some(MediaCommand::AppSpecific {
+                    app: app_name,
+                    action: AppMediaAction::Previous,
+                });
+            }
+        }
+    }
+
     if matches!(
         cleaned,
         "mute" | "bisukan" | "matikan suara" | "senyapkan" | "mute suara" | "mute volume"
@@ -386,6 +444,39 @@ fn parse_media_command(lower: &str) -> Option<MediaCommand> {
                 return Some(MediaCommand::PlayPause);
             }
         }
+    }
+
+    None
+}
+
+fn parse_browser_command(lower: &str) -> Option<BrowserCommand> {
+    let mut cleaned = lower
+        .trim()
+        .trim_matches(|c: char| matches!(c, '!' | '?' | '.' | '"' | '\''))
+        .trim();
+
+    for polite in ["tolong ", "please ", "coba "] {
+        if let Some(rest) = cleaned.strip_prefix(polite) {
+            cleaned = rest.trim();
+            break;
+        }
+    }
+
+    for suffix in [" dong", " ya", " ini", " sekarang"] {
+        if let Some(rest) = cleaned.strip_suffix(suffix) {
+            cleaned = rest.trim();
+        }
+    }
+
+    if matches!(cleaned, "tutup tab" | "close tab") {
+        return Some(BrowserCommand::CloseTab);
+    }
+
+    if matches!(
+        cleaned,
+        "reload" | "reload tab" | "reload halaman" | "refresh" | "refresh tab" | "refresh halaman" | "muat ulang"
+    ) {
+        return Some(BrowserCommand::ReloadTab);
     }
 
     None
@@ -925,6 +1016,22 @@ pub fn execute_media_command(cmd: MediaCommand) -> Result<&'static str, String> 
                 "set volume output volume ((output volume of (get volume settings)) - 10)",
             )
             .map(|_| "Meow! Volume diturunkan."),
+            MediaCommand::AppSpecific { app, action } => {
+                let verb = match action {
+                    AppMediaAction::Play => "play",
+                    AppMediaAction::Pause => "pause",
+                    AppMediaAction::Next => "next track",
+                    AppMediaAction::Previous => "previous track",
+                };
+                let script = format!("tell application \"{app}\" to {verb}");
+                run_osascript(&script)?;
+                Ok(match action {
+                    AppMediaAction::Play => "Meow! Melanjutkan pemutaran.",
+                    AppMediaAction::Pause => "Meow! Pemutaran dijeda.",
+                    AppMediaAction::Next => "Meow! Lanjut ke lagu berikutnya.",
+                    AppMediaAction::Previous => "Meow! Kembali ke lagu sebelumnya.",
+                })
+            }
         }
     }
 
@@ -932,6 +1039,78 @@ pub fn execute_media_command(cmd: MediaCommand) -> Result<&'static str, String> 
     {
         let _ = cmd;
         Err("Kontrol media sistem belum didukung di OS ini.".to_string())
+    }
+}
+
+/// Executes a targeted Level 3 tab command on the currently active browser.
+pub fn execute_browser_command(
+    cmd: BrowserCommand,
+    active_app: Option<&crate::active_window::ActiveApp>,
+) -> Result<&'static str, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let app = active_app.ok_or_else(|| {
+            "Belum ada browser aktif yang terdeteksi.".to_string()
+        })?;
+        let name_lc = app.name.to_ascii_lowercase();
+        let bundle_lc = app
+            .bundle_id
+            .as_deref()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+
+        let target_browser = if name_lc.contains("google chrome")
+            || bundle_lc.contains("com.google.chrome")
+        {
+            Some(("Google Chrome", false))
+        } else if name_lc == "arc" || bundle_lc.contains("company.thebrowser.browser") {
+            Some(("Arc", false))
+        } else if name_lc.contains("brave") || bundle_lc.contains("com.brave.browser") {
+            Some(("Brave Browser", false))
+        } else if name_lc.contains("microsoft edge") || bundle_lc.contains("com.microsoft.edgemac")
+        {
+            Some(("Microsoft Edge", false))
+        } else if name_lc == "safari" || bundle_lc.contains("com.apple.safari") {
+            Some(("Safari", true))
+        } else {
+            None
+        };
+
+        let (browser_name, is_safari) = target_browser.ok_or_else(|| {
+            format!(
+                "Kontrol tab hanya mendukung Chrome, Safari, Arc, Brave, atau Edge (saat ini: {}).",
+                app.name
+            )
+        })?;
+
+        let script = match (cmd, is_safari) {
+            (BrowserCommand::CloseTab, false) => {
+                format!("tell application \"{browser_name}\" to close active tab of front window")
+            }
+            (BrowserCommand::CloseTab, true) => {
+                format!("tell application \"{browser_name}\" to close current tab of front window")
+            }
+            (BrowserCommand::ReloadTab, false) => {
+                format!("tell application \"{browser_name}\" to reload active tab of front window")
+            }
+            (BrowserCommand::ReloadTab, true) => {
+                format!(
+                    "tell application \"{browser_name}\" to do JavaScript \"location.reload()\" in current tab of front window"
+                )
+            }
+        };
+
+        run_osascript(&script)?;
+        Ok(match cmd {
+            BrowserCommand::CloseTab => "Meow! Tab aktif ditutup.",
+            BrowserCommand::ReloadTab => "Meow! Halaman dimuat ulang.",
+        })
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (cmd, active_app);
+        Err("Kontrol tab browser belum didukung di OS ini.".to_string())
     }
 }
 
@@ -985,6 +1164,21 @@ mod tests {
         assert_eq!(
             parse_local_action("tutup chrome"),
             Some(LocalAction::CloseApp("chrome".to_string()))
+        );
+        assert_eq!(
+            parse_local_action("pause spotify"),
+            Some(LocalAction::Media(MediaCommand::AppSpecific {
+                app: "Spotify",
+                action: AppMediaAction::Pause,
+            }))
+        );
+        assert_eq!(
+            parse_local_action("tutup tab ini"),
+            Some(LocalAction::Browser(BrowserCommand::CloseTab))
+        );
+        assert_eq!(
+            parse_local_action("reload halaman"),
+            Some(LocalAction::Browser(BrowserCommand::ReloadTab))
         );
         // Normal questions must still fall through to Gemini chat.
         assert_eq!(

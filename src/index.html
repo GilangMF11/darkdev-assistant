@@ -35,13 +35,21 @@
       <!-- Darkdev Character Canvas -->
       <canvas id="darkdev-canvas" width="260" height="260" class="mt-8"></canvas>
 
-      <!-- Agent Activity Indicator (from Antigravity hooks / MCP) -->
+      <!-- Agent Activity Indicator (from Antigravity hooks / MCP / Native Agent) -->
       <div
         id="activity-pill"
-        class="hidden absolute bottom-3 z-20 flex max-w-[300px] items-center gap-1.5 rounded-full border border-cyan-400/50 bg-slate-950/85 px-3 py-1 text-[10px] text-cyan-100 shadow-md shadow-cyan-500/20 backdrop-blur-md"
+        class="hidden absolute bottom-3 z-20 flex max-w-[308px] items-center gap-1.5 rounded-full border border-cyan-400/50 bg-slate-950/85 px-3 py-1 text-[10px] text-cyan-100 shadow-md shadow-cyan-500/20 backdrop-blur-md"
       >
         <span class="inline-block h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-cyan-400"></span>
         <span id="activity-text" class="truncate"></span>
+        <button
+          id="agent-stop-btn"
+          type="button"
+          title="Hentikan agent"
+          class="ml-1 shrink-0 rounded-full border border-rose-500/50 bg-rose-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-rose-200 hover:bg-rose-500/40"
+        >
+          Stop
+        </button>
       </div>
 
       <!-- Quick Prompt Floating Input (Double-click / Cmd+Shift+D) -->
@@ -140,7 +148,7 @@
       <!-- AI & API Key Settings Modal -->
       <form
         id="settings-panel"
-        class="hidden absolute inset-x-3 top-6 z-40 rounded-2xl border border-cyan-400/60 bg-slate-950/95 p-3 text-xs text-slate-100 shadow-2xl shadow-cyan-500/25 backdrop-blur-md"
+        class="hidden absolute inset-x-3 top-4 z-40 max-h-[330px] overflow-y-auto rounded-2xl border border-cyan-400/60 bg-slate-950/95 p-3 text-xs text-slate-100 shadow-2xl shadow-cyan-500/25 backdrop-blur-md"
       >
         <div class="mb-2 flex items-center justify-between">
           <span class="text-[11px] font-semibold uppercase tracking-wider text-cyan-400">
@@ -231,6 +239,55 @@
               Buka Settings
             </button>
           </div>
+          <label class="mt-2 flex items-center gap-2 border-t border-slate-800 pt-2 text-[11px] text-slate-200">
+            <input
+              id="setting-deep-app-context"
+              type="checkbox"
+              class="accent-cyan-400"
+            />
+            <span>Baca URL tab &amp; lagu aktif (Level 3)</span>
+          </label>
+          <p class="mt-0.5 text-[10px] text-slate-400">
+            On-demand saat chat AI (butuh izin Automation per-app).
+          </p>
+          <label class="mt-2 flex items-center gap-2 border-t border-slate-800 pt-2 text-[11px] text-slate-200">
+            <input
+              id="setting-screen-vision"
+              type="checkbox"
+              class="accent-cyan-400"
+            />
+            <span>Screen Vision on-demand (Level 4)</span>
+          </label>
+          <div class="mt-0.5 flex items-center justify-between gap-2 text-[10px] text-slate-400">
+            <span id="screen-recording-status-text">Izin Screen Recording: mengecek...</span>
+            <button
+              id="open-screen-recording-btn"
+              type="button"
+              class="hidden text-cyan-400 hover:underline"
+            >
+              Buka Settings
+            </button>
+          </div>
+          <p class="mt-0.5 text-[10px] text-slate-500">
+            Gunakan perintah "lihat layar ..." atau "cek error ini".
+          </p>
+          <label class="mt-2 flex items-center gap-2 border-t border-slate-800 pt-2 text-[11px] font-semibold text-cyan-300">
+            <input
+              id="setting-agent-mode"
+              type="checkbox"
+              class="accent-cyan-400"
+            />
+            <span>Native Agent Mode (File &amp; Terminal)</span>
+          </label>
+          <label class="mt-1.5 block">
+            <span class="mb-0.5 block text-[10px] text-slate-400">Workspace Root</span>
+            <input
+              id="setting-workspace-root"
+              type="text"
+              placeholder="/path/to/project"
+              class="w-full rounded-lg border border-slate-700 bg-slate-900/90 px-2 py-1 text-[11px] text-cyan-50 outline-none focus:border-cyan-400"
+            />
+          </label>
         </div>
 
         <div class="flex items-center justify-end gap-1.5">
@@ -249,6 +306,45 @@
           </button>
         </div>
       </form>
+
+      <!-- Agent Tool Approval Modal -->
+      <div
+        id="approval-panel"
+        class="hidden absolute inset-x-3 top-6 z-50 rounded-2xl border border-amber-400/70 bg-slate-950/95 p-3 text-xs text-slate-100 shadow-2xl shadow-amber-500/25 backdrop-blur-md"
+      >
+        <div class="mb-1.5 flex items-center justify-between">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+            Izin Eksekusi Agent
+          </span>
+          <span
+            id="approval-tool-badge"
+            class="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] text-amber-200"
+          >
+            run_command
+          </span>
+        </div>
+        <p id="approval-summary" class="mb-1.5 text-[11px] font-medium text-slate-200"></p>
+        <pre
+          id="approval-detail"
+          class="mb-3 max-h-28 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-slate-800 bg-slate-900/90 p-2 font-mono text-[10px] text-cyan-100"
+        ></pre>
+        <div class="flex items-center justify-end gap-1.5">
+          <button
+            id="approval-deny-btn"
+            type="button"
+            class="rounded-lg border border-rose-500/50 bg-rose-500/15 px-3 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/30"
+          >
+            Tolak
+          </button>
+          <button
+            id="approval-allow-btn"
+            type="button"
+            class="rounded-lg bg-emerald-500/25 px-3 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/40"
+          >
+            Izinkan
+          </button>
+        </div>
+      </div>
 
       <!-- Focus & Schedule Modal -->
       <form

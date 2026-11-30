@@ -1,5 +1,6 @@
 pub mod actions;
 pub mod active_window;
+pub mod agent;
 pub mod ai;
 pub mod audio;
 pub mod focus;
@@ -8,7 +9,9 @@ pub mod platform;
 pub mod server;
 pub mod state;
 pub mod tray;
+pub mod vision;
 
+use crate::agent::{new_shared_approval_hub, SharedApprovalHub};
 use crate::audio::voice_fx::CatSfx;
 use crate::audio::{new_shared_audio_engine, speak_with_cat_voice_async, SharedAudioEngine};
 use crate::focus::{FocusConfig, FocusManager};
@@ -66,6 +69,74 @@ fn open_accessibility_settings() -> Result<(), String> {
 }
 
 #[tauri::command]
+fn get_screen_recording_permission() -> bool {
+    vision::is_screen_recording_granted()
+}
+
+#[tauri::command]
+fn open_screen_recording_settings() -> Result<(), String> {
+    vision::open_screen_recording_settings()
+}
+
+#[tauri::command]
+fn set_screen_vision_enabled(
+    app: AppHandle,
+    shared: State<'_, SharedAppState>,
+    enabled: bool,
+) -> Result<PetSettings, String> {
+    let (changed, settings) = {
+        let mut guard = shared
+            .lock()
+            .map_err(|_| "State lock poisoned".to_string())?;
+        let changed = guard.set_screen_vision_enabled(enabled);
+        (changed, guard.settings())
+    };
+
+    if changed {
+        platform::save_persisted_settings(&app, settings)?;
+        app.emit(EVENT_SETTINGS_CHANGED, settings)
+            .map_err(|err| format!("Gagal memancarkan event settings: {err}"))?;
+    }
+    Ok(settings)
+}
+
+#[tauri::command]
+fn set_agent_mode(
+    app: AppHandle,
+    shared: State<'_, SharedAppState>,
+    enabled: bool,
+) -> Result<PetSettings, String> {
+    let (changed, settings) = {
+        let mut guard = shared
+            .lock()
+            .map_err(|_| "State lock poisoned".to_string())?;
+        let changed = guard.set_agent_mode(enabled);
+        (changed, guard.settings())
+    };
+
+    if changed {
+        platform::save_persisted_settings(&app, settings)?;
+        app.emit(EVENT_SETTINGS_CHANGED, settings)
+            .map_err(|err| format!("Gagal memancarkan event settings: {err}"))?;
+    }
+    Ok(settings)
+}
+
+#[tauri::command]
+fn agent_respond_approval(
+    approvals: State<'_, SharedApprovalHub>,
+    id: String,
+    approved: bool,
+) -> bool {
+    approvals.respond(&id, approved)
+}
+
+#[tauri::command]
+fn agent_cancel(approvals: State<'_, SharedApprovalHub>) {
+    approvals.cancel_all();
+}
+
+#[tauri::command]
 fn set_window_title_context(
     app: AppHandle,
     shared: State<'_, SharedAppState>,
@@ -76,6 +147,28 @@ fn set_window_title_context(
             .lock()
             .map_err(|_| "State lock poisoned".to_string())?;
         let changed = guard.set_window_title_context(enabled);
+        (changed, guard.settings())
+    };
+
+    if changed {
+        platform::save_persisted_settings(&app, settings)?;
+        app.emit(EVENT_SETTINGS_CHANGED, settings)
+            .map_err(|err| format!("Gagal memancarkan event settings: {err}"))?;
+    }
+    Ok(settings)
+}
+
+#[tauri::command]
+fn set_deep_app_context(
+    app: AppHandle,
+    shared: State<'_, SharedAppState>,
+    enabled: bool,
+) -> Result<PetSettings, String> {
+    let (changed, settings) = {
+        let mut guard = shared
+            .lock()
+            .map_err(|_| "State lock poisoned".to_string())?;
+        let changed = guard.set_deep_app_context(enabled);
         (changed, guard.settings())
     };
 
@@ -323,6 +416,13 @@ fn try_handle_local_action(
             Ok(msg) => (msg.to_string(), CatSfx::Mew),
             Err(err) => (format!("Meow? {err}"), CatSfx::Purr),
         },
+        actions::LocalAction::Browser(cmd) => {
+            let active = shared.lock().ok().and_then(|guard| guard.active_app());
+            match actions::execute_browser_command(cmd, active.as_ref()) {
+                Ok(msg) => (msg.to_string(), CatSfx::Mew),
+                Err(err) => (format!("Meow? {err}"), CatSfx::Purr),
+            }
+        }
         actions::LocalAction::Suggest { input, suggestions } => {
             let message = if suggestions.is_empty() {
                 format!(
@@ -387,6 +487,7 @@ fn dispatch_ai_prompt(
     hub: Arc<ServerHub>,
     audio: SharedAudioEngine,
     memory: SharedChatMemory,
+    approvals: SharedApprovalHub,
     prompt: String,
 ) {
     hub.broadcast_user_prompt(&prompt);
@@ -396,30 +497,153 @@ fn dispatch_ai_prompt(
         .map(|mut guard| guard.snapshot())
         .unwrap_or_default();
 
-    let (changed, current, active_app) = match shared.lock() {
-        Ok(mut guard) => {
-            let changed = guard.set_state(PetState::Working);
-            (changed, guard.current(), guard.active_app())
-        }
-        Err(_) => (false, PetState::Idle, None),
-    };
+    let vision_question = vision::parse_vision_prompt(&prompt);
+
+    let (changed, current, mut active_app, deep_context_enabled, vision_enabled, agent_mode) =
+        match shared.lock() {
+            Ok(mut guard) => {
+                let settings = guard.settings();
+                let changed = guard.set_state(PetState::Working);
+                (
+                    changed,
+                    guard.current(),
+                    guard.active_app(),
+                    settings.deep_app_context,
+                    settings.screen_vision_enabled,
+                    settings.agent_mode,
+                )
+            }
+            Err(_) => (false, PetState::Idle, None, false, false, false),
+        };
     if changed {
         let _ = emit_state(&app, current, Some("user-prompt".to_string()));
     }
 
+    let thinking_msg = if vision_question.is_some() {
+        "Meow... sebentar, aku lihat layarmu dulu ya!"
+    } else {
+        "Meow... sebentar, aku pikirkan dulu ya!"
+    };
     let _ = app.emit(
         EVENT_CHAT_RESPONSE,
         ChatResponsePayload {
-            text: "Meow... sebentar, aku pikirkan dulu ya!".to_string(),
+            text: thinking_msg.to_string(),
             duration_ms: 8000,
         },
     );
 
     tauri::async_runtime::spawn(async move {
-        match ai::ask_gemini(&prompt, &history, active_app.as_ref()).await {
-            Ok(answer) => {
+        let mut effective_prompt = prompt.clone();
+        let mut image_b64: Option<String> = None;
+
+        if let Some(question) = vision_question {
+            if !vision_enabled {
+                let msg = "Meow! Fitur Screen Vision (Level 4) masih nonaktif. Aktifkan dulu di Darkdev Settings ya!".to_string();
+                let _ = app.emit(
+                    EVENT_CHAT_RESPONSE,
+                    ChatResponsePayload {
+                        text: msg,
+                        duration_ms: 6000,
+                    },
+                );
+                let restored = shared
+                    .lock()
+                    .map(|mut g| g.set_state(PetState::Idle))
+                    .unwrap_or(false);
+                if restored {
+                    let _ = emit_state(&app, PetState::Idle, Some("vision-disabled".to_string()));
+                }
+                return;
+            }
+
+            if let Some(ref app_ctx) = active_app {
+                if let Err(err) = vision::check_capture_privacy(
+                    Some(&app_ctx.name),
+                    app_ctx.bundle_id.as_deref(),
+                    app_ctx.window_title.as_deref(),
+                ) {
+                    let _ = app.emit(
+                        EVENT_CHAT_RESPONSE,
+                        ChatResponsePayload {
+                            text: format!("Meow! {err}"),
+                            duration_ms: 6000,
+                        },
+                    );
+                    let restored = shared
+                        .lock()
+                        .map(|mut g| g.set_state(PetState::Idle))
+                        .unwrap_or(false);
+                    if restored {
+                        let _ =
+                            emit_state(&app, PetState::Idle, Some("vision-privacy-block".to_string()));
+                    }
+                    return;
+                }
+            }
+
+            match vision::capture_screen_jpeg_base64() {
+                Ok(encoded) => {
+                    effective_prompt = question;
+                    image_b64 = Some(encoded);
+                }
+                Err(err) => {
+                    let _ = app.emit(
+                        EVENT_CHAT_RESPONSE,
+                        ChatResponsePayload {
+                            text: format!("Meow? {err}"),
+                            duration_ms: 6500,
+                        },
+                    );
+                    let restored = shared
+                        .lock()
+                        .map(|mut g| g.set_state(PetState::Idle))
+                        .unwrap_or(false);
+                    if restored {
+                        let _ = emit_state(&app, PetState::Idle, Some("vision-error".to_string()));
+                    }
+                    return;
+                }
+            }
+        }
+
+        if deep_context_enabled {
+            if let Some(ref mut app_ctx) = active_app {
+                active_window::enrich_level3_context(app_ctx);
+            }
+        }
+
+        let ai_result: Result<(String, bool), String> = if agent_mode {
+            let ws_path = std::path::PathBuf::from(platform::default_workspace_root());
+            agent::run_agent_turn(
+                &app,
+                &approvals,
+                &ws_path,
+                &effective_prompt,
+                &history,
+                active_app.as_ref(),
+                image_b64.as_deref(),
+            )
+            .await
+            .map(|r| (r.answer, r.used_tools > 0))
+        } else {
+            ai::ask_gemini(
+                &effective_prompt,
+                &history,
+                active_app.as_ref(),
+                image_b64.as_deref(),
+            )
+            .await
+            .map(|ans| (ans, false))
+        };
+
+        match ai_result {
+            Ok((answer, used_tools)) => {
                 if let Ok(mut guard) = memory.lock() {
                     guard.push_exchange(&prompt, &answer);
+                }
+
+                if used_tools {
+                    crate::audio::play_finish_notification_async(app.clone(), shared.clone());
                 }
 
                 let duration_ms = server::compute_bubble_duration_ms(&answer, None);
@@ -492,6 +716,7 @@ fn send_user_prompt(
     hub: State<'_, Arc<ServerHub>>,
     audio: State<'_, SharedAudioEngine>,
     memory: State<'_, SharedChatMemory>,
+    approvals: State<'_, SharedApprovalHub>,
     text: String,
 ) -> Result<(), String> {
     let trimmed = text.trim();
@@ -510,6 +735,7 @@ fn send_user_prompt(
         hub.inner().clone(),
         audio.inner().clone(),
         memory.inner().clone(),
+        approvals.inner().clone(),
         trimmed.to_string(),
     );
     Ok(())
@@ -527,6 +753,7 @@ async fn stop_voice_capture(
     hub: State<'_, Arc<ServerHub>>,
     audio: State<'_, SharedAudioEngine>,
     memory: State<'_, SharedChatMemory>,
+    approvals: State<'_, SharedApprovalHub>,
 ) -> Result<String, String> {
     let clip = audio.mic.stop()?;
     match audio::mic::transcribe_wav(&clip).await {
@@ -540,6 +767,7 @@ async fn stop_voice_capture(
                 hub.inner().clone(),
                 audio.inner().clone(),
                 memory.inner().clone(),
+                approvals.inner().clone(),
                 transcript.clone(),
             );
             Ok(transcript)
@@ -815,6 +1043,7 @@ pub fn run() {
         .manage(shared_state)
         .manage(audio_engine)
         .manage(new_shared_chat_memory())
+        .manage(new_shared_approval_hub())
         .setup(move |app| {
             let handle = app.handle().clone();
             platform::load_dotenv(Some(&handle));
@@ -824,6 +1053,9 @@ pub fn run() {
                     guard.set_autonomous_movement(saved.autonomous_movement);
                     guard.set_silent_mode(saved.silent_mode);
                     guard.set_window_title_context(saved.window_title_context);
+                    guard.set_deep_app_context(saved.deep_app_context);
+                    guard.set_screen_vision_enabled(saved.screen_vision_enabled);
+                    guard.set_agent_mode(saved.agent_mode);
                 }
             }
 
@@ -868,6 +1100,8 @@ pub fn run() {
             get_active_app,
             get_accessibility_permission,
             open_accessibility_settings,
+            get_screen_recording_permission,
+            open_screen_recording_settings,
             get_settings,
             get_ai_config,
             save_ai_config,
@@ -875,6 +1109,11 @@ pub fn run() {
             set_autonomous_movement,
             set_silent_mode,
             set_window_title_context,
+            set_deep_app_context,
+            set_screen_vision_enabled,
+            set_agent_mode,
+            agent_respond_approval,
+            agent_cancel,
             focus_get_config,
             focus_get_status,
             focus_save_config,

@@ -9,6 +9,9 @@ pub const ACTIVE_APP_POLL_INTERVAL_MS: u64 = 1500;
 /// Maximum characters kept from a window title before truncating for privacy & token budget.
 pub const MAX_WINDOW_TITLE_CHARS: usize = 80;
 
+/// Maximum characters kept from a sanitized URL (host + path, query/fragment stripped).
+pub const MAX_URL_CONTEXT_CHARS: usize = 70;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AppCategory {
@@ -45,6 +48,10 @@ pub struct ActiveApp {
     pub category: AppCategory,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window_title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub media_track: Option<String>,
 }
 
 /// Returns true when the detected app is Darkdev Assistant itself so clicking
@@ -503,7 +510,150 @@ pub fn get_frontmost_app(include_window_title: bool) -> Option<ActiveApp> {
         pid,
         category,
         window_title,
+        url: None,
+        media_track: None,
     })
+}
+
+/// Sanitizes a browser URL for Level 3 AI context:
+/// - Only allows `http://` or `https://`
+/// - Strips query strings (`?...`) and fragments (`#...`) so tokens/IDs never leak
+/// - Filters out sensitive auth/banking/password-manager hosts
+/// - Truncates long paths to `MAX_URL_CONTEXT_CHARS`
+pub fn sanitize_url_for_context(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let without_scheme = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))?;
+
+    let without_fragment = without_scheme.split('#').next().unwrap_or(without_scheme);
+    let without_query = without_fragment.split('?').next().unwrap_or(without_fragment);
+    let cleaned = without_query.trim_end_matches('/');
+    if cleaned.is_empty() {
+        return None;
+    }
+
+    let lc = cleaned.to_ascii_lowercase();
+    let host = lc.split('/').next().unwrap_or("");
+    if host.is_empty() {
+        return None;
+    }
+
+    const SENSITIVE_HOST_PATTERNS: &[&str] = &[
+        "accounts.google.com",
+        "login.",
+        "signin.",
+        "auth.",
+        "sso.",
+        "oauth",
+        "1password",
+        "bitwarden",
+        "klikbca",
+        "mybca",
+        "ibank",
+        "brimo",
+        "livin",
+        "paypal.com",
+    ];
+    if SENSITIVE_HOST_PATTERNS
+        .iter()
+        .any(|needle| host.contains(needle))
+    {
+        return None;
+    }
+
+    const SENSITIVE_PATH_PATTERNS: &[&str] = &["/login", "/signin", "/oauth", "/checkout", "/reset-password"];
+    if SENSITIVE_PATH_PATTERNS
+        .iter()
+        .any(|needle| lc.contains(needle))
+    {
+        return None;
+    }
+
+    let mut chars = cleaned.chars();
+    let truncated: String = chars.by_ref().take(MAX_URL_CONTEXT_CHARS).collect();
+    if chars.next().is_some() {
+        Some(format!("{}…", truncated.trim_end_matches('/')))
+    } else {
+        Some(truncated)
+    }
+}
+
+/// On-demand Level 3 enrichment: reads browser active tab URL or Spotify/Music track
+/// via macOS AppleScript only when explicitly requested (e.g. when the user sends a chat prompt),
+/// avoiding background Automation polling overhead.
+#[cfg(target_os = "macos")]
+pub fn enrich_level3_context(app: &mut ActiveApp) {
+    let name_lc = app.name.to_ascii_lowercase();
+    let bundle_lc = app
+        .bundle_id
+        .as_deref()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+
+    let browser_script: Option<&str> = if name_lc.contains("google chrome")
+        || bundle_lc.contains("com.google.chrome")
+    {
+        Some(r#"tell application "Google Chrome" to get URL of active tab of front window"#)
+    } else if name_lc == "arc" || bundle_lc.contains("company.thebrowser.browser") {
+        Some(r#"tell application "Arc" to get URL of active tab of front window"#)
+    } else if name_lc.contains("brave") || bundle_lc.contains("com.brave.browser") {
+        Some(r#"tell application "Brave Browser" to get URL of active tab of front window"#)
+    } else if name_lc.contains("microsoft edge") || bundle_lc.contains("com.microsoft.edgemac") {
+        Some(r#"tell application "Microsoft Edge" to get URL of active tab of front window"#)
+    } else if name_lc == "safari" || bundle_lc.contains("com.apple.safari") {
+        Some(r#"tell application "Safari" to get URL of current tab of front window"#)
+    } else {
+        None
+    };
+
+    if let Some(script) = browser_script {
+        if let Some(raw_url) = run_osascript_output(script) {
+            if let Some(clean_url) = sanitize_url_for_context(&raw_url) {
+                if clean_url.to_ascii_lowercase().starts_with("meet.google.com") {
+                    app.category = AppCategory::Meeting;
+                }
+                app.url = Some(clean_url);
+            }
+        }
+        return;
+    }
+
+    if name_lc.contains("spotify") || bundle_lc.contains("com.spotify.client") {
+        let script = r#"tell application "Spotify" to if player state is playing then (name of current track & " - " & artist of current track)"#;
+        if let Some(track) = run_osascript_output(script).and_then(|t| sanitize_window_title(&t)) {
+            app.media_track = Some(track);
+        }
+    } else if name_lc == "music"
+        || name_lc.contains("apple music")
+        || bundle_lc.contains("com.apple.music")
+    {
+        let script = r#"tell application "Music" to if player state is playing then (name of current track & " - " & artist of current track)"#;
+        if let Some(track) = run_osascript_output(script).and_then(|t| sanitize_window_title(&t)) {
+            app.media_track = Some(track);
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn enrich_level3_context(_app: &mut ActiveApp) {}
+
+#[cfg(target_os = "macos")]
+fn run_osascript_output(script: &str) -> Option<String> {
+    let output = std::process::Command::new("/usr/bin/osascript")
+        .args(["-e", script])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8(output.stdout).ok()?;
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
 }
 
 /// Fallback for non-macOS targets until platform-specific implementations are added.
@@ -621,5 +771,22 @@ mod tests {
         let sanitized = sanitize_window_title(&long_title).expect("should keep truncated title");
         assert!(sanitized.ends_with('…'));
         assert!(sanitized.chars().count() <= MAX_WINDOW_TITLE_CHARS + 1);
+    }
+
+    #[test]
+    fn sanitizes_browser_urls_and_strips_queries() {
+        assert_eq!(
+            sanitize_url_for_context("https://github.com/GilangMF11/darkdev-assistant?tab=readme#top"),
+            Some("github.com/GilangMF11/darkdev-assistant".to_string())
+        );
+        assert_eq!(
+            sanitize_url_for_context("https://accounts.google.com/signin/v2"),
+            None
+        );
+        assert_eq!(
+            sanitize_url_for_context("https://example.com/checkout?card=123"),
+            None
+        );
+        assert_eq!(sanitize_url_for_context("chrome://settings"), None);
     }
 }

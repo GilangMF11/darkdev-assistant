@@ -11,6 +11,16 @@ export interface PetSettings {
   autonomousMovement: boolean;
   silentMode: boolean;
   windowTitleContext: boolean;
+  deepAppContext: boolean;
+  screenVisionEnabled: boolean;
+  agentMode: boolean;
+}
+
+export interface ApprovalRequestPayload {
+  id: string;
+  tool: string;
+  summary: string;
+  detail: string;
 }
 
 export type AppCategory =
@@ -28,6 +38,8 @@ export interface ActiveApp {
   pid: number;
   category: AppCategory;
   windowTitle?: string;
+  url?: string;
+  mediaTrack?: string;
 }
 
 export interface AudioAmplitudePayload {
@@ -81,6 +93,7 @@ export interface AiConfig {
   geminiApiKey: string;
   openaiApiKey: string;
   ttsVoice: string;
+  workspaceRoot: string;
 }
 
 export interface SpriteSheetEntry {
@@ -108,3 +121,4 @@ export const EVENT_ATTENTION = "darkdev://attention";
 export const EVENT_AGENT_RESULT = "darkdev://agent-result";
 export const EVENT_FOCUS_STATUS = "darkdev://focus-status";
 export const EVENT_ACTIVE_APP_CHANGED = "darkdev://active-app-changed";
+export const EVENT_AGENT_APPROVAL = "darkdev://agent-approval";
