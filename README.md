@@ -39,6 +39,9 @@ npm run tauri dev
   ```bash
   npm run tauri build
   ```
+  Output: `src-tauri/target/release/bundle/msi/*.msi` dan `src-tauri/target/release/bundle/nsis/*-setup.exe`.
+
+> **Catatan:** Tauri tidak bisa membuat installer Windows dari macOS/Linux. `"targets": "all"` hanya menghasilkan format untuk OS host. Gunakan mesin Windows, atau jalankan workflow **Build Windows Installer** (`.github/workflows/build-windows.yml`) dari tab **Actions** di GitHub — installer akan tersedia sebagai artifact `darkdev-windows-installers`.
 
 ---
 
