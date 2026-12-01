@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capabilities for Darkdev Assistant main pet window",
-  "windows": ["main"],
+  "description": "Default capabilities for Darkdev Assistant pet and studio windows",
+  "windows": ["main", "studio"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",

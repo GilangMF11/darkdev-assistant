@@ -20,6 +20,7 @@ const ID_TOGGLE_SILENT_HOURS: &str = "toggle_silent_hours";
 const ID_SNOOZE_SILENT_HOURS: &str = "snooze_silent_hours";
 const ID_SKIP_SILENT_HOURS: &str = "skip_silent_hours";
 const ID_OPEN_PROMPT: &str = "open_prompt";
+const ID_OPEN_STUDIO: &str = "open_studio";
 const ID_CLEAR_MEMORY: &str = "clear_memory";
 const ID_OPEN_SETTINGS: &str = "open_settings";
 const ID_CENTER_WINDOW: &str = "center_window";
@@ -41,6 +42,13 @@ pub fn setup_tray(
         app,
         ID_OPEN_PROMPT,
         "Quick Prompt (Ctrl/Cmd+Shift+D)",
+        true,
+        None::<&str>,
+    )?;
+    let open_studio = MenuItem::with_id(
+        app,
+        ID_OPEN_STUDIO,
+        "Open Darkdev Studio...",
         true,
         None::<&str>,
     )?;
@@ -132,6 +140,7 @@ pub fn setup_tray(
             &mode_sleep,
             &sep1,
             &open_prompt,
+            &open_studio,
             &clear_memory,
             &toggle_autonomous,
             &toggle_silent,
@@ -208,6 +217,11 @@ pub fn setup_tray(
                         let _ = window.set_focus();
                     }
                     let _ = app.emit(EVENT_TOGGLE_PROMPT, ());
+                }
+                ID_OPEN_STUDIO => {
+                    if let Err(err) = crate::open_studio_window_internal(app) {
+                        eprintln!("Gagal membuka Darkdev Studio: {err}");
+                    }
                 }
                 ID_CLEAR_MEMORY => {
                     if let Some(memory) = app.try_state::<SharedChatMemory>() {

@@ -58,6 +58,22 @@ pub struct AiConfig {
     pub tts_voice: String,
     #[serde(default)]
     pub workspace_root: String,
+    #[serde(default = "default_llm_provider")]
+    pub llm_provider: String,
+    #[serde(default)]
+    pub anthropic_api_key: String,
+    #[serde(default = "default_ollama_url")]
+    pub ollama_base_url: String,
+    #[serde(default)]
+    pub llm_model: String,
+}
+
+fn default_llm_provider() -> String {
+    "gemini".to_string()
+}
+
+fn default_ollama_url() -> String {
+    "http://localhost:11434".to_string()
 }
 
 pub fn default_workspace_root() -> String {
@@ -93,6 +109,24 @@ pub fn read_ai_config() -> AiConfig {
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| "Damayanti".to_string());
     let workspace_root = default_workspace_root();
+    let llm_provider = std::env::var("DARKDEV_LLM_PROVIDER")
+        .ok()
+        .map(|v| v.trim().to_ascii_lowercase())
+        .filter(|v| matches!(v.as_str(), "gemini" | "openai" | "anthropic" | "ollama"))
+        .unwrap_or_else(default_llm_provider);
+    let anthropic_api_key = std::env::var("ANTHROPIC_API_KEY")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .unwrap_or_default();
+    let ollama_base_url = std::env::var("OLLAMA_BASE_URL")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(default_ollama_url);
+    let llm_model = std::env::var("DARKDEV_LLM_MODEL")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .unwrap_or_default();
 
     AiConfig {
         gemini_model,
@@ -100,6 +134,10 @@ pub fn read_ai_config() -> AiConfig {
         openai_api_key,
         tts_voice,
         workspace_root,
+        llm_provider,
+        anthropic_api_key,
+        ollama_base_url,
+        llm_model,
     }
 }
 
@@ -112,15 +150,30 @@ pub fn save_ai_config(app: &AppHandle, config: &AiConfig) -> Result<AiConfig, St
     };
     let gemini_key = config.gemini_api_key.trim().to_string();
     let openai_key = config.openai_api_key.trim().to_string();
+    let anthropic_key = config.anthropic_api_key.trim().to_string();
     let tts_voice = if config.tts_voice.trim().is_empty() {
         "Damayanti".to_string()
     } else {
         config.tts_voice.trim().to_string()
     };
     let workspace_root = config.workspace_root.trim().to_string();
+    let llm_provider = match config.llm_provider.trim().to_ascii_lowercase().as_str() {
+        "openai" => "openai".to_string(),
+        "anthropic" => "anthropic".to_string(),
+        "ollama" => "ollama".to_string(),
+        _ => "gemini".to_string(),
+    };
+    let ollama_base_url = if config.ollama_base_url.trim().is_empty() {
+        default_ollama_url()
+    } else {
+        config.ollama_base_url.trim().trim_end_matches('/').to_string()
+    };
+    let llm_model = config.llm_model.trim().to_string();
 
     std::env::set_var("GEMINI_MODEL", &model);
     std::env::set_var("DARKDEV_TTS_VOICE", &tts_voice);
+    std::env::set_var("DARKDEV_LLM_PROVIDER", &llm_provider);
+    std::env::set_var("OLLAMA_BASE_URL", &ollama_base_url);
     if gemini_key.is_empty() {
         std::env::remove_var("GEMINI_API_KEY");
     } else {
@@ -130,6 +183,16 @@ pub fn save_ai_config(app: &AppHandle, config: &AiConfig) -> Result<AiConfig, St
         std::env::remove_var("OPENAI_API_KEY");
     } else {
         std::env::set_var("OPENAI_API_KEY", &openai_key);
+    }
+    if anthropic_key.is_empty() {
+        std::env::remove_var("ANTHROPIC_API_KEY");
+    } else {
+        std::env::set_var("ANTHROPIC_API_KEY", &anthropic_key);
+    }
+    if llm_model.is_empty() {
+        std::env::remove_var("DARKDEV_LLM_MODEL");
+    } else {
+        std::env::set_var("DARKDEV_LLM_MODEL", &llm_model);
     }
     if workspace_root.is_empty() {
         std::env::remove_var("DARKDEV_WORKSPACE");
@@ -146,7 +209,7 @@ pub fn save_ai_config(app: &AppHandle, config: &AiConfig) -> Result<AiConfig, St
 
     let env_path = config_dir.join(".env");
     let content = format!(
-        "# Disimpan otomatis oleh Darkdev Assistant Settings\nGEMINI_MODEL={model}\nGEMINI_API_KEY={gemini_key}\nOPENAI_API_KEY={openai_key}\nDARKDEV_TTS_VOICE={tts_voice}\nDARKDEV_WORKSPACE={workspace_root}\n"
+        "# Disimpan otomatis oleh Darkdev Assistant Settings\nDARKDEV_LLM_PROVIDER={llm_provider}\nDARKDEV_LLM_MODEL={llm_model}\nGEMINI_MODEL={model}\nGEMINI_API_KEY={gemini_key}\nOPENAI_API_KEY={openai_key}\nANTHROPIC_API_KEY={anthropic_key}\nOLLAMA_BASE_URL={ollama_base_url}\nDARKDEV_TTS_VOICE={tts_voice}\nDARKDEV_WORKSPACE={workspace_root}\n"
     );
     std::fs::write(&env_path, content)
         .map_err(|err| format!("Gagal menyimpan file konfigurasi: {err}"))?;
@@ -157,6 +220,10 @@ pub fn save_ai_config(app: &AppHandle, config: &AiConfig) -> Result<AiConfig, St
         openai_api_key: openai_key,
         tts_voice,
         workspace_root,
+        llm_provider,
+        anthropic_api_key: anthropic_key,
+        ollama_base_url,
+        llm_model,
     })
 }
 

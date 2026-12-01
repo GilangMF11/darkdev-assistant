@@ -5,17 +5,21 @@ pub mod ai;
 pub mod audio;
 pub mod browser;
 pub mod focus;
+pub mod macros;
 pub mod memory;
 pub mod platform;
 pub mod server;
 pub mod state;
+pub mod terminal;
 pub mod tray;
 pub mod vision;
+pub mod workspace;
 
 use crate::agent::{new_shared_approval_hub, SharedApprovalHub};
 use crate::audio::voice_fx::CatSfx;
 use crate::audio::{new_shared_audio_engine, speak_with_cat_voice_async, SharedAudioEngine};
 use crate::focus::{FocusConfig, FocusManager};
+use crate::macros::{CustomMacro, MacroRunResult};
 use crate::memory::{new_shared_chat_memory, SharedChatMemory};
 use crate::server::{ChatResponsePayload, ServerHub};
 use crate::state::{
@@ -23,9 +27,15 @@ use crate::state::{
     EVENT_CHAT_RESPONSE, EVENT_FACING_CHANGED, EVENT_SETTINGS_CHANGED, EVENT_STATE_CHANGED,
     EVENT_TOGGLE_PROMPT,
 };
+use crate::terminal::{new_shared_terminal_manager, SharedTerminalManager, TerminalStatus};
+use crate::workspace::{GitFileStatus, WorkspaceEntry, WorkspaceInfo};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewWindow};
+use tauri::{
+    AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder,
+};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 const GLOBAL_PROMPT_SHORTCUT: &str = "CommandOrControl+Shift+D";
@@ -1020,6 +1030,233 @@ fn spawn_autonomous_movement_loop(
     });
 }
 
+pub fn open_studio_window_internal(app: &AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("studio") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+        return Ok(());
+    }
+
+    let win = WebviewWindowBuilder::new(app, "studio", WebviewUrl::App("studio.html".into()))
+        .title("Darkdev Studio")
+        .inner_size(1140.0, 740.0)
+        .min_inner_size(780.0, 520.0)
+        .resizable(true)
+        .decorations(true)
+        .transparent(false)
+        .center()
+        .build()
+        .map_err(|err| format!("Gagal membuka window Darkdev Studio: {err}"))?;
+
+    let _ = win.set_focus();
+    Ok(())
+}
+
+#[tauri::command]
+fn open_studio_window(app: AppHandle) -> Result<(), String> {
+    open_studio_window_internal(&app)
+}
+
+#[tauri::command]
+fn terminal_status(term: State<'_, SharedTerminalManager>) -> TerminalStatus {
+    let cwd = platform::default_workspace_root();
+    term.status(&cwd)
+}
+
+#[tauri::command]
+fn terminal_start(
+    app: AppHandle,
+    term: State<'_, SharedTerminalManager>,
+    cwd: Option<String>,
+) -> Result<TerminalStatus, String> {
+    let dir = cwd
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(platform::default_workspace_root);
+    term.start(app, &dir)
+}
+
+#[tauri::command]
+fn terminal_write(term: State<'_, SharedTerminalManager>, input: String) -> Result<(), String> {
+    term.write_input(&input)
+}
+
+#[tauri::command]
+fn terminal_run_command(
+    app: AppHandle,
+    term: State<'_, SharedTerminalManager>,
+    command: String,
+) -> Result<TerminalStatus, String> {
+    let cwd = platform::default_workspace_root();
+    term.run_command(app, &cwd, &command)
+}
+
+#[tauri::command]
+fn terminal_kill(term: State<'_, SharedTerminalManager>) {
+    term.kill();
+}
+
+#[tauri::command]
+fn workspace_get_info() -> WorkspaceInfo {
+    let ws = PathBuf::from(platform::default_workspace_root());
+    workspace::get_workspace_info(&ws)
+}
+
+#[tauri::command]
+fn workspace_list_tree(rel_path: Option<String>) -> Result<Vec<WorkspaceEntry>, String> {
+    let ws = PathBuf::from(platform::default_workspace_root());
+    let path = rel_path.unwrap_or_else(|| ".".to_string());
+    workspace::list_entries(&ws, &path)
+}
+
+#[tauri::command]
+fn workspace_read_file(rel_path: String) -> Result<String, String> {
+    let ws = PathBuf::from(platform::default_workspace_root());
+    workspace::read_workspace_file(&ws, &rel_path)
+}
+
+#[tauri::command]
+fn workspace_write_file(rel_path: String, content: String) -> Result<usize, String> {
+    let ws = PathBuf::from(platform::default_workspace_root());
+    workspace::write_workspace_file(&ws, &rel_path, &content)
+}
+
+#[tauri::command]
+fn workspace_create_entry(rel_path: String, is_dir: bool) -> Result<(), String> {
+    let ws = PathBuf::from(platform::default_workspace_root());
+    workspace::create_workspace_entry(&ws, &rel_path, is_dir)
+}
+
+#[tauri::command]
+fn workspace_delete_entry(rel_path: String) -> Result<(), String> {
+    let ws = PathBuf::from(platform::default_workspace_root());
+    workspace::delete_workspace_entry(&ws, &rel_path)
+}
+
+#[tauri::command]
+fn workspace_rename_entry(old_rel_path: String, new_rel_path: String) -> Result<(), String> {
+    let ws = PathBuf::from(platform::default_workspace_root());
+    workspace::rename_workspace_entry(&ws, &old_rel_path, &new_rel_path)
+}
+
+#[tauri::command]
+fn workspace_git_status() -> Result<Vec<GitFileStatus>, String> {
+    let ws = PathBuf::from(platform::default_workspace_root());
+    workspace::git_status(&ws)
+}
+
+#[tauri::command]
+fn workspace_git_diff(rel_path: Option<String>) -> Result<String, String> {
+    let ws = PathBuf::from(platform::default_workspace_root());
+    workspace::git_diff(&ws, rel_path.as_deref())
+}
+
+#[tauri::command]
+async fn studio_ai_chat(
+    shared: State<'_, SharedAppState>,
+    memory: State<'_, SharedChatMemory>,
+    prompt: String,
+    include_workspace_context: bool,
+    active_file_path: Option<String>,
+    provider: Option<String>,
+) -> Result<String, String> {
+    let trimmed = prompt.trim();
+    if trimmed.is_empty() {
+        return Err("Prompt tidak boleh kosong.".to_string());
+    }
+
+    let active_app = shared.lock().ok().and_then(|g| g.active_app());
+    let history = memory
+        .lock()
+        .map(|mut g| g.snapshot())
+        .unwrap_or_default();
+
+    let ws_ctx = if include_workspace_context {
+        let ws = PathBuf::from(platform::default_workspace_root());
+        Some(workspace::build_workspace_context(
+            &ws,
+            active_file_path.as_deref(),
+        ))
+    } else {
+        None
+    };
+
+    let provider_override = provider
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ai::LlmProvider::parse);
+
+    let answer = ai::ask_llm(
+        trimmed,
+        &history,
+        active_app.as_ref(),
+        None,
+        ws_ctx.as_deref(),
+        true,
+        provider_override,
+    )
+    .await?;
+
+    if let Ok(mut guard) = memory.lock() {
+        guard.push_exchange(trimmed, &answer);
+    }
+
+    Ok(answer)
+}
+
+#[tauri::command]
+fn macros_list(app: AppHandle) -> Vec<CustomMacro> {
+    macros::load_macros(&app)
+}
+
+#[tauri::command]
+fn macros_save(app: AppHandle, item: CustomMacro) -> Result<Vec<CustomMacro>, String> {
+    let mut items = macros::load_macros(&app);
+    macros::upsert_macro(&mut items, item)?;
+    macros::save_all_macros(&app, &items)?;
+    Ok(items)
+}
+
+#[tauri::command]
+fn macros_delete(app: AppHandle, id: String) -> Result<Vec<CustomMacro>, String> {
+    let mut items = macros::load_macros(&app);
+    macros::delete_macro_by_id(&mut items, &id);
+    macros::save_all_macros(&app, &items)?;
+    Ok(items)
+}
+
+#[tauri::command]
+async fn macros_run(
+    app: AppHandle,
+    term: State<'_, SharedTerminalManager>,
+    id: String,
+) -> Result<MacroRunResult, String> {
+    let items = macros::load_macros(&app);
+    let item = items
+        .into_iter()
+        .find(|m| m.id == id)
+        .ok_or_else(|| format!("Macro '{id}' tidak ditemukan."))?;
+
+    let cwd = platform::default_workspace_root();
+    if item.run_in_terminal {
+        term.run_command(app.clone(), &cwd, &item.command)?;
+        return Ok(MacroRunResult {
+            id: item.id,
+            name: item.name,
+            exit_code: 0,
+            output: format!("Perintah '{}' dikirim ke Darkdev Terminal.", item.command),
+            sent_to_terminal: true,
+        });
+    }
+
+    let ws = PathBuf::from(cwd);
+    tokio::task::spawn_blocking(move || macros::execute_macro_capture(&ws, &item))
+        .await
+        .map_err(|err| format!("Gagal menjalankan macro: {err}"))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     platform::load_dotenv(None);
@@ -1045,6 +1282,7 @@ pub fn run() {
         .manage(audio_engine)
         .manage(new_shared_chat_memory())
         .manage(new_shared_approval_hub())
+        .manage(new_shared_terminal_manager())
         .setup(move |app| {
             let handle = app.handle().clone();
             platform::load_dotenv(Some(&handle));
@@ -1132,6 +1370,26 @@ pub fn run() {
             set_dragging,
             set_ignore_cursor_events,
             clamp_window_to_screen,
+            open_studio_window,
+            terminal_status,
+            terminal_start,
+            terminal_write,
+            terminal_run_command,
+            terminal_kill,
+            workspace_get_info,
+            workspace_list_tree,
+            workspace_read_file,
+            workspace_write_file,
+            workspace_create_entry,
+            workspace_delete_entry,
+            workspace_rename_entry,
+            workspace_git_status,
+            workspace_git_diff,
+            studio_ai_chat,
+            macros_list,
+            macros_save,
+            macros_delete,
+            macros_run,
         ])
         .run(tauri::generate_context!());
 
