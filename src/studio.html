@@ -127,9 +127,24 @@
         <span class="rounded-md bg-cyan-500/20 px-2 py-0.5 text-[11px] font-bold tracking-wide text-cyan-300">
           DARKDEV STUDIO
         </span>
-        <span id="ws-root-label" class="max-w-[340px] truncate font-mono text-[11px] text-slate-400">
+        <span id="ws-root-label" class="max-w-[220px] truncate font-mono text-[11px] text-slate-300">
           Memuat workspace...
         </span>
+        <select
+          id="recent-ws-select"
+          title="Pindah cepat ke proyek terakhir"
+          class="max-w-[160px] rounded-md border border-slate-600 bg-slate-900 px-2 py-0.5 font-mono text-[10px] text-white outline-none focus:border-cyan-400"
+        >
+          <option value="">Recent...</option>
+        </select>
+        <button
+          id="change-ws-btn"
+          type="button"
+          title="Pilih folder workspace lain"
+          class="btn-neutral shrink-0 rounded-md px-2 py-0.5 text-[10px]"
+        >
+          Ganti Folder
+        </button>
         <span
           id="ws-branch-badge"
           class="hidden rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] text-emerald-300"
@@ -227,10 +242,18 @@
             </button>
             <button
               type="button"
+              data-tab="search"
+              title="Pencarian Global Workspace (Cmd/Ctrl+Shift+F)"
+              class="studio-tab btn-neutral rounded-md px-3 py-1 text-[11px]"
+            >
+              Search
+            </button>
+            <button
+              type="button"
               data-tab="diff"
               class="studio-tab btn-neutral rounded-md px-3 py-1 text-[11px]"
             >
-              Git Diff
+              Git &amp; Diff
             </button>
             <button
               type="button"
@@ -238,6 +261,13 @@
               class="studio-tab btn-neutral rounded-md px-3 py-1 text-[11px]"
             >
               AI Workspace Chat
+            </button>
+            <button
+              type="button"
+              data-tab="agentlog"
+              class="studio-tab btn-neutral rounded-md px-3 py-1 text-[11px]"
+            >
+              Agent Log
             </button>
             <button
               type="button"
@@ -315,6 +345,14 @@
                   class="btn-accent rounded px-2 py-0.5 text-[11px]"
                 >
                   Tanya AI
+                </button>
+                <button
+                  id="editor-refactor-btn"
+                  type="button"
+                  title="AI Inline Refactor & Apply Code (seleksi atau seluruh file)"
+                  class="btn-accent rounded px-2 py-0.5 text-[11px]"
+                >
+                  AI Refactor
                 </button>
                 <button
                   id="editor-save-btn"
@@ -426,17 +464,71 @@
             </div>
           </section>
 
-          <!-- 2. Git Diff Panel -->
-          <section id="panel-diff" class="studio-panel hidden h-full flex-col">
-            <div class="flex items-center justify-between border-b border-slate-800 bg-slate-900/60 px-3 py-1.5">
-              <span id="diff-title" class="font-mono text-[11px] font-medium text-cyan-300">Git Diff (Workspace)</span>
-              <button
-                id="diff-refresh-btn"
-                type="button"
-                class="btn-neutral rounded px-2.5 py-0.5 text-[11px]"
-              >
-                Muat Ulang Diff
+          <!-- 1b. Global Search Panel (Cmd/Ctrl+Shift+F) -->
+          <section id="panel-search" class="studio-panel hidden h-full flex-col">
+            <form
+              id="global-search-form"
+              class="flex flex-wrap items-center gap-2 border-b border-slate-800 bg-slate-900/70 px-3 py-2"
+            >
+              <input
+                id="global-search-input"
+                type="text"
+                autocomplete="off"
+                placeholder="Cari teks atau simbol di seluruh workspace... (Enter)"
+                class="min-w-[260px] flex-1 rounded-md border border-slate-600 bg-slate-950 px-2.5 py-1 font-mono text-xs text-white outline-none focus:border-cyan-400"
+              />
+              <button type="submit" class="btn-primary rounded-md px-3 py-1 text-[11px]">
+                Cari Global
               </button>
+              <span id="global-search-count" class="font-mono text-[11px] text-cyan-300"></span>
+            </form>
+            <div id="global-search-results" class="min-h-0 flex-1 space-y-1 overflow-y-auto bg-slate-950 p-2.5 font-mono text-[11px]">
+              <div class="text-slate-400">Ketik kata kunci lalu tekan Enter (atau gunakan Cmd/Ctrl+Shift+F) untuk mencari ke seluruh proyek.</div>
+            </div>
+          </section>
+
+          <!-- 2. Git Workflow & Diff Panel -->
+          <section id="panel-diff" class="studio-panel hidden h-full flex-col">
+            <div class="space-y-2 border-b border-slate-800 bg-slate-900/70 px-3 py-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span id="diff-title" class="font-mono text-[11px] font-semibold text-cyan-300">Git Workflow &amp; Diff</span>
+                  <select
+                    id="git-branch-select"
+                    title="Pindah branch Git"
+                    class="rounded border border-slate-600 bg-slate-950 px-2 py-0.5 font-mono text-[11px] text-emerald-300 outline-none focus:border-cyan-400"
+                  ></select>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button id="git-stage-all-btn" type="button" class="btn-success rounded px-2 py-0.5 text-[10px]">
+                    Stage All
+                  </button>
+                  <button id="git-unstage-all-btn" type="button" class="btn-neutral rounded px-2 py-0.5 text-[10px]">
+                    Unstage All
+                  </button>
+                  <button id="diff-refresh-btn" type="button" class="btn-neutral rounded px-2 py-0.5 text-[10px]">
+                    Refresh
+                  </button>
+                </div>
+              </div>
+
+              <form id="git-commit-form" class="flex flex-wrap items-center gap-1.5">
+                <input
+                  id="git-commit-input"
+                  type="text"
+                  autocomplete="off"
+                  placeholder="Pesan commit (contoh: feat: tambah global search)..."
+                  class="min-w-[240px] flex-1 rounded border border-slate-600 bg-slate-950 px-2.5 py-1 text-xs text-white outline-none focus:border-cyan-400"
+                />
+                <button id="git-ai-msg-btn" type="button" class="btn-accent rounded px-2.5 py-1 text-[11px]">
+                  AI Commit Msg
+                </button>
+                <button id="git-commit-btn" type="submit" class="btn-primary rounded px-3 py-1 text-[11px]">
+                  Commit
+                </button>
+              </form>
+
+              <div id="git-panel-files" class="max-h-28 space-y-1 overflow-y-auto rounded border border-slate-800 bg-slate-950/70 p-1.5 font-mono text-[11px]"></div>
             </div>
             <div id="diff-viewer" class="min-h-0 flex-1 overflow-auto bg-slate-950 p-3 font-mono text-[11px] leading-5"></div>
           </section>
@@ -477,15 +569,43 @@
                     Simpan
                   </button>
                 </div>
-                <label class="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-300">
-                  <input
-                    id="include-ws-ctx"
-                    type="checkbox"
-                    checked
-                    class="h-3.5 w-3.5 rounded border-slate-600 bg-slate-900 accent-cyan-400"
-                  />
-                  <span>Sertakan struktur, simbol &amp; file aktif</span>
-                </label>
+                <div class="flex flex-wrap items-center gap-3">
+                  <label class="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-200">
+                    <input
+                      id="include-ws-ctx"
+                      type="checkbox"
+                      checked
+                      class="h-3.5 w-3.5 rounded border-slate-600 bg-slate-900 accent-cyan-400"
+                    />
+                    <span>Konteks Workspace</span>
+                  </label>
+                  <label
+                    title="Aktifkan Native Agent Tool Calling (Gemini/OpenAI/Anthropic/Ollama)"
+                    class="flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-fuchsia-300"
+                  >
+                    <input
+                      id="use-agent-mode"
+                      type="checkbox"
+                      class="h-3.5 w-3.5 rounded border-slate-600 bg-slate-900 accent-fuchsia-400"
+                    />
+                    <span>Agent Mode (Tools)</span>
+                  </label>
+                  <button
+                    id="studio-agent-stop-btn"
+                    type="button"
+                    class="btn-danger hidden rounded px-2 py-0.5 text-[10px]"
+                  >
+                    Stop Agent
+                  </button>
+                  <button
+                    id="clear-chat-btn"
+                    type="button"
+                    title="Bersihkan riwayat chat workspace ini"
+                    class="btn-neutral rounded px-2 py-0.5 text-[10px]"
+                  >
+                    Hapus Chat
+                  </button>
+                </div>
               </div>
 
               <!-- Collapsible Provider Keys, Workspace Root & Ollama URL (synced with Darkdev Settings) -->
@@ -560,6 +680,27 @@
                 Kirim
               </button>
             </form>
+          </section>
+
+          <!-- 3b. Agent Activity Log Panel -->
+          <section id="panel-agentlog" class="studio-panel hidden h-full flex-col">
+            <div class="flex items-center justify-between border-b border-slate-800 bg-slate-900/70 px-3 py-2">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-semibold text-fuchsia-300">Riwayat Aksi Native Agent</span>
+                <span id="agent-log-count" class="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-cyan-300">0 aksi</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button id="agent-log-refresh-btn" type="button" class="btn-neutral rounded px-2.5 py-0.5 text-[10px]">
+                  Refresh
+                </button>
+                <button id="agent-log-clear-btn" type="button" class="btn-danger rounded px-2.5 py-0.5 text-[10px]">
+                  Bersihkan Log
+                </button>
+              </div>
+            </div>
+            <div id="agent-log-list" class="min-h-0 flex-1 space-y-2 overflow-y-auto bg-slate-950 p-3 font-mono text-[11px]">
+              <div class="text-slate-400">Belum ada aksi tool agent yang tercatat. Aktifkan "Agent Mode (Tools)" di tab AI Workspace Chat atau dari Darkdev Settings.</div>
+            </div>
           </section>
 
           <!-- 4. Macros & Custom Shortcuts Panel -->
@@ -755,6 +896,62 @@
           </button>
         </div>
       </form>
+    </div>
+
+    <!-- AI Inline Refactor & Apply Modal -->
+    <div
+      id="refactor-modal"
+      style="display: none;"
+      class="fixed inset-0 z-50 items-center justify-center bg-slate-950/85 p-4"
+    >
+      <div class="flex max-h-[88vh] w-full max-w-4xl flex-col space-y-3 rounded-xl border border-fuchsia-500/50 bg-slate-900 p-4 shadow-2xl">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-sm font-semibold text-fuchsia-200">AI Inline Refactor &amp; Apply</h3>
+            <p id="refactor-scope-label" class="font-mono text-[11px] text-slate-400"></p>
+          </div>
+          <button id="refactor-close-btn" type="button" class="btn-neutral rounded px-2.5 py-1 text-[11px]">
+            Tutup
+          </button>
+        </div>
+
+        <form id="refactor-form" class="flex items-center gap-2">
+          <input
+            id="refactor-instruction"
+            type="text"
+            autocomplete="off"
+            placeholder="Instruksi refactor (mis. rapikan error handling, ubah ke async/await, tambahkan tipe)..."
+            class="flex-1 rounded-lg border border-slate-600 bg-slate-950 px-3 py-1.5 text-xs text-white outline-none focus:border-fuchsia-400"
+          />
+          <button id="refactor-generate-btn" type="submit" class="btn-accent shrink-0 rounded-lg px-3.5 py-1.5 text-xs">
+            Generate
+          </button>
+        </form>
+
+        <div class="grid min-h-0 flex-1 grid-cols-1 gap-2 overflow-hidden md:grid-cols-2">
+          <div class="flex min-h-0 flex-col rounded-lg border border-slate-800 bg-slate-950">
+            <div class="border-b border-slate-800 px-2.5 py-1 text-[10px] font-semibold uppercase text-slate-400">
+              Kode Asli
+            </div>
+            <pre id="refactor-original" class="min-h-0 flex-1 overflow-auto p-2.5 font-mono text-[11px] leading-5 text-slate-300"></pre>
+          </div>
+          <div class="flex min-h-0 flex-col rounded-lg border border-emerald-500/40 bg-slate-950">
+            <div class="border-b border-slate-800 px-2.5 py-1 text-[10px] font-semibold uppercase text-emerald-300">
+              Hasil AI Refactor
+            </div>
+            <pre id="refactor-result" class="min-h-0 flex-1 overflow-auto p-2.5 font-mono text-[11px] leading-5 text-emerald-200"></pre>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-end gap-2">
+          <button id="refactor-cancel-btn" type="button" class="btn-neutral rounded-lg px-3 py-1 text-xs">
+            Batal
+          </button>
+          <button id="refactor-apply-btn" type="button" disabled class="btn-success rounded-lg px-4 py-1 text-xs">
+            Terapkan ke Editor
+          </button>
+        </div>
+      </div>
     </div>
 
     <script type="module" src="./studio.ts"></script>

@@ -7,6 +7,10 @@ use tauri::{App, AppHandle, Manager, PhysicalPosition, WebviewWindow};
 const POSITION_FILE_NAME: &str = "window_position.json";
 const SETTINGS_FILE_NAME: &str = "settings.json";
 const FOCUS_FILE_NAME: &str = "focus.json";
+const RECENT_WORKSPACES_FILE_NAME: &str = "recent_workspaces.json";
+const STUDIO_CHATS_FILE_NAME: &str = "studio_chats.json";
+const MAX_RECENT_WORKSPACES: usize = 10;
+const MAX_STUDIO_CHAT_MESSAGES_PER_WS: usize = 60;
 
 /// Parses a single `.env` line (`KEY=VALUE`), ignoring comments and blank lines.
 pub fn parse_dotenv_line(line: &str) -> Option<(String, String)> {
@@ -214,6 +218,10 @@ pub fn save_ai_config(app: &AppHandle, config: &AiConfig) -> Result<AiConfig, St
     std::fs::write(&env_path, content)
         .map_err(|err| format!("Gagal menyimpan file konfigurasi: {err}"))?;
 
+    if !workspace_root.is_empty() {
+        let _ = record_recent_workspace(app, &workspace_root);
+    }
+
     Ok(AiConfig {
         gemini_model: model,
         gemini_api_key: gemini_key,
@@ -280,6 +288,136 @@ pub fn save_persisted_settings(app: &AppHandle, settings: PetSettings) -> Result
     let json = serde_json::to_string_pretty(&settings)
         .map_err(|err| format!("Gagal serialisasi settings: {err}"))?;
     std::fs::write(path, json).map_err(|err| format!("Gagal menyimpan settings: {err}"))
+}
+
+fn recent_workspaces_path(app: &AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|dir| dir.join(RECENT_WORKSPACES_FILE_NAME))
+}
+
+pub fn load_recent_workspaces(app: &AppHandle) -> Vec<String> {
+    let mut list = recent_workspaces_path(app)
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
+        .unwrap_or_default();
+
+    let current = default_workspace_root();
+    if !current.is_empty() && !list.iter().any(|item| item == &current) {
+        list.insert(0, current);
+        list.truncate(MAX_RECENT_WORKSPACES);
+    }
+    list
+}
+
+pub fn record_recent_workspace(app: &AppHandle, workspace_path: &str) -> Result<Vec<String>, String> {
+    let trimmed = workspace_path.trim().to_string();
+    if trimmed.is_empty() {
+        return Ok(load_recent_workspaces(app));
+    }
+    let path = recent_workspaces_path(app)
+        .ok_or_else(|| "Gagal menentukan direktori konfigurasi".to_string())?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|err| format!("Gagal membuat direktori konfigurasi: {err}"))?;
+    }
+
+    let mut list = load_recent_workspaces(app);
+    list.retain(|item| item != &trimmed);
+    list.insert(0, trimmed);
+    list.truncate(MAX_RECENT_WORKSPACES);
+
+    let json = serde_json::to_string_pretty(&list)
+        .map_err(|err| format!("Gagal serialisasi recent workspaces: {err}"))?;
+    std::fs::write(path, json)
+        .map_err(|err| format!("Gagal menyimpan recent workspaces: {err}"))?;
+    Ok(list)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioChatMessage {
+    pub role: String,
+    pub text: String,
+    pub timestamp: String,
+}
+
+fn studio_chats_path(app: &AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|dir| dir.join(STUDIO_CHATS_FILE_NAME))
+}
+
+fn load_all_studio_chats(app: &AppHandle) -> std::collections::HashMap<String, Vec<StudioChatMessage>> {
+    studio_chats_path(app)
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn save_all_studio_chats(
+    app: &AppHandle,
+    map: &std::collections::HashMap<String, Vec<StudioChatMessage>>,
+) -> Result<(), String> {
+    let path = studio_chats_path(app)
+        .ok_or_else(|| "Gagal menentukan direktori konfigurasi".to_string())?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|err| format!("Gagal membuat direktori konfigurasi: {err}"))?;
+    }
+    let json = serde_json::to_string_pretty(map)
+        .map_err(|err| format!("Gagal serialisasi riwayat chat: {err}"))?;
+    std::fs::write(path, json).map_err(|err| format!("Gagal menyimpan riwayat chat: {err}"))
+}
+
+pub fn load_studio_chat_history(app: &AppHandle, workspace_root: &str) -> Vec<StudioChatMessage> {
+    let key = workspace_root.trim();
+    if key.is_empty() {
+        return Vec::new();
+    }
+    load_all_studio_chats(app).remove(key).unwrap_or_default()
+}
+
+pub fn append_studio_chat_exchange(
+    app: &AppHandle,
+    workspace_root: &str,
+    user_text: &str,
+    assistant_text: &str,
+) -> Result<(), String> {
+    let key = workspace_root.trim();
+    if key.is_empty() {
+        return Ok(());
+    }
+    let mut map = load_all_studio_chats(app);
+    let list = map.entry(key.to_string()).or_default();
+    let ts = chrono::Local::now().format("%H:%M").to_string();
+    list.push(StudioChatMessage {
+        role: "user".to_string(),
+        text: user_text.to_string(),
+        timestamp: ts.clone(),
+    });
+    list.push(StudioChatMessage {
+        role: "assistant".to_string(),
+        text: assistant_text.to_string(),
+        timestamp: ts,
+    });
+    if list.len() > MAX_STUDIO_CHAT_MESSAGES_PER_WS {
+        let excess = list.len() - MAX_STUDIO_CHAT_MESSAGES_PER_WS;
+        list.drain(..excess);
+    }
+    save_all_studio_chats(app, &map)
+}
+
+pub fn clear_studio_chat_history(app: &AppHandle, workspace_root: &str) -> Result<(), String> {
+    let key = workspace_root.trim();
+    if key.is_empty() {
+        return Ok(());
+    }
+    let mut map = load_all_studio_chats(app);
+    map.remove(key);
+    save_all_studio_chats(app, &map)
 }
 
 fn focus_file_path(app: &AppHandle) -> Option<PathBuf> {

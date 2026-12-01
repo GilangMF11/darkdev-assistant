@@ -42,6 +42,24 @@ pub struct WorkspaceEntry {
 pub struct GitFileStatus {
     pub status: String,
     pub path: String,
+    pub staged: bool,
+    pub unstaged: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitBranchesInfo {
+    pub current: String,
+    pub branches: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchMatch {
+    pub path: String,
+    pub line: usize,
+    pub column: usize,
+    pub preview: String,
 }
 
 pub fn get_workspace_info(workspace: &Path) -> WorkspaceInfo {
@@ -249,6 +267,46 @@ pub fn rename_workspace_entry(
         .map_err(|err| format!("Gagal mengganti nama '{}' ke '{}': {err}", old_trimmed, new_trimmed))
 }
 
+/// Opens a native OS folder picker dialog. Returns `Ok(None)` if the user cancels.
+pub fn pick_folder_dialog() -> Result<Option<String>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let output = Command::new("/usr/bin/osascript")
+            .args([
+                "-e",
+                "POSIX path of (choose folder with prompt \"Pilih Folder Workspace Darkdev\")",
+            ])
+            .output()
+            .map_err(|err| format!("Gagal membuka dialog Finder: {err}"))?;
+
+        if output.status.success() {
+            let raw = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            let normalized = if raw.len() > 1 {
+                raw.trim_end_matches('/').to_string()
+            } else {
+                raw
+            };
+            if normalized.is_empty() {
+                Ok(None)
+            } else {
+                Ok(Some(normalized))
+            }
+        } else {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            if stderr.contains("-128") || stderr.to_ascii_lowercase().contains("cancel") {
+                Ok(None)
+            } else {
+                Err(format!("Gagal memilih folder: {}", stderr.trim()))
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err("Dialog pilih folder native saat ini baru didukung di macOS.".to_string())
+    }
+}
+
 pub fn git_status(workspace: &Path) -> Result<Vec<GitFileStatus>, String> {
     let output = Command::new("git")
         .args(["status", "--porcelain"])
@@ -271,13 +329,264 @@ pub fn git_status(workspace: &Path) -> Result<Vec<GitFileStatus>, String> {
         if line.len() < 4 {
             continue;
         }
+        let bytes = line.as_bytes();
+        let x = bytes[0] as char;
+        let y = bytes[1] as char;
+        let staged = x != ' ' && x != '?';
+        let unstaged = y != ' ' || x == '?';
         let status = line[..2].trim().to_string();
         let path = line[3..].trim().to_string();
         if !path.is_empty() {
-            items.push(GitFileStatus { status, path });
+            items.push(GitFileStatus {
+                status,
+                path,
+                staged,
+                unstaged,
+            });
         }
     }
     Ok(items)
+}
+
+pub fn git_stage(workspace: &Path, rel_path: Option<&str>) -> Result<(), String> {
+    let mut cmd = Command::new("git");
+    cmd.arg("add").current_dir(workspace);
+    if let Some(p) = rel_path.map(str::trim).filter(|s| !s.is_empty()) {
+        let _ = resolve_workspace_path(workspace, p)?;
+        cmd.arg("--").arg(p);
+    } else {
+        cmd.arg("-A");
+    }
+    run_git_status_cmd(cmd, "Gagal melakukan git add")
+}
+
+pub fn git_unstage(workspace: &Path, rel_path: Option<&str>) -> Result<(), String> {
+    let mut cmd = Command::new("git");
+    cmd.args(["reset", "HEAD"]).current_dir(workspace);
+    if let Some(p) = rel_path.map(str::trim).filter(|s| !s.is_empty()) {
+        let _ = resolve_workspace_path(workspace, p)?;
+        cmd.arg("--").arg(p);
+    }
+    run_git_status_cmd(cmd, "Gagal melakukan unstage")
+}
+
+pub fn git_discard(workspace: &Path, rel_path: &str) -> Result<(), String> {
+    let p = rel_path.trim();
+    if p.is_empty() {
+        return Err("Path file tidak boleh kosong.".to_string());
+    }
+    let _ = resolve_workspace_path(workspace, p)?;
+    let mut cmd = Command::new("git");
+    cmd.args(["checkout", "--", p]).current_dir(workspace);
+    run_git_status_cmd(cmd, "Gagal membatalkan perubahan file")
+}
+
+pub fn git_commit(workspace: &Path, message: &str) -> Result<String, String> {
+    let msg = message.trim();
+    if msg.is_empty() {
+        return Err("Pesan commit tidak boleh kosong.".to_string());
+    }
+    let output = Command::new("git")
+        .args(["commit", "-m", msg])
+        .current_dir(workspace)
+        .output()
+        .map_err(|err| format!("Gagal menjalankan git commit: {err}"))?;
+
+    if output.status.success() {
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        Ok(if stdout.is_empty() {
+            "Commit berhasil dibuat.".to_string()
+        } else {
+            stdout
+        })
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        Err(if !stderr.is_empty() {
+            stderr
+        } else if !stdout.is_empty() {
+            stdout
+        } else {
+            "Commit gagal. Pastikan ada file yang sudah di-stage.".to_string()
+        })
+    }
+}
+
+pub fn git_branches(workspace: &Path) -> Result<GitBranchesInfo, String> {
+    let output = Command::new("git")
+        .args(["branch", "--format=%(HEAD)|%(refname:short)"])
+        .current_dir(workspace)
+        .output()
+        .map_err(|err| format!("Gagal membaca daftar branch: {err}"))?;
+
+    if !output.status.success() {
+        return Err("Workspace bukan repositori git.".to_string());
+    }
+
+    let mut current = String::new();
+    let mut branches = Vec::new();
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        if let Some((head, name)) = line.split_once('|') {
+            let clean = name.trim().to_string();
+            if !clean.is_empty() {
+                if head.trim() == "*" {
+                    current = clean.clone();
+                }
+                branches.push(clean);
+            }
+        }
+    }
+    Ok(GitBranchesInfo { current, branches })
+}
+
+pub fn git_checkout(workspace: &Path, branch: &str) -> Result<String, String> {
+    let b = branch.trim();
+    if b.is_empty() || b.starts_with('-') {
+        return Err("Nama branch tidak valid.".to_string());
+    }
+    let mut cmd = Command::new("git");
+    cmd.args(["checkout", b]).current_dir(workspace);
+    run_git_status_cmd(cmd, &format!("Gagal pindah ke branch '{b}'"))?;
+    Ok(format!("Berpindah ke branch '{b}'."))
+}
+
+/// Returns staged diff if present, otherwise falls back to working tree diff (capped for LLM prompt).
+pub fn git_diff_for_commit(workspace: &Path) -> Result<String, String> {
+    let staged = Command::new("git")
+        .args(["diff", "--cached"])
+        .current_dir(workspace)
+        .output()
+        .map_err(|err| format!("Gagal membaca staged diff: {err}"))?;
+    let staged_text = String::from_utf8_lossy(&staged.stdout).to_string();
+    let raw = if !staged_text.trim().is_empty() {
+        staged_text
+    } else {
+        let unstaged = Command::new("git")
+            .args(["diff"])
+            .current_dir(workspace)
+            .output()
+            .map_err(|err| format!("Gagal membaca git diff: {err}"))?;
+        String::from_utf8_lossy(&unstaged.stdout).to_string()
+    };
+
+    if raw.trim().is_empty() {
+        return Err("Tidak ada perubahan diff untuk dibuatkan pesan commit.".to_string());
+    }
+    Ok(raw.chars().take(8000).collect())
+}
+
+fn run_git_status_cmd(mut cmd: Command, fallback_err: &str) -> Result<(), String> {
+    let output = cmd
+        .output()
+        .map_err(|err| format!("{fallback_err}: {err}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        Err(if stderr.is_empty() {
+            fallback_err.to_string()
+        } else {
+            stderr
+        })
+    }
+}
+
+/// Searches across all text/code files in the workspace (case-insensitive) for Global Search.
+pub fn search_workspace(
+    workspace: &Path,
+    query: &str,
+    max_results: usize,
+) -> Result<Vec<SearchMatch>, String> {
+    let needle = query.trim();
+    if needle.is_empty() {
+        return Ok(Vec::new());
+    }
+    let canonical_root = workspace
+        .canonicalize()
+        .map_err(|err| format!("Workspace tidak valid: {err}"))?;
+    let needle_lc = needle.to_ascii_lowercase();
+    let limit = max_results.clamp(1, 300);
+    let mut matches = Vec::new();
+
+    fn walk(
+        dir: &Path,
+        root: &Path,
+        needle_lc: &str,
+        limit: usize,
+        depth: usize,
+        out: &mut Vec<SearchMatch>,
+    ) {
+        if depth > 6 || out.len() >= limit {
+            return;
+        }
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut entries: Vec<_> = rd.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+
+        for entry in entries {
+            if out.len() >= limit {
+                break;
+            }
+            let name = entry.file_name().to_string_lossy().to_string();
+            let path = entry.path();
+            if path.is_dir() {
+                if IGNORED_DIRS.contains(&name.as_str()) {
+                    continue;
+                }
+                walk(&path, root, needle_lc, limit, depth + 1, out);
+            } else {
+                let Ok(meta) = entry.metadata() else {
+                    continue;
+                };
+                if meta.len() > MAX_EDITABLE_FILE_BYTES {
+                    continue;
+                }
+                let Ok(content) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                let rel = path
+                    .strip_prefix(root)
+                    .unwrap_or(&path)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+
+                for (idx, line) in content.lines().enumerate() {
+                    if let Some(col_byte) = line.to_ascii_lowercase().find(needle_lc) {
+                        let preview: String = line.trim().chars().take(140).collect();
+                        out.push(SearchMatch {
+                            path: rel.clone(),
+                            line: idx + 1,
+                            column: col_byte + 1,
+                            preview,
+                        });
+                        if out.len() >= limit {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    walk(&canonical_root, &canonical_root, &needle_lc, limit, 0, &mut matches);
+    Ok(matches)
+}
+
+/// Strips surrounding ```lang ... ``` markdown code fences from AI refactor responses.
+pub fn strip_markdown_code_fence(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let Some(after_open) = trimmed.strip_prefix("```") {
+        let body = match after_open.find('\n') {
+            Some(nl) => &after_open[nl + 1..],
+            None => after_open,
+        };
+        if let Some(stripped) = body.trim_end().strip_suffix("```") {
+            return stripped.trim_end_matches('\n').to_string();
+        }
+    }
+    trimmed.to_string()
 }
 
 pub fn git_diff(workspace: &Path, rel_path: Option<&str>) -> Result<String, String> {
@@ -482,6 +791,24 @@ export function initStudio() {}
         assert_eq!(read_workspace_file(&tmp, "notes/done.txt").unwrap(), "halo darkdev");
         delete_workspace_entry(&tmp, "notes/done.txt").unwrap();
         assert!(read_workspace_file(&tmp, "notes/done.txt").is_err());
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn searches_across_workspace_and_strips_code_fences() {
+        let tmp = std::env::temp_dir().join(format!("darkdev_search_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("src")).unwrap();
+        std::fs::write(tmp.join("src/app.ts"), "const greeting = 'Halo Darkdev';\n").unwrap();
+
+        let hits = search_workspace(&tmp, "darkdev", 50).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].path, "src/app.ts");
+        assert_eq!(hits[0].line, 1);
+
+        let cleaned = strip_markdown_code_fence("```rust\nfn hello() {}\n```");
+        assert_eq!(cleaned, "fn hello() {}");
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

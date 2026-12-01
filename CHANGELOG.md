@@ -48,8 +48,8 @@ Format mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id-ID/1.1
 #### 6. Darkdev Studio — Workbench Terpisah (`src/studio.html`, `src/studio.ts`, `src-tauri/src/terminal.rs`, `src-tauri/src/workspace.rs`, `src-tauri/src/macros.rs`)
 - **Window Resizable Terpisah (`open_studio_window`):** Dapat dibuka dari menu klik kanan pet (**Darkdev Studio**) maupun system tray (**Open Darkdev Studio...**) agar window pet 340×360 tetap ringkas.
 - **Integrasi Terminal Interaktif (`terminal.rs`):** Sesi shell CLI real-time dengan streaming output via event `darkdev://terminal-output` & `darkdev://terminal-exit`, riwayat perintah (`ArrowUp`/`ArrowDown`), tombol `Start / Restart`, `Stop`, dan `Clear`.
-- **Manajemen Workspace, Editor & Git Diff (`workspace.rs`):** File explorer pohon direktori dengan fitur buat file/folder, edit & simpan (`Cmd/Ctrl+S`), hapus file, daftar *Git Changes*, serta penampil **Git Diff** berwarna.
-- **AI Workspace Chat Multi-Provider (`ai.rs`, `platform.rs`):** Mendukung **Gemini**, **OpenAI**, **Anthropic (Claude)**, dan **Ollama (Lokal)** lengkap dengan injeksi otomatis struktur workspace, ringkasan simbol kode, dan konten file yang sedang dibuka.
+- **Manajemen Workspace, Editor & Git Workflow (`workspace.rs`, `syntaxHighlight.ts`):** File explorer pohon direktori dengan filter, *syntax highlighting* real-time, multi-tab editor (`Cmd/Ctrl+S`, `Cmd/Ctrl+F` Find & Replace, `Cmd/Ctrl+/`, auto-indent, Word Wrap, Rename, Reload, Hapus), pembatas resize Terminal, **Global Search (`Cmd/Ctrl+Shift+F`)**, **Git Workflow lengkap** (Stage/Unstage/Discard, Branch Switcher, Commit, & **AI Commit Message**), **AI Inline Refactor & Apply Code**, serta **Ganti Folder** native macOS Finder & **Recent Workspaces Switcher** yang sinkron real-time dengan Settings utama (`darkdev://ai-config-changed`).
+- **AI Workspace Chat Multi-Provider, Streaming & Agent Log (`ai.rs`, `agent.rs`, `platform.rs`):** Mendukung **Gemini**, **OpenAI**, **Anthropic (Claude)**, dan **Ollama (Lokal)** lengkap dengan **real-time streaming response** (`darkdev://chat-stream`), **riwayat sesi chat persisten per proyek** (`studio_chats.json`), **Multi-Provider Native Agent Mode** (tool calling 12 tool untuk semua 4 provider), serta tab **Agent Log** (`darkdev://agent-log`) yang merekam setiap aksi tool secara langsung.
 - **Ekosistem Macro & Shortcut Kustom (`macros.rs`):** Menyimpan perintah rutin (`macros.json`, bawaan: *Cargo Test*, *Frontend Build*, *Git Status*, *Git Push*) beserta pintasan keyboard (`Cmd+Shift+1..4`) yang langsung bisa dijalankan di terminal.
 
 ---
@@ -73,7 +73,7 @@ Format mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id-ID/1.1
 
 ### Verifikasi
 
-- `cargo test --manifest-path src-tauri/Cargo.toml`: **60/60 unit test lulus** (mencakup workspace sandboxing, deklarasi 12 tool agent & browser, sanitasi URL, validasi browser, guard privasi vision, terminal, file explorer, multi-provider LLM, macros, serta parsing perintah browser, media, dan aplikasi).
+- `cargo test --manifest-path src-tauri/Cargo.toml`: **63/63 unit test lulus** (mencakup streaming delta 4 provider, multi-provider tool declarations, Agent Log store, workspace sandboxing, global search, code fence stripping, sanitasi URL, validasi browser, guard privasi vision, terminal, file explorer, macros, serta parsing perintah browser, media, dan aplikasi).
 - `npm run build` (`tsc --noEmit && vite build`): kompilasi TypeScript dan bundling multi-page frontend (`index.html` & `studio.html`) sukses tanpa error.
 
 ---

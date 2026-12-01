@@ -15,20 +15,24 @@ pub mod tray;
 pub mod vision;
 pub mod workspace;
 
-use crate::agent::{new_shared_approval_hub, SharedApprovalHub};
+use crate::agent::{
+    new_shared_agent_log_store, new_shared_approval_hub, AgentLogEntry, SharedAgentLogStore,
+    SharedApprovalHub,
+};
 use crate::audio::voice_fx::CatSfx;
 use crate::audio::{new_shared_audio_engine, speak_with_cat_voice_async, SharedAudioEngine};
 use crate::focus::{FocusConfig, FocusManager};
 use crate::macros::{CustomMacro, MacroRunResult};
 use crate::memory::{new_shared_chat_memory, SharedChatMemory};
+use crate::platform::StudioChatMessage;
 use crate::server::{ChatResponsePayload, ServerHub};
 use crate::state::{
     new_shared_state, PetSettings, PetState, SharedAppState, StateChangedPayload,
-    EVENT_AI_CONFIG_CHANGED, EVENT_CHAT_RESPONSE, EVENT_FACING_CHANGED, EVENT_SETTINGS_CHANGED,
-    EVENT_STATE_CHANGED, EVENT_TOGGLE_PROMPT,
+    EVENT_AI_CONFIG_CHANGED, EVENT_CHAT_RESPONSE, EVENT_CHAT_STREAM, EVENT_FACING_CHANGED,
+    EVENT_SETTINGS_CHANGED, EVENT_STATE_CHANGED, EVENT_TOGGLE_PROMPT,
 };
 use crate::terminal::{new_shared_terminal_manager, SharedTerminalManager, TerminalStatus};
-use crate::workspace::{GitFileStatus, WorkspaceEntry, WorkspaceInfo};
+use crate::workspace::{GitBranchesInfo, GitFileStatus, SearchMatch, WorkspaceEntry, WorkspaceInfo};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -1152,6 +1156,23 @@ fn workspace_rename_entry(old_rel_path: String, new_rel_path: String) -> Result<
 }
 
 #[tauri::command]
+async fn workspace_pick_folder(app: AppHandle) -> Result<Option<platform::AiConfig>, String> {
+    let picked = tokio::task::spawn_blocking(workspace::pick_folder_dialog)
+        .await
+        .map_err(|err| format!("Gagal menjalankan dialog pilih folder: {err}"))??;
+
+    let Some(folder) = picked else {
+        return Ok(None);
+    };
+
+    let mut cfg = platform::read_ai_config();
+    cfg.workspace_root = folder;
+    let saved = platform::save_ai_config(&app, &cfg)?;
+    let _ = app.emit(EVENT_AI_CONFIG_CHANGED, saved.clone());
+    Ok(Some(saved))
+}
+
+#[tauri::command]
 fn workspace_git_status() -> Result<Vec<GitFileStatus>, String> {
     let ws = PathBuf::from(platform::default_workspace_root());
     workspace::git_status(&ws)
@@ -1161,6 +1182,127 @@ fn workspace_git_status() -> Result<Vec<GitFileStatus>, String> {
 fn workspace_git_diff(rel_path: Option<String>) -> Result<String, String> {
     let ws = PathBuf::from(platform::default_workspace_root());
     workspace::git_diff(&ws, rel_path.as_deref())
+}
+
+#[tauri::command]
+fn workspace_search(query: String, max_results: Option<usize>) -> Result<Vec<SearchMatch>, String> {
+    let ws = PathBuf::from(platform::default_workspace_root());
+    workspace::search_workspace(&ws, &query, max_results.unwrap_or(150))
+}
+
+#[tauri::command]
+fn workspace_git_stage(rel_path: Option<String>) -> Result<(), String> {
+    let ws = PathBuf::from(platform::default_workspace_root());
+    workspace::git_stage(&ws, rel_path.as_deref())
+}
+
+#[tauri::command]
+fn workspace_git_unstage(rel_path: Option<String>) -> Result<(), String> {
+    let ws = PathBuf::from(platform::default_workspace_root());
+    workspace::git_unstage(&ws, rel_path.as_deref())
+}
+
+#[tauri::command]
+fn workspace_git_discard(rel_path: String) -> Result<(), String> {
+    let ws = PathBuf::from(platform::default_workspace_root());
+    workspace::git_discard(&ws, &rel_path)
+}
+
+#[tauri::command]
+fn workspace_git_commit(message: String) -> Result<String, String> {
+    let ws = PathBuf::from(platform::default_workspace_root());
+    workspace::git_commit(&ws, &message)
+}
+
+#[tauri::command]
+fn workspace_git_branches() -> Result<GitBranchesInfo, String> {
+    let ws = PathBuf::from(platform::default_workspace_root());
+    workspace::git_branches(&ws)
+}
+
+#[tauri::command]
+fn workspace_git_checkout(branch: String) -> Result<String, String> {
+    let ws = PathBuf::from(platform::default_workspace_root());
+    workspace::git_checkout(&ws, &branch)
+}
+
+#[tauri::command]
+async fn workspace_git_generate_commit_message(
+    provider: Option<String>,
+) -> Result<String, String> {
+    let ws = PathBuf::from(platform::default_workspace_root());
+    let diff = tokio::task::spawn_blocking(move || workspace::git_diff_for_commit(&ws))
+        .await
+        .map_err(|err| format!("Gagal membaca diff: {err}"))??;
+
+    let prompt = format!(
+        "Berdasarkan git diff berikut, buatkan SATU baris pesan commit singkat bergaya Conventional Commits (contoh: 'feat: tambah fitur pencarian global' atau 'fix: perbaiki sinkronisasi settings'). Kembalikan HANYA teks pesan commit tanpa tanda kutip, tanpa backtick, dan tanpa penjelasan tambahan:\n\n{diff}"
+    );
+
+    let provider_override = provider
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ai::LlmProvider::parse);
+
+    let raw = ai::ask_llm(&prompt, &[], None, None, None, true, provider_override).await?;
+    let cleaned = raw
+        .lines()
+        .next()
+        .unwrap_or(&raw)
+        .trim()
+        .trim_matches('`')
+        .trim_matches('"')
+        .trim_matches('\'')
+        .to_string();
+    Ok(cleaned)
+}
+
+#[tauri::command]
+async fn studio_ai_refactor(
+    file_path: String,
+    code: String,
+    instruction: String,
+    provider: Option<String>,
+) -> Result<String, String> {
+    let inst = instruction.trim();
+    if inst.is_empty() {
+        return Err("Instruksi refactor tidak boleh kosong.".to_string());
+    }
+    if code.trim().is_empty() {
+        return Err("Kode yang akan direfactor kosong.".to_string());
+    }
+
+    let prompt = format!(
+        "Kamu adalah asisten refactor kode presisi untuk file '{file_path}'.\nInstruksi user: {inst}\n\nKembalikan HANYA kode hasil perbaikan/refactor secara utuh (tanpa penjelasan sebelum/sesudah). Jika menggunakan code fence, cukup satu blok kode.\n\nKode asli:\n```\n{code}\n```"
+    );
+
+    let provider_override = provider
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ai::LlmProvider::parse);
+
+    let raw = ai::ask_llm(&prompt, &[], None, None, None, true, provider_override).await?;
+    Ok(workspace::strip_markdown_code_fence(&raw))
+}
+
+#[tauri::command]
+fn workspace_get_recent(app: AppHandle) -> Vec<String> {
+    platform::load_recent_workspaces(&app)
+}
+
+#[tauri::command]
+fn workspace_switch_to(app: AppHandle, path: String) -> Result<platform::AiConfig, String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() || !PathBuf::from(trimmed).is_dir() {
+        return Err(format!("Folder workspace tidak ditemukan: '{trimmed}'"));
+    }
+    let mut cfg = platform::read_ai_config();
+    cfg.workspace_root = trimmed.to_string();
+    let saved = platform::save_ai_config(&app, &cfg)?;
+    let _ = app.emit(EVENT_AI_CONFIG_CHANGED, saved.clone());
+    Ok(saved)
 }
 
 #[tauri::command]
@@ -1215,6 +1357,174 @@ async fn studio_ai_chat(
     }
 
     Ok(answer)
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChatStreamPayload {
+    stream_id: String,
+    chunk: String,
+    done: bool,
+    error: Option<String>,
+}
+
+#[tauri::command]
+async fn studio_ai_chat_stream(
+    app: AppHandle,
+    shared: State<'_, SharedAppState>,
+    memory: State<'_, SharedChatMemory>,
+    approvals: State<'_, SharedApprovalHub>,
+    stream_id: String,
+    prompt: String,
+    include_workspace_context: bool,
+    active_file_path: Option<String>,
+    provider: Option<String>,
+    use_agent: Option<bool>,
+) -> Result<String, String> {
+    let trimmed = prompt.trim();
+    if trimmed.is_empty() {
+        return Err("Prompt tidak boleh kosong.".to_string());
+    }
+
+    let ws_root_str = platform::default_workspace_root();
+    let ws = PathBuf::from(&ws_root_str);
+    let active_app = shared.lock().ok().and_then(|g| g.active_app());
+
+    // Build history from persisted per-workspace Studio chat (last 10 turns)
+    let persisted = platform::load_studio_chat_history(&app, &ws_root_str);
+    let history: Vec<memory::ChatTurn> = persisted
+        .iter()
+        .rev()
+        .take(10)
+        .rev()
+        .map(|m| memory::ChatTurn {
+            role: if m.role == "user" {
+                memory::ChatRole::User
+            } else {
+                memory::ChatRole::Model
+            },
+            text: m.text.clone(),
+        })
+        .collect();
+
+    let provider_override = provider
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ai::LlmProvider::parse);
+
+    let answer = if use_agent.unwrap_or(false) {
+        let res = agent::run_agent_turn_with_provider(
+            &app,
+            approvals.inner(),
+            &ws,
+            trimmed,
+            &history,
+            active_app.as_ref(),
+            None,
+            provider_override,
+        )
+        .await?;
+        let _ = app.emit(
+            EVENT_CHAT_STREAM,
+            ChatStreamPayload {
+                stream_id: stream_id.clone(),
+                chunk: res.answer.clone(),
+                done: true,
+                error: None,
+            },
+        );
+        res.answer
+    } else {
+        let ws_ctx = if include_workspace_context {
+            Some(workspace::build_workspace_context(
+                &ws,
+                active_file_path.as_deref(),
+            ))
+        } else {
+            None
+        };
+
+        let emit_app = app.clone();
+        let emit_id = stream_id.clone();
+        let res = ai::ask_llm_stream(
+            trimmed,
+            &history,
+            active_app.as_ref(),
+            None,
+            ws_ctx.as_deref(),
+            true,
+            provider_override,
+            |delta| {
+                let _ = emit_app.emit(
+                    EVENT_CHAT_STREAM,
+                    ChatStreamPayload {
+                        stream_id: emit_id.clone(),
+                        chunk: delta.to_string(),
+                        done: false,
+                        error: None,
+                    },
+                );
+            },
+        )
+        .await;
+
+        match res {
+            Ok(full) => {
+                let _ = app.emit(
+                    EVENT_CHAT_STREAM,
+                    ChatStreamPayload {
+                        stream_id: stream_id.clone(),
+                        chunk: String::new(),
+                        done: true,
+                        error: None,
+                    },
+                );
+                full
+            }
+            Err(err) => {
+                let _ = app.emit(
+                    EVENT_CHAT_STREAM,
+                    ChatStreamPayload {
+                        stream_id: stream_id.clone(),
+                        chunk: String::new(),
+                        done: true,
+                        error: Some(err.clone()),
+                    },
+                );
+                return Err(err);
+            }
+        }
+    };
+
+    if let Ok(mut guard) = memory.lock() {
+        guard.push_exchange(trimmed, &answer);
+    }
+    let _ = platform::append_studio_chat_exchange(&app, &ws_root_str, trimmed, &answer);
+
+    Ok(answer)
+}
+
+#[tauri::command]
+fn studio_chat_history(app: AppHandle) -> Vec<StudioChatMessage> {
+    let ws_root = platform::default_workspace_root();
+    platform::load_studio_chat_history(&app, &ws_root)
+}
+
+#[tauri::command]
+fn studio_chat_clear(app: AppHandle) -> Result<(), String> {
+    let ws_root = platform::default_workspace_root();
+    platform::clear_studio_chat_history(&app, &ws_root)
+}
+
+#[tauri::command]
+fn agent_get_logs(logs: State<'_, SharedAgentLogStore>) -> Vec<AgentLogEntry> {
+    logs.list()
+}
+
+#[tauri::command]
+fn agent_clear_logs(logs: State<'_, SharedAgentLogStore>) {
+    logs.clear();
 }
 
 #[tauri::command]
@@ -1293,6 +1603,7 @@ pub fn run() {
         .manage(audio_engine)
         .manage(new_shared_chat_memory())
         .manage(new_shared_approval_hub())
+        .manage(new_shared_agent_log_store())
         .manage(new_shared_terminal_manager())
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -1394,9 +1705,26 @@ pub fn run() {
             workspace_create_entry,
             workspace_delete_entry,
             workspace_rename_entry,
+            workspace_pick_folder,
+            workspace_get_recent,
+            workspace_switch_to,
+            workspace_search,
             workspace_git_status,
             workspace_git_diff,
+            workspace_git_stage,
+            workspace_git_unstage,
+            workspace_git_discard,
+            workspace_git_commit,
+            workspace_git_branches,
+            workspace_git_checkout,
+            workspace_git_generate_commit_message,
             studio_ai_chat,
+            studio_ai_chat_stream,
+            studio_chat_history,
+            studio_chat_clear,
+            studio_ai_refactor,
+            agent_get_logs,
+            agent_clear_logs,
             macros_list,
             macros_save,
             macros_delete,

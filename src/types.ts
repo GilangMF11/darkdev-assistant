@@ -130,6 +130,43 @@ export interface WorkspaceEntry {
 export interface GitFileStatus {
   status: string;
   path: string;
+  staged: boolean;
+  unstaged: boolean;
+}
+
+export interface GitBranchesInfo {
+  current: string;
+  branches: string[];
+}
+
+export interface SearchMatch {
+  path: string;
+  line: number;
+  column: number;
+  preview: string;
+}
+
+export interface StudioChatMessage {
+  role: "user" | "assistant";
+  text: string;
+  timestamp: string;
+}
+
+export interface ChatStreamPayload {
+  streamId: string;
+  chunk: string;
+  done: boolean;
+  error?: string | null;
+}
+
+export interface AgentLogEntry {
+  id: number;
+  timestamp: string;
+  provider: string;
+  tool: string;
+  argsSummary: string;
+  status: "ok" | "error" | "denied" | string;
+  outputPreview: string;
 }
 
 export interface CustomMacro {
@@ -176,5 +213,7 @@ export const EVENT_FOCUS_STATUS = "darkdev://focus-status";
 export const EVENT_ACTIVE_APP_CHANGED = "darkdev://active-app-changed";
 export const EVENT_AGENT_APPROVAL = "darkdev://agent-approval";
 export const EVENT_AI_CONFIG_CHANGED = "darkdev://ai-config-changed";
+export const EVENT_CHAT_STREAM = "darkdev://chat-stream";
+export const EVENT_AGENT_LOG = "darkdev://agent-log";
 export const EVENT_TERMINAL_OUTPUT = "darkdev://terminal-output";
 export const EVENT_TERMINAL_EXIT = "darkdev://terminal-exit";

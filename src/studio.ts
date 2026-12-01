@@ -2,13 +2,20 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { detectLanguage, highlightCode } from "./syntaxHighlight";
 import {
+  AgentLogEntry,
   AiConfig,
+  ChatStreamPayload,
   CustomMacro,
+  EVENT_AGENT_LOG,
   EVENT_AI_CONFIG_CHANGED,
+  EVENT_CHAT_STREAM,
   EVENT_TERMINAL_EXIT,
   EVENT_TERMINAL_OUTPUT,
+  GitBranchesInfo,
   GitFileStatus,
   MacroRunResult,
+  SearchMatch,
+  StudioChatMessage,
   TerminalOutputPayload,
   TerminalStatus,
   WorkspaceEntry,
@@ -274,41 +281,238 @@ async function refreshWorkspace(): Promise<void> {
 
   await refreshGitStatus();
   await renderFileTree();
+  await loadRecentWorkspaces();
+}
+
+async function loadRecentWorkspaces(): Promise<void> {
+  const select = document.getElementById("recent-ws-select") as HTMLSelectElement | null;
+  if (!select) return;
+  try {
+    const items = await invoke<string[]>("workspace_get_recent");
+    const current = aiConfig?.workspaceRoot ?? "";
+    select.innerHTML = `<option value="">Recent (${items.length})...</option>`;
+    for (const dir of items) {
+      const opt = document.createElement("option");
+      opt.value = dir;
+      const folderName = dir.split("/").filter(Boolean).pop() ?? dir;
+      opt.textContent = dir === current ? `● ${folderName}` : folderName;
+      opt.title = dir;
+      select.appendChild(opt);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+async function openFileAtLine(relPath: string, lineNumber: number): Promise<void> {
+  await openFileInEditor(relPath);
+  const textarea = document.getElementById("editor-textarea") as HTMLTextAreaElement | null;
+  const scrollContainer = document.getElementById("editor-scroll");
+  if (!textarea) return;
+
+  const lines = textarea.value.split("\n");
+  const targetIdx = Math.max(0, Math.min(lines.length - 1, lineNumber - 1));
+  let offset = 0;
+  for (let i = 0; i < targetIdx; i++) {
+    offset += (lines[i]?.length ?? 0) + 1;
+  }
+  const endOffset = offset + (lines[targetIdx]?.length ?? 0);
+
+  textarea.focus({ preventScroll: true });
+  textarea.setSelectionRange(offset, endOffset);
+  if (scrollContainer) {
+    scrollContainer.scrollTop = Math.max(0, targetIdx * 20 - scrollContainer.clientHeight / 3);
+  }
+  syncEditorVisuals();
+}
+
+async function runGlobalSearch(query: string): Promise<void> {
+  const resultsEl = document.getElementById("global-search-results");
+  const countEl = document.getElementById("global-search-count");
+  if (!resultsEl) return;
+
+  const trimmed = query.trim();
+  if (!trimmed) {
+    if (countEl) countEl.textContent = "";
+    resultsEl.innerHTML = `<div class="text-slate-400">Masukkan kata kunci pencarian.</div>`;
+    return;
+  }
+
+  resultsEl.innerHTML = `<div class="text-cyan-300">Mencari '${escapeHtml(trimmed)}'...</div>`;
+  try {
+    const matches = await invoke<SearchMatch[]>("workspace_search", {
+      query: trimmed,
+      maxResults: 200,
+    });
+    if (countEl) countEl.textContent = `${matches.length} hasil`;
+    if (matches.length === 0) {
+      resultsEl.innerHTML = `<div class="text-slate-400">Tidak ditemukan kecocokan untuk '${escapeHtml(trimmed)}'.</div>`;
+      return;
+    }
+
+    resultsEl.innerHTML = "";
+    for (const m of matches) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className =
+        "flex w-full flex-col rounded border border-slate-800/80 bg-slate-900/60 px-2.5 py-1.5 text-left transition hover:border-cyan-500/50 hover:bg-slate-800/80";
+      btn.innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-semibold text-cyan-300">${escapeHtml(m.path)}</span>
+          <span class="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-amber-300">Ln ${m.line}</span>
+        </div>
+        <div class="mt-0.5 truncate text-slate-300">${escapeHtml(m.preview)}</div>
+      `;
+      btn.addEventListener("click", () => {
+        void openFileAtLine(m.path, m.line);
+      });
+      resultsEl.appendChild(btn);
+    }
+  } catch (err) {
+    resultsEl.innerHTML = `<div class="text-rose-300">${escapeHtml(String(err))}</div>`;
+  }
 }
 
 async function refreshGitStatus(): Promise<void> {
   const listEl = document.getElementById("git-status-list");
+  const panelFilesEl = document.getElementById("git-panel-files");
+  const branchSelect = document.getElementById("git-branch-select") as HTMLSelectElement | null;
   gitStatusMap.clear();
   try {
-    const items = await invoke<GitFileStatus[]>("workspace_git_status");
+    const [items, branchInfo] = await Promise.all([
+      invoke<GitFileStatus[]>("workspace_git_status"),
+      invoke<GitBranchesInfo>("workspace_git_branches").catch(() => null),
+    ]);
     items.forEach((item) => gitStatusMap.set(item.path, item.status));
 
-    if (!listEl) return;
-    if (items.length === 0) {
-      listEl.innerHTML = `<div class="px-2 py-1 text-[10px] text-slate-500">Working tree bersih</div>`;
-      return;
+    if (branchSelect && branchInfo) {
+      branchSelect.innerHTML = "";
+      for (const b of branchInfo.branches) {
+        const opt = document.createElement("option");
+        opt.value = b;
+        opt.textContent = b === branchInfo.current ? `⎇ ${b}` : b;
+        opt.selected = b === branchInfo.current;
+        branchSelect.appendChild(opt);
+      }
     }
 
-    listEl.innerHTML = "";
-    for (const item of items) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className =
-        "flex w-full items-center justify-between rounded px-1.5 py-0.5 text-left hover:bg-slate-800";
-      const badgeColor = item.status.includes("?")
-        ? "text-emerald-400"
-        : item.status.includes("D")
-          ? "text-rose-400"
-          : "text-amber-300";
-      btn.innerHTML = `<span class="truncate text-slate-200">${escapeHtml(item.path)}</span><span class="ml-1.5 shrink-0 font-bold ${badgeColor}">${escapeHtml(item.status)}</span>`;
-      btn.addEventListener("click", () => {
-        void loadGitDiff(item.path);
-      });
-      listEl.appendChild(btn);
+    if (listEl) {
+      if (items.length === 0) {
+        listEl.innerHTML = `<div class="px-2 py-1 text-[10px] text-slate-500">Working tree bersih</div>`;
+      } else {
+        listEl.innerHTML = "";
+        for (const item of items) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className =
+            "flex w-full items-center justify-between rounded px-1.5 py-0.5 text-left hover:bg-slate-800";
+          const badgeColor = item.staged
+            ? "text-emerald-400"
+            : item.status.includes("D")
+              ? "text-rose-400"
+              : "text-amber-300";
+          btn.innerHTML = `<span class="truncate text-slate-200">${escapeHtml(item.path)}</span><span class="ml-1.5 shrink-0 font-bold ${badgeColor}">${escapeHtml(item.status)}</span>`;
+          btn.addEventListener("click", () => {
+            void loadGitDiff(item.path);
+          });
+          listEl.appendChild(btn);
+        }
+      }
+    }
+
+    if (panelFilesEl) {
+      if (items.length === 0) {
+        panelFilesEl.innerHTML = `<div class="px-1.5 py-1 text-[10px] text-slate-500">Working tree bersih — tidak ada file yang berubah.</div>`;
+      } else {
+        panelFilesEl.innerHTML = "";
+        for (const item of items) {
+          const row = document.createElement("div");
+          row.className =
+            "flex items-center justify-between gap-2 rounded bg-slate-900/80 px-2 py-1 hover:bg-slate-800/80";
+
+          const infoBtn = document.createElement("button");
+          infoBtn.type = "button";
+          infoBtn.className = "flex min-w-0 flex-1 items-center gap-2 text-left";
+          const tagCls = item.staged ? "text-emerald-300" : "text-amber-300";
+          infoBtn.innerHTML = `<span class="w-6 shrink-0 font-bold ${tagCls}">${escapeHtml(item.status)}</span><span class="truncate text-slate-200">${escapeHtml(item.path)}</span>${item.staged ? `<span class="rounded bg-emerald-500/20 px-1 text-[9px] text-emerald-300">staged</span>` : ""}`;
+          infoBtn.addEventListener("click", () => void loadGitDiff(item.path));
+          row.appendChild(infoBtn);
+
+          const actions = document.createElement("div");
+          actions.className = "flex shrink-0 items-center gap-1";
+
+          if (item.unstaged) {
+            const stageBtn = document.createElement("button");
+            stageBtn.type = "button";
+            stageBtn.textContent = "Stage";
+            stageBtn.className = "btn-success rounded px-1.5 py-0.5 text-[10px]";
+            stageBtn.addEventListener("click", async () => {
+              try {
+                await invoke("workspace_git_stage", { relPath: item.path });
+                await refreshGitStatus();
+                showToast(`Staged: ${item.path}`);
+              } catch (err) {
+                showToast(String(err), true);
+              }
+            });
+            actions.appendChild(stageBtn);
+          }
+
+          if (item.staged) {
+            const unstageBtn = document.createElement("button");
+            unstageBtn.type = "button";
+            unstageBtn.textContent = "Unstage";
+            unstageBtn.className = "btn-neutral rounded px-1.5 py-0.5 text-[10px]";
+            unstageBtn.addEventListener("click", async () => {
+              try {
+                await invoke("workspace_git_unstage", { relPath: item.path });
+                await refreshGitStatus();
+                showToast(`Unstaged: ${item.path}`);
+              } catch (err) {
+                showToast(String(err), true);
+              }
+            });
+            actions.appendChild(unstageBtn);
+          }
+
+          if (item.unstaged && !item.status.includes("?")) {
+            const discardBtn = document.createElement("button");
+            discardBtn.type = "button";
+            discardBtn.textContent = "Discard";
+            discardBtn.className = "btn-danger rounded px-1.5 py-0.5 text-[10px]";
+            discardBtn.addEventListener("click", async () => {
+              const ok = await openConfirmModal(
+                "Batalkan Perubahan",
+                `Kembalikan '${item.path}' ke kondisi commit terakhir? Perubahan lokal akan hilang.`,
+                "Discard"
+              );
+              if (!ok) return;
+              try {
+                await invoke("workspace_git_discard", { relPath: item.path });
+                await refreshGitStatus();
+                if (activeFilePath === item.path) {
+                  await openFileInEditor(item.path, true);
+                }
+                await loadGitDiff();
+                showToast(`Perubahan dibatalkan: ${item.path}`);
+              } catch (err) {
+                showToast(String(err), true);
+              }
+            });
+            actions.appendChild(discardBtn);
+          }
+
+          row.appendChild(actions);
+          panelFilesEl.appendChild(row);
+        }
+      }
     }
   } catch {
     if (listEl) {
       listEl.innerHTML = `<div class="px-2 py-1 text-[10px] text-slate-500">Bukan repo Git</div>`;
+    }
+    if (panelFilesEl) {
+      panelFilesEl.innerHTML = `<div class="px-1.5 py-1 text-[10px] text-slate-500">Workspace bukan repositori Git.</div>`;
     }
   }
 }
@@ -881,9 +1085,13 @@ async function loadAiProviderConfig(): Promise<void> {
   }
 }
 
-function appendChatMessage(role: "user" | "assistant" | "error", text: string): void {
+function appendChatMessage(
+  role: "user" | "assistant" | "error",
+  text: string,
+  timestamp?: string
+): HTMLDivElement | null {
   const container = document.getElementById("chat-messages");
-  if (!container) return;
+  if (!container) return null;
   const bubble = document.createElement("div");
   if (role === "user") {
     bubble.className =
@@ -896,8 +1104,78 @@ function appendChatMessage(role: "user" | "assistant" | "error", text: string): 
       "max-w-[90%] whitespace-pre-wrap rounded-lg border border-cyan-500/30 bg-slate-900/90 p-2.5 text-xs leading-relaxed text-cyan-50";
   }
   bubble.textContent = text;
+  if (timestamp) {
+    bubble.title = timestamp;
+  }
   container.appendChild(bubble);
   container.scrollTop = container.scrollHeight;
+  return bubble;
+}
+
+async function loadStudioChatHistory(): Promise<void> {
+  const container = document.getElementById("chat-messages");
+  if (!container) return;
+  try {
+    const history = await invoke<StudioChatMessage[]>("studio_chat_history");
+    container.innerHTML = "";
+    if (history.length === 0) {
+      container.innerHTML = `<div class="rounded-lg border border-cyan-500/30 bg-cyan-500/10 p-2.5 text-[11px] text-cyan-100">Halo! Aku siap menganalisis struktur proyek, simbol kode, dan file aktifmu dengan streaming real-time. Aktifkan <b>Agent Mode (Tools)</b> bila ingin aku membaca/mengedit file atau menjalankan perintah langsung.</div>`;
+      return;
+    }
+    for (const msg of history) {
+      appendChatMessage(msg.role === "user" ? "user" : "assistant", msg.text, msg.timestamp);
+    }
+  } catch (err) {
+    showToast(`Gagal memuat riwayat chat: ${String(err)}`, true);
+  }
+}
+
+let agentLogs: AgentLogEntry[] = [];
+
+function renderAgentLogs(): void {
+  const listEl = document.getElementById("agent-log-list");
+  const countEl = document.getElementById("agent-log-count");
+  if (countEl) countEl.textContent = `${agentLogs.length} aksi`;
+  if (!listEl) return;
+
+  if (agentLogs.length === 0) {
+    listEl.innerHTML = `<div class="text-slate-400">Belum ada aksi tool agent yang tercatat. Aktifkan "Agent Mode (Tools)" di tab AI Workspace Chat atau dari Darkdev Settings.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = "";
+  for (const entry of [...agentLogs].reverse()) {
+    const statusCls =
+      entry.status === "ok"
+        ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+        : entry.status === "denied"
+          ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
+          : "bg-rose-500/20 text-rose-300 border-rose-500/40";
+    const card = document.createElement("div");
+    card.className = "rounded-lg border border-slate-800 bg-slate-900/70 p-2.5 space-y-1";
+    card.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="font-semibold text-cyan-300">${escapeHtml(entry.tool)}</span>
+          <span class="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-fuchsia-300">${escapeHtml(entry.provider)}</span>
+          <span class="rounded border px-1.5 py-0.5 text-[10px] uppercase ${statusCls}">${escapeHtml(entry.status)}</span>
+        </div>
+        <span class="text-[10px] text-slate-400">${escapeHtml(entry.timestamp)}</span>
+      </div>
+      <div class="truncate text-[10px] text-slate-300">Args: ${escapeHtml(entry.argsSummary)}</div>
+      <pre class="max-h-24 overflow-auto rounded bg-slate-950 p-1.5 text-[10px] text-slate-300 whitespace-pre-wrap">${escapeHtml(entry.outputPreview)}</pre>
+    `;
+    listEl.appendChild(card);
+  }
+}
+
+async function loadAgentLogs(): Promise<void> {
+  try {
+    agentLogs = await invoke<AgentLogEntry[]>("agent_get_logs");
+    renderAgentLogs();
+  } catch {
+    // ignore
+  }
 }
 
 // ============================================================================
@@ -1036,6 +1314,237 @@ async function bootstrap(): Promise<void> {
       if (tab) switchTab(tab);
       if (tab === "diff") void loadGitDiff();
     });
+  });
+
+  // Recent workspaces switcher
+  const recentSelect = document.getElementById("recent-ws-select") as HTMLSelectElement | null;
+  recentSelect?.addEventListener("change", async () => {
+    const targetDir = recentSelect.value;
+    if (!targetDir) return;
+    try {
+      await invoke<AiConfig>("workspace_switch_to", { path: targetDir });
+      recentSelect.value = "";
+    } catch (err) {
+      showToast(String(err), true);
+      recentSelect.value = "";
+    }
+  });
+
+  // Global Search form
+  document.getElementById("global-search-form")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const input = document.getElementById("global-search-input") as HTMLInputElement | null;
+    if (input) void runGlobalSearch(input.value);
+  });
+
+  // Git Workflow controls (Branch switch, Stage All, Unstage All, AI Commit Msg, Commit)
+  const gitBranchSel = document.getElementById("git-branch-select") as HTMLSelectElement | null;
+  gitBranchSel?.addEventListener("change", async () => {
+    const nextBranch = gitBranchSel.value;
+    if (!nextBranch) return;
+    try {
+      const msg = await invoke<string>("workspace_git_checkout", { branch: nextBranch });
+      await refreshWorkspace();
+      await loadGitDiff();
+      showToast(msg);
+    } catch (err) {
+      showToast(String(err), true);
+      await refreshGitStatus();
+    }
+  });
+
+  document.getElementById("git-stage-all-btn")?.addEventListener("click", async () => {
+    try {
+      await invoke("workspace_git_stage", { relPath: null });
+      await refreshGitStatus();
+      showToast("Semua perubahan telah di-stage.");
+    } catch (err) {
+      showToast(String(err), true);
+    }
+  });
+
+  document.getElementById("git-unstage-all-btn")?.addEventListener("click", async () => {
+    try {
+      await invoke("workspace_git_unstage", { relPath: null });
+      await refreshGitStatus();
+      showToast("Semua perubahan telah di-unstage.");
+    } catch (err) {
+      showToast(String(err), true);
+    }
+  });
+
+  const gitAiMsgBtn = document.getElementById("git-ai-msg-btn") as HTMLButtonElement | null;
+  gitAiMsgBtn?.addEventListener("click", async () => {
+    const commitInput = document.getElementById("git-commit-input") as HTMLInputElement | null;
+    const provider =
+      (document.getElementById("llm-provider-select") as HTMLSelectElement)?.value ?? "gemini";
+    if (!commitInput) return;
+    gitAiMsgBtn.disabled = true;
+    gitAiMsgBtn.textContent = "Membuat...";
+    try {
+      const msg = await invoke<string>("workspace_git_generate_commit_message", { provider });
+      commitInput.value = msg;
+      commitInput.focus();
+      showToast("Pesan commit dibuat oleh AI.");
+    } catch (err) {
+      showToast(String(err), true);
+    } finally {
+      gitAiMsgBtn.disabled = false;
+      gitAiMsgBtn.textContent = "AI Commit Msg";
+    }
+  });
+
+  document.getElementById("git-commit-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const commitInput = document.getElementById("git-commit-input") as HTMLInputElement | null;
+    if (!commitInput) return;
+    const message = commitInput.value.trim();
+    if (!message) {
+      showToast("Isi pesan commit terlebih dahulu.", true);
+      return;
+    }
+    try {
+      const res = await invoke<string>("workspace_git_commit", { message });
+      commitInput.value = "";
+      await refreshWorkspace();
+      await loadGitDiff();
+      showToast(res.split("\n")[0] || "Commit berhasil!");
+    } catch (err) {
+      showToast(String(err), true);
+    }
+  });
+
+  // AI Inline Refactor & Apply Modal
+  let refactorSelectionStart = 0;
+  let refactorSelectionEnd = 0;
+  let refactorGeneratedCode = "";
+
+  const closeRefactorModal = () => {
+    const modal = document.getElementById("refactor-modal");
+    if (modal) modal.style.display = "none";
+    restoreStudioViewportAfterModal();
+  };
+
+  document.getElementById("editor-refactor-btn")?.addEventListener("click", () => {
+    const textarea = document.getElementById("editor-textarea") as HTMLTextAreaElement | null;
+    const modal = document.getElementById("refactor-modal");
+    const scopeLabel = document.getElementById("refactor-scope-label");
+    const origEl = document.getElementById("refactor-original");
+    const resEl = document.getElementById("refactor-result");
+    const applyBtn = document.getElementById("refactor-apply-btn") as HTMLButtonElement | null;
+    const instInput = document.getElementById("refactor-instruction") as HTMLInputElement | null;
+
+    if (!activeFilePath || !textarea || !modal || !origEl || !resEl) {
+      showToast("Pilih file terlebih dahulu untuk AI Refactor.", true);
+      return;
+    }
+
+    const hasSelection = textarea.selectionEnd > textarea.selectionStart;
+    refactorSelectionStart = hasSelection ? textarea.selectionStart : 0;
+    refactorSelectionEnd = hasSelection ? textarea.selectionEnd : textarea.value.length;
+    const sourceCode = textarea.value.slice(refactorSelectionStart, refactorSelectionEnd);
+
+    if (!sourceCode.trim()) {
+      showToast("File atau seleksi kode masih kosong.", true);
+      return;
+    }
+
+    refactorGeneratedCode = "";
+    if (scopeLabel) {
+      scopeLabel.textContent = hasSelection
+        ? `${activeFilePath} (teks terseleksi: ${sourceCode.length} karakter)`
+        : `${activeFilePath} (seluruh file)`;
+    }
+    origEl.textContent = sourceCode;
+    resEl.textContent = "Masukkan instruksi lalu klik Generate...";
+    if (applyBtn) applyBtn.disabled = true;
+    modal.style.display = "flex";
+    window.setTimeout(() => instInput?.focus({ preventScroll: true }), 10);
+  });
+
+  document.getElementById("refactor-close-btn")?.addEventListener("click", closeRefactorModal);
+  document.getElementById("refactor-cancel-btn")?.addEventListener("click", closeRefactorModal);
+
+  document.getElementById("refactor-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const instInput = document.getElementById("refactor-instruction") as HTMLInputElement | null;
+    const origEl = document.getElementById("refactor-original");
+    const resEl = document.getElementById("refactor-result");
+    const genBtn = document.getElementById("refactor-generate-btn") as HTMLButtonElement | null;
+    const applyBtn = document.getElementById("refactor-apply-btn") as HTMLButtonElement | null;
+    const provider =
+      (document.getElementById("llm-provider-select") as HTMLSelectElement)?.value ?? "gemini";
+
+    if (!activeFilePath || !instInput || !origEl || !resEl) return;
+    const instruction = instInput.value.trim();
+    if (!instruction) {
+      showToast("Masukkan instruksi refactor.", true);
+      return;
+    }
+
+    if (genBtn) {
+      genBtn.disabled = true;
+      genBtn.textContent = "Memproses...";
+    }
+    resEl.textContent = "AI sedang merefactor kode...";
+    try {
+      const result = await invoke<string>("studio_ai_refactor", {
+        filePath: activeFilePath,
+        code: origEl.textContent ?? "",
+        instruction,
+        provider,
+      });
+      refactorGeneratedCode = result;
+      resEl.textContent = result;
+      if (applyBtn) applyBtn.disabled = false;
+    } catch (err) {
+      resEl.textContent = `Error: ${String(err)}`;
+      if (applyBtn) applyBtn.disabled = true;
+    } finally {
+      if (genBtn) {
+        genBtn.disabled = false;
+        genBtn.textContent = "Generate";
+      }
+    }
+  });
+
+  document.getElementById("refactor-apply-btn")?.addEventListener("click", () => {
+    const textarea = document.getElementById("editor-textarea") as HTMLTextAreaElement | null;
+    if (!textarea || !refactorGeneratedCode) return;
+    textarea.value =
+      textarea.value.slice(0, refactorSelectionStart) +
+      refactorGeneratedCode +
+      textarea.value.slice(refactorSelectionEnd);
+    syncEditorVisuals();
+    closeRefactorModal();
+    showToast("Hasil AI Refactor diterapkan ke Editor (tekan Cmd/Ctrl+S untuk menyimpan).");
+  });
+
+  document.getElementById("change-ws-btn")?.addEventListener("click", async () => {
+    try {
+      const saved = await invoke<AiConfig | null>("workspace_pick_folder");
+      if (!saved) return;
+      showToast(`Workspace diubah ke: ${saved.workspaceRoot}`);
+    } catch {
+      // Fallback to in-page path modal on non-macOS or if native dialog unavailable
+      const currentRoot = aiConfig?.workspaceRoot ?? "";
+      const nextRoot = await openPromptModal(
+        "Ganti Folder Workspace",
+        "Masukkan path lengkap folder proyek:",
+        currentRoot,
+        "Buka Workspace"
+      );
+      if (!nextRoot || nextRoot === currentRoot) return;
+      if (!aiConfig) await loadAiProviderConfig();
+      if (!aiConfig) return;
+      try {
+        await invoke<AiConfig>("save_ai_config", {
+          config: { ...aiConfig, workspaceRoot: nextRoot },
+        });
+      } catch (err) {
+        showToast(String(err), true);
+      }
+    }
   });
 
   document.getElementById("refresh-ws-btn")?.addEventListener("click", () => {
@@ -1433,6 +1942,7 @@ async function bootstrap(): Promise<void> {
       expandedDirs.clear();
       activateEditorTab(null);
       await refreshWorkspace();
+      await loadStudioChatHistory();
       try {
         const st = await invoke<TerminalStatus>("terminal_start", { cwd: nextCfg.workspaceRoot });
         updateTerminalBadge(st);
@@ -1446,6 +1956,78 @@ async function bootstrap(): Promise<void> {
   const chatForm = document.getElementById("chat-form");
   const chatInput = document.getElementById("chat-input");
   const chatSendBtn = document.getElementById("chat-send-btn") as HTMLButtonElement | null;
+  const agentStopBtn = document.getElementById("studio-agent-stop-btn");
+  const activeStreams = new Map<string, HTMLDivElement>();
+
+  await listen<ChatStreamPayload>(EVENT_CHAT_STREAM, (event) => {
+    const { streamId, chunk, done, error } = event.payload;
+    const bubble = activeStreams.get(streamId);
+    if (!bubble) return;
+    const container = document.getElementById("chat-messages");
+
+    if (error) {
+      bubble.className =
+        "max-w-[90%] whitespace-pre-wrap rounded-lg border border-rose-500/40 bg-rose-500/15 p-2.5 text-xs text-rose-200";
+      bubble.textContent = error;
+      activeStreams.delete(streamId);
+      return;
+    }
+
+    if (chunk) {
+      if (bubble.dataset.placeholder === "1") {
+        bubble.textContent = "";
+        bubble.dataset.placeholder = "0";
+      }
+      bubble.textContent = (bubble.textContent ?? "") + chunk;
+      if (container) container.scrollTop = container.scrollHeight;
+    }
+
+    if (done) {
+      activeStreams.delete(streamId);
+    }
+  });
+
+  await listen<AgentLogEntry>(EVENT_AGENT_LOG, (event) => {
+    agentLogs.push(event.payload);
+    if (agentLogs.length > 100) agentLogs.shift();
+    renderAgentLogs();
+  });
+
+  agentStopBtn?.addEventListener("click", async () => {
+    try {
+      await invoke("agent_cancel");
+      showToast("Permintaan stop dikirim ke Native Agent.");
+    } catch (err) {
+      showToast(String(err), true);
+    }
+  });
+
+  document.getElementById("clear-chat-btn")?.addEventListener("click", async () => {
+    const ok = await openConfirmModal(
+      "Hapus Riwayat Chat",
+      "Bersihkan seluruh riwayat chat AI untuk workspace ini?",
+      "Hapus"
+    );
+    if (!ok) return;
+    try {
+      await invoke("studio_chat_clear");
+      await loadStudioChatHistory();
+      showToast("Riwayat chat workspace dibersihkan.");
+    } catch (err) {
+      showToast(String(err), true);
+    }
+  });
+
+  document.getElementById("agent-log-refresh-btn")?.addEventListener("click", () => {
+    void loadAgentLogs();
+  });
+  document.getElementById("agent-log-clear-btn")?.addEventListener("click", async () => {
+    await invoke("agent_clear_logs");
+    agentLogs = [];
+    renderAgentLogs();
+    showToast("Agent Log dibersihkan.");
+  });
+
   chatForm?.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (!(chatInput instanceof HTMLInputElement)) return;
@@ -1454,27 +2036,60 @@ async function bootstrap(): Promise<void> {
 
     const includeWorkspaceContext =
       (document.getElementById("include-ws-ctx") as HTMLInputElement)?.checked ?? true;
+    const useAgent =
+      (document.getElementById("use-agent-mode") as HTMLInputElement)?.checked ?? false;
     const provider =
       (document.getElementById("llm-provider-select") as HTMLSelectElement)?.value ?? "gemini";
 
     chatInput.value = "";
     appendChatMessage("user", prompt);
+
+    const streamId = `s-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const bubble = appendChatMessage(
+      "assistant",
+      useAgent ? "Agent sedang menganalisis & menjalankan tools..." : "..."
+    );
+    if (bubble) {
+      bubble.dataset.placeholder = "1";
+      activeStreams.set(streamId, bubble);
+    }
+
     if (chatSendBtn) {
       chatSendBtn.disabled = true;
-      chatSendBtn.textContent = "Berpikir...";
+      chatSendBtn.textContent = useAgent ? "Agent..." : "Streaming...";
+    }
+    if (useAgent) {
+      agentStopBtn?.classList.remove("hidden");
     }
 
     try {
-      const answer = await invoke<string>("studio_ai_chat", {
+      const answer = await invoke<string>("studio_ai_chat_stream", {
+        streamId,
         prompt,
         includeWorkspaceContext,
         activeFilePath,
         provider,
+        useAgent,
       });
-      appendChatMessage("assistant", answer);
+      if (bubble && (bubble.dataset.placeholder === "1" || !bubble.textContent?.trim())) {
+        bubble.dataset.placeholder = "0";
+        bubble.textContent = answer;
+      }
+      if (useAgent) {
+        await refreshWorkspace();
+      }
     } catch (err) {
-      appendChatMessage("error", String(err));
+      activeStreams.delete(streamId);
+      if (bubble) {
+        bubble.className =
+          "max-w-[90%] whitespace-pre-wrap rounded-lg border border-rose-500/40 bg-rose-500/15 p-2.5 text-xs text-rose-200";
+        bubble.textContent = String(err);
+      } else {
+        appendChatMessage("error", String(err));
+      }
     } finally {
+      activeStreams.delete(streamId);
+      agentStopBtn?.classList.add("hidden");
       if (chatSendBtn) {
         chatSendBtn.disabled = false;
         chatSendBtn.textContent = "Kirim";
@@ -1512,6 +2127,14 @@ async function bootstrap(): Promise<void> {
       void saveActiveFile();
       return;
     }
+    if ((event.metaKey || event.ctrlKey) && event.shiftKey && key === "f") {
+      event.preventDefault();
+      switchTab("search");
+      const gsInput = document.getElementById("global-search-input") as HTMLInputElement | null;
+      gsInput?.focus();
+      gsInput?.select();
+      return;
+    }
     if ((event.metaKey || event.ctrlKey) && key === "f") {
       event.preventDefault();
       openFindBar();
@@ -1531,7 +2154,14 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  await Promise.all([refreshWorkspace(), loadAiProviderConfig(), loadMacros(), initTerminal()]);
+  await Promise.all([
+    refreshWorkspace(),
+    loadAiProviderConfig(),
+    loadStudioChatHistory(),
+    loadAgentLogs(),
+    loadMacros(),
+    initTerminal(),
+  ]);
 }
 
 void bootstrap();

@@ -1,17 +1,22 @@
 use crate::active_window::ActiveApp;
+use crate::ai::LlmProvider;
 use crate::browser;
 use crate::memory::{ChatRole, ChatTurn};
 use crate::server::ActivityChangedPayload;
 use crate::state::{PetState, EVENT_ACTIVITY_CHANGED, EVENT_AGENT_APPROVAL};
+use chrono::Local;
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::oneshot;
+
+pub const EVENT_AGENT_LOG: &str = "darkdev://agent-log";
+const MAX_AGENT_LOG_ENTRIES: usize = 100;
 
 /// Maximum Gemini tool-calling turns per user request to prevent runaway loops.
 pub const MAX_AGENT_ITERATIONS: usize = 25;
@@ -38,6 +43,94 @@ pub struct ApprovalRequestPayload {
 pub struct AgentTurnResult {
     pub answer: String,
     pub used_tools: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentLogEntry {
+    pub id: u64,
+    pub timestamp: String,
+    pub provider: String,
+    pub tool: String,
+    pub args_summary: String,
+    pub status: String,
+    pub output_preview: String,
+}
+
+#[derive(Default)]
+pub struct AgentLogStore {
+    next_id: AtomicU64,
+    entries: Mutex<VecDeque<AgentLogEntry>>,
+}
+
+pub type SharedAgentLogStore = Arc<AgentLogStore>;
+
+pub fn new_shared_agent_log_store() -> SharedAgentLogStore {
+    Arc::new(AgentLogStore::default())
+}
+
+impl AgentLogStore {
+    pub fn record(
+        &self,
+        provider: &str,
+        tool: &str,
+        args_summary: String,
+        status: &str,
+        output_preview: String,
+    ) -> AgentLogEntry {
+        let entry = AgentLogEntry {
+            id: self.next_id.fetch_add(1, Ordering::SeqCst) + 1,
+            timestamp: Local::now().format("%H:%M:%S").to_string(),
+            provider: provider.to_string(),
+            tool: tool.to_string(),
+            args_summary,
+            status: status.to_string(),
+            output_preview,
+        };
+        if let Ok(mut guard) = self.entries.lock() {
+            if guard.len() >= MAX_AGENT_LOG_ENTRIES {
+                guard.pop_front();
+            }
+            guard.push_back(entry.clone());
+        }
+        entry
+    }
+
+    pub fn list(&self) -> Vec<AgentLogEntry> {
+        self.entries
+            .lock()
+            .map(|g| g.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    pub fn clear(&self) {
+        if let Ok(mut guard) = self.entries.lock() {
+            guard.clear();
+        }
+    }
+}
+
+fn record_tool_log(
+    app: &AppHandle,
+    provider: &str,
+    tool: &str,
+    args: &Value,
+    result_text: &str,
+) {
+    let status = if result_text.starts_with("DENIED:") {
+        "denied"
+    } else if result_text.starts_with("ERROR:") {
+        "error"
+    } else {
+        "ok"
+    };
+    let args_summary = truncate_bytes(args.to_string(), 160);
+    let output_preview = truncate_bytes(result_text.to_string(), 240);
+
+    if let Some(store) = app.try_state::<SharedAgentLogStore>() {
+        let entry = store.record(provider, tool, args_summary, status, output_preview);
+        let _ = app.emit(EVENT_AGENT_LOG, entry);
+    }
 }
 
 /// Manages pending Allow/Deny confirmations and cancellation between the async agent loop and UI.
@@ -567,9 +660,189 @@ fn emit_activity(app: &AppHandle, activity: impl Into<String>) {
     );
 }
 
-/// Runs a multi-step Gemini Function Calling loop inside `workspace_root`,
+fn normalize_schema_types_lowercase(val: &Value) -> Value {
+    match val {
+        Value::Object(map) => {
+            let mut next = serde_json::Map::new();
+            for (k, v) in map {
+                if k == "type" {
+                    if let Some(s) = v.as_str() {
+                        next.insert(k.clone(), Value::String(s.to_ascii_lowercase()));
+                        continue;
+                    }
+                }
+                next.insert(k.clone(), normalize_schema_types_lowercase(v));
+            }
+            Value::Object(next)
+        }
+        Value::Array(arr) => Value::Array(arr.iter().map(normalize_schema_types_lowercase).collect()),
+        other => other.clone(),
+    }
+}
+
+/// Converts the 12 core Gemini function declarations into OpenAI/Ollama `tools` format.
+pub fn openai_tool_declarations() -> Vec<Value> {
+    let decls = tool_declarations();
+    decls[0]["function_declarations"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|fd| {
+            let params = fd
+                .get("parameters")
+                .map(normalize_schema_types_lowercase)
+                .unwrap_or_else(|| json!({ "type": "object", "properties": {} }));
+            json!({
+                "type": "function",
+                "function": {
+                    "name": fd["name"],
+                    "description": fd["description"],
+                    "parameters": params
+                }
+            })
+        })
+        .collect()
+}
+
+/// Converts the 12 core Gemini function declarations into Anthropic `tools` format.
+pub fn anthropic_tool_declarations() -> Vec<Value> {
+    let decls = tool_declarations();
+    decls[0]["function_declarations"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|fd| {
+            let input_schema = fd
+                .get("parameters")
+                .map(normalize_schema_types_lowercase)
+                .unwrap_or_else(|| json!({ "type": "object", "properties": {} }));
+            json!({
+                "name": fd["name"],
+                "description": fd["description"],
+                "input_schema": input_schema
+            })
+        })
+        .collect()
+}
+
+fn build_agent_system_prompt(workspace_root: &Path, active_app: Option<&ActiveApp>) -> String {
+    let mut system_text = format!(
+        "Kamu adalah Darkdev, agentic cyber-cat developer assistant lokal yang berjalan langsung di komputer user. Workspace aktif: {}. Gunakan tools workspace (list_dir, read_file, search_text, write_file, edit_file, run_command) untuk tugas coding/git, dan tools browser (browser_list_tabs, browser_read_page, browser_open_url, browser_switch_tab, browser_run_js, browser_play_youtube) untuk membaca halaman web, mengelola tab, klik tombol, mengisi form, atau mengontrol browser. PENTING: JANGAN pernah mengarang URL youtube.com/watch?v=... karena akan menghasilkan 'Video tidak tersedia'; selalu gunakan browser_play_youtube untuk mencari dan memutar lagu/video di YouTube. Jika sudah ada tab situs yang sama yang terbuka, pindah ke tab itu dan gunakan new_tab: false pada browser_open_url agar tidak menumpuk tab baru. Sebelum menjalankan browser_run_js, baca dulu struktur halaman dengan browser_read_page bila perlu. Untuk pertanyaan obrolan biasa, jawab langsung tanpa memanggil tool. Jawab akhir dalam Bahasa Indonesia natural dan jelas.",
+        workspace_root.display()
+    );
+
+    if let Some(active) = active_app {
+        let mut details = vec![format!("kategori: {}", active.category.as_str())];
+        if let Some(title) = active.window_title.as_deref() {
+            details.push(format!("judul window: \"{title}\""));
+        }
+        if let Some(u) = active.url.as_deref() {
+            details.push(format!("URL: {u}"));
+        }
+        if let Some(track) = active.media_track.as_deref() {
+            details.push(format!("sedang memutar: \"{track}\""));
+        }
+        system_text.push_str(&format!(
+            " Konteks desktop saat ini: aplikasi {} ({}).",
+            active.name,
+            details.join(", ")
+        ));
+    }
+
+    system_text
+}
+
+/// Runs a multi-provider Native Agent turn (Gemini, OpenAI, Anthropic, or Ollama) with tool calling.
+pub async fn run_agent_turn_with_provider(
+    app: &AppHandle,
+    approval_hub: &SharedApprovalHub,
+    workspace_root: &Path,
+    prompt: &str,
+    history: &[ChatTurn],
+    active_app: Option<&ActiveApp>,
+    image_jpeg_b64: Option<&str>,
+    provider_override: Option<LlmProvider>,
+) -> Result<AgentTurnResult, String> {
+    let provider = provider_override.unwrap_or_else(LlmProvider::from_env);
+    match provider {
+        LlmProvider::Gemini => {
+            run_gemini_agent_turn(
+                app,
+                approval_hub,
+                workspace_root,
+                prompt,
+                history,
+                active_app,
+                image_jpeg_b64,
+            )
+            .await
+        }
+        LlmProvider::OpenAi => {
+            run_openai_agent_turn(
+                app,
+                approval_hub,
+                workspace_root,
+                prompt,
+                history,
+                active_app,
+                image_jpeg_b64,
+            )
+            .await
+        }
+        LlmProvider::Anthropic => {
+            run_anthropic_agent_turn(
+                app,
+                approval_hub,
+                workspace_root,
+                prompt,
+                history,
+                active_app,
+                image_jpeg_b64,
+            )
+            .await
+        }
+        LlmProvider::Ollama => {
+            run_ollama_agent_turn(
+                app,
+                approval_hub,
+                workspace_root,
+                prompt,
+                history,
+                active_app,
+                image_jpeg_b64,
+            )
+            .await
+        }
+    }
+}
+
+/// Runs a multi-step Native Agent Function Calling loop inside `workspace_root`,
 /// enforcing interactive UI approval before mutating files or running shell commands.
 pub async fn run_agent_turn(
+    app: &AppHandle,
+    approval_hub: &SharedApprovalHub,
+    workspace_root: &Path,
+    prompt: &str,
+    history: &[ChatTurn],
+    active_app: Option<&ActiveApp>,
+    image_jpeg_b64: Option<&str>,
+) -> Result<AgentTurnResult, String> {
+    run_agent_turn_with_provider(
+        app,
+        approval_hub,
+        workspace_root,
+        prompt,
+        history,
+        active_app,
+        image_jpeg_b64,
+        None,
+    )
+    .await
+}
+
+async fn run_gemini_agent_turn(
     app: &AppHandle,
     approval_hub: &SharedApprovalHub,
     workspace_root: &Path,
@@ -739,7 +1012,7 @@ pub async fn run_agent_turn(
             }
             used_tools += 1;
             let result_text =
-                execute_tool_call(app, approval_hub, workspace_root, active_app, &name, &args)
+                execute_tool_call(app, approval_hub, workspace_root, active_app, "gemini", &name, &args)
                     .await;
             response_parts.push(json!({
                 "functionResponse": {
@@ -761,7 +1034,454 @@ pub async fn run_agent_turn(
     })
 }
 
+async fn run_openai_agent_turn(
+    app: &AppHandle,
+    approval_hub: &SharedApprovalHub,
+    workspace_root: &Path,
+    prompt: &str,
+    history: &[ChatTurn],
+    active_app: Option<&ActiveApp>,
+    image_jpeg_b64: Option<&str>,
+) -> Result<AgentTurnResult, String> {
+    let api_key = std::env::var("OPENAI_API_KEY")
+        .ok()
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty())
+        .ok_or_else(|| "OPENAI_API_KEY belum diset di Settings/.env.".to_string())?;
+    let model = std::env::var("DARKDEV_LLM_MODEL")
+        .ok()
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty())
+        .unwrap_or_else(|| "gpt-4o-mini".to_string());
+
+    let system_text = build_agent_system_prompt(workspace_root, active_app);
+    let mut messages = vec![json!({ "role": "system", "content": system_text })];
+    for turn in history {
+        let role = match turn.role {
+            ChatRole::User => "user",
+            ChatRole::Model => "assistant",
+        };
+        messages.push(json!({ "role": role, "content": turn.text }));
+    }
+    if let Some(b64) = image_jpeg_b64 {
+        messages.push(json!({
+            "role": "user",
+            "content": [
+                { "type": "text", "text": prompt },
+                { "type": "image_url", "image_url": { "url": format!("data:image/jpeg;base64,{b64}") } }
+            ]
+        }));
+    } else {
+        messages.push(json!({ "role": "user", "content": prompt }));
+    }
+
+    let client = reqwest::Client::new();
+    let tools = openai_tool_declarations();
+    let mut used_tools = 0usize;
+    approval_hub.reset_cancel();
+
+    for _step in 0..MAX_AGENT_ITERATIONS {
+        if approval_hub.is_cancelled() {
+            return Ok(AgentTurnResult {
+                answer: "Meow! Tugas agent dihentikan atas permintaanmu.".to_string(),
+                used_tools,
+            });
+        }
+        let body = json!({
+            "model": model,
+            "messages": messages,
+            "tools": tools
+        });
+        let res = client
+            .post("https://api.openai.com/v1/chat/completions")
+            .bearer_auth(&api_key)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|err| format!("Gagal menghubungi OpenAI API: {err}"))?;
+
+        if !res.status().is_success() {
+            let status = res.status();
+            let detail = res
+                .json::<Value>()
+                .await
+                .ok()
+                .and_then(|v| v.pointer("/error/message").and_then(|m| m.as_str()).map(String::from))
+                .unwrap_or_else(|| format!("HTTP {status}"));
+            return Err(format!("OpenAI API error: {detail}"));
+        }
+
+        let response_json: Value = res
+            .json()
+            .await
+            .map_err(|err| format!("Gagal parse respon OpenAI: {err}"))?;
+        let Some(msg) = response_json.pointer("/choices/0/message").cloned() else {
+            return Err("Respon OpenAI kosong.".to_string());
+        };
+
+        let tool_calls = msg
+            .get("tool_calls")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+
+        if tool_calls.is_empty() {
+            let answer = msg
+                .get("content")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if answer.is_empty() {
+                return Err("Respon OpenAI kosong.".to_string());
+            }
+            return Ok(AgentTurnResult { answer, used_tools });
+        }
+
+        messages.push(msg);
+
+        for tc in tool_calls {
+            if approval_hub.is_cancelled() {
+                return Ok(AgentTurnResult {
+                    answer: "Meow! Tugas agent dihentikan atas permintaanmu.".to_string(),
+                    used_tools,
+                });
+            }
+            let tc_id = tc.get("id").and_then(|v| v.as_str()).unwrap_or("call_1");
+            let name = tc
+                .pointer("/function/name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let args_raw = tc
+                .pointer("/function/arguments")
+                .and_then(|v| v.as_str())
+                .unwrap_or("{}");
+            let args: Value = serde_json::from_str(args_raw).unwrap_or_else(|_| json!({}));
+
+            used_tools += 1;
+            let result_text =
+                execute_tool_call(app, approval_hub, workspace_root, active_app, "openai", name, &args)
+                    .await;
+            messages.push(json!({
+                "role": "tool",
+                "tool_call_id": tc_id,
+                "content": result_text
+            }));
+        }
+    }
+
+    Ok(AgentTurnResult {
+        answer: "Meow! Batas langkah agent tercapai. Lanjutkan dengan instruksi berikutnya ya.".to_string(),
+        used_tools,
+    })
+}
+
+async fn run_anthropic_agent_turn(
+    app: &AppHandle,
+    approval_hub: &SharedApprovalHub,
+    workspace_root: &Path,
+    prompt: &str,
+    history: &[ChatTurn],
+    active_app: Option<&ActiveApp>,
+    image_jpeg_b64: Option<&str>,
+) -> Result<AgentTurnResult, String> {
+    let api_key = std::env::var("ANTHROPIC_API_KEY")
+        .ok()
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty())
+        .ok_or_else(|| "ANTHROPIC_API_KEY belum diset di Settings/.env.".to_string())?;
+    let model = std::env::var("DARKDEV_LLM_MODEL")
+        .ok()
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty())
+        .unwrap_or_else(|| "claude-3-5-sonnet-latest".to_string());
+
+    let system_text = build_agent_system_prompt(workspace_root, active_app);
+    let mut messages: Vec<Value> = history
+        .iter()
+        .map(|turn| {
+            let role = match turn.role {
+                ChatRole::User => "user",
+                ChatRole::Model => "assistant",
+            };
+            json!({ "role": role, "content": turn.text })
+        })
+        .collect();
+
+    if let Some(b64) = image_jpeg_b64 {
+        messages.push(json!({
+            "role": "user",
+            "content": [
+                { "type": "image", "source": { "type": "base64", "media_type": "image/jpeg", "data": b64 } },
+                { "type": "text", "text": prompt }
+            ]
+        }));
+    } else {
+        messages.push(json!({ "role": "user", "content": prompt }));
+    }
+
+    let client = reqwest::Client::new();
+    let tools = anthropic_tool_declarations();
+    let mut used_tools = 0usize;
+    approval_hub.reset_cancel();
+
+    for _step in 0..MAX_AGENT_ITERATIONS {
+        if approval_hub.is_cancelled() {
+            return Ok(AgentTurnResult {
+                answer: "Meow! Tugas agent dihentikan atas permintaanmu.".to_string(),
+                used_tools,
+            });
+        }
+        let body = json!({
+            "model": model,
+            "max_tokens": 1536,
+            "system": system_text,
+            "tools": tools,
+            "messages": messages
+        });
+        let res = client
+            .post("https://api.anthropic.com/v1/messages")
+            .header("x-api-key", &api_key)
+            .header("anthropic-version", "2023-06-01")
+            .json(&body)
+            .send()
+            .await
+            .map_err(|err| format!("Gagal menghubungi Anthropic API: {err}"))?;
+
+        if !res.status().is_success() {
+            let status = res.status();
+            let detail = res
+                .json::<Value>()
+                .await
+                .ok()
+                .and_then(|v| v.pointer("/error/message").and_then(|m| m.as_str()).map(String::from))
+                .unwrap_or_else(|| format!("HTTP {status}"));
+            return Err(format!("Anthropic API error: {detail}"));
+        }
+
+        let response_json: Value = res
+            .json()
+            .await
+            .map_err(|err| format!("Gagal parse respon Anthropic: {err}"))?;
+        let blocks = response_json
+            .get("content")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+
+        let tool_uses: Vec<(String, String, Value)> = blocks
+            .iter()
+            .filter_map(|b| {
+                if b.get("type")?.as_str()? != "tool_use" {
+                    return None;
+                }
+                let id = b.get("id")?.as_str()?.to_string();
+                let name = b.get("name")?.as_str()?.to_string();
+                let input = b.get("input").cloned().unwrap_or_else(|| json!({}));
+                Some((id, name, input))
+            })
+            .collect();
+
+        if tool_uses.is_empty() {
+            let answer = blocks
+                .iter()
+                .filter_map(|b| {
+                    if b.get("type")?.as_str()? == "text" {
+                        b.get("text")?.as_str()
+                    } else {
+                        None
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+                .trim()
+                .to_string();
+            if answer.is_empty() {
+                return Err("Respon Anthropic kosong.".to_string());
+            }
+            return Ok(AgentTurnResult { answer, used_tools });
+        }
+
+        messages.push(json!({ "role": "assistant", "content": blocks }));
+
+        let mut tool_results = Vec::new();
+        for (id, name, args) in tool_uses {
+            if approval_hub.is_cancelled() {
+                return Ok(AgentTurnResult {
+                    answer: "Meow! Tugas agent dihentikan atas permintaanmu.".to_string(),
+                    used_tools,
+                });
+            }
+            used_tools += 1;
+            let result_text = execute_tool_call(
+                app,
+                approval_hub,
+                workspace_root,
+                active_app,
+                "anthropic",
+                &name,
+                &args,
+            )
+            .await;
+            tool_results.push(json!({
+                "type": "tool_result",
+                "tool_use_id": id,
+                "content": result_text
+            }));
+        }
+
+        messages.push(json!({ "role": "user", "content": tool_results }));
+    }
+
+    Ok(AgentTurnResult {
+        answer: "Meow! Batas langkah agent tercapai. Lanjutkan dengan instruksi berikutnya ya.".to_string(),
+        used_tools,
+    })
+}
+
+async fn run_ollama_agent_turn(
+    app: &AppHandle,
+    approval_hub: &SharedApprovalHub,
+    workspace_root: &Path,
+    prompt: &str,
+    history: &[ChatTurn],
+    active_app: Option<&ActiveApp>,
+    image_jpeg_b64: Option<&str>,
+) -> Result<AgentTurnResult, String> {
+    let base_url = std::env::var("OLLAMA_BASE_URL")
+        .ok()
+        .map(|u| u.trim().trim_end_matches('/').to_string())
+        .filter(|u| !u.is_empty())
+        .unwrap_or_else(|| "http://localhost:11434".to_string());
+    let model = std::env::var("DARKDEV_LLM_MODEL")
+        .ok()
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty())
+        .unwrap_or_else(|| "llama3.2".to_string());
+
+    let system_text = build_agent_system_prompt(workspace_root, active_app);
+    let mut messages = vec![json!({ "role": "system", "content": system_text })];
+    for turn in history {
+        let role = match turn.role {
+            ChatRole::User => "user",
+            ChatRole::Model => "assistant",
+        };
+        messages.push(json!({ "role": role, "content": turn.text }));
+    }
+    let mut user_msg = json!({ "role": "user", "content": prompt });
+    if let Some(b64) = image_jpeg_b64 {
+        user_msg["images"] = json!([b64]);
+    }
+    messages.push(user_msg);
+
+    let client = reqwest::Client::new();
+    let tools = openai_tool_declarations();
+    let mut used_tools = 0usize;
+    approval_hub.reset_cancel();
+
+    for _step in 0..MAX_AGENT_ITERATIONS {
+        if approval_hub.is_cancelled() {
+            return Ok(AgentTurnResult {
+                answer: "Meow! Tugas agent dihentikan atas permintaanmu.".to_string(),
+                used_tools,
+            });
+        }
+        let body = json!({
+            "model": model,
+            "stream": false,
+            "messages": messages,
+            "tools": tools
+        });
+        let res = client
+            .post(format!("{base_url}/api/chat"))
+            .json(&body)
+            .send()
+            .await
+            .map_err(|err| format!("Gagal menghubungi Ollama di {base_url}: {err}"))?;
+
+        if !res.status().is_success() {
+            let status = res.status();
+            let detail = res.text().await.unwrap_or_else(|_| format!("HTTP {status}"));
+            return Err(format!("Ollama error ({status}): {detail}"));
+        }
+
+        let response_json: Value = res
+            .json()
+            .await
+            .map_err(|err| format!("Gagal parse respon Ollama: {err}"))?;
+        let Some(msg) = response_json.get("message").cloned() else {
+            return Err("Respon Ollama kosong.".to_string());
+        };
+
+        let tool_calls = msg
+            .get("tool_calls")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+
+        if tool_calls.is_empty() {
+            let answer = msg
+                .get("content")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if answer.is_empty() {
+                return Err("Respon Ollama kosong.".to_string());
+            }
+            return Ok(AgentTurnResult { answer, used_tools });
+        }
+
+        messages.push(msg);
+
+        for tc in tool_calls {
+            if approval_hub.is_cancelled() {
+                return Ok(AgentTurnResult {
+                    answer: "Meow! Tugas agent dihentikan atas permintaanmu.".to_string(),
+                    used_tools,
+                });
+            }
+            let name = tc
+                .pointer("/function/name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let args = tc
+                .pointer("/function/arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+
+            used_tools += 1;
+            let result_text =
+                execute_tool_call(app, approval_hub, workspace_root, active_app, "ollama", name, &args)
+                    .await;
+            messages.push(json!({
+                "role": "tool",
+                "content": result_text
+            }));
+        }
+    }
+
+    Ok(AgentTurnResult {
+        answer: "Meow! Batas langkah agent tercapai. Lanjutkan dengan instruksi berikutnya ya.".to_string(),
+        used_tools,
+    })
+}
+
 async fn execute_tool_call(
+    app: &AppHandle,
+    approval_hub: &SharedApprovalHub,
+    workspace: &Path,
+    active_app: Option<&ActiveApp>,
+    provider: &str,
+    name: &str,
+    args: &Value,
+) -> String {
+    let result_text = execute_tool_call_inner(app, approval_hub, workspace, active_app, name, args).await;
+    record_tool_log(app, provider, name, args, &result_text);
+    result_text
+}
+
+async fn execute_tool_call_inner(
     app: &AppHandle,
     approval_hub: &SharedApprovalHub,
     workspace: &Path,
@@ -969,5 +1689,20 @@ mod tests {
             .as_array()
             .expect("function_declarations array");
         assert_eq!(arr.len(), 12);
+        assert_eq!(openai_tool_declarations().len(), 12);
+        assert_eq!(anthropic_tool_declarations().len(), 12);
+    }
+
+    #[test]
+    fn agent_log_store_records_lists_and_clears() {
+        let store = AgentLogStore::default();
+        store.record("openai", "read_file", r#"{"path":"src/main.ts"}"#.into(), "ok", "1: ...".into());
+        store.record("anthropic", "run_command", r#"{"command":"cargo test"}"#.into(), "denied", "DENIED".into());
+        let list = store.list();
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].tool, "read_file");
+        assert_eq!(list[1].status, "denied");
+        store.clear();
+        assert!(store.list().is_empty());
     }
 }

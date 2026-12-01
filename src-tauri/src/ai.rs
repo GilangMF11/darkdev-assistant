@@ -67,6 +67,40 @@ pub async fn ask_llm(
     }
 }
 
+/// Unified multi-provider streaming chat entrypoint (Gemini, OpenAI, Anthropic, Ollama).
+/// Calls `on_chunk` for each text delta as it arrives and returns the full concatenated response.
+pub async fn ask_llm_stream<F>(
+    prompt: &str,
+    history: &[ChatTurn],
+    active_app: Option<&ActiveApp>,
+    image_jpeg_b64: Option<&str>,
+    workspace_context: Option<&str>,
+    detailed_mode: bool,
+    provider_override: Option<LlmProvider>,
+    mut on_chunk: F,
+) -> Result<String, String>
+where
+    F: FnMut(&str),
+{
+    let provider = provider_override.unwrap_or_else(LlmProvider::from_env);
+    let system_text = build_system_instruction(active_app, workspace_context, detailed_mode);
+
+    match provider {
+        LlmProvider::Gemini => {
+            stream_gemini(prompt, history, &system_text, image_jpeg_b64, &mut on_chunk).await
+        }
+        LlmProvider::OpenAi => {
+            stream_openai(prompt, history, &system_text, image_jpeg_b64, &mut on_chunk).await
+        }
+        LlmProvider::Anthropic => {
+            stream_anthropic(prompt, history, &system_text, image_jpeg_b64, &mut on_chunk).await
+        }
+        LlmProvider::Ollama => {
+            stream_ollama(prompt, history, &system_text, image_jpeg_b64, &mut on_chunk).await
+        }
+    }
+}
+
 /// Backward-compatible Quick Prompt chat entrypoint (uses configured `DARKDEV_LLM_PROVIDER`, defaulting to Gemini).
 pub async fn ask_gemini(
     prompt: &str,
@@ -514,6 +548,265 @@ fn build_ollama_body(
     })
 }
 
+/// Extracts a text delta from a single SSE `data:` JSON line or Ollama NDJSON line.
+pub fn extract_stream_delta(provider: LlmProvider, raw_line: &str) -> Option<String> {
+    let trimmed = raw_line.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    let json_str = if provider == LlmProvider::Ollama {
+        trimmed
+    } else {
+        let data = trimmed.strip_prefix("data:")?.trim();
+        if data.is_empty() || data == "[DONE]" {
+            return None;
+        }
+        data
+    };
+
+    let val: serde_json::Value = serde_json::from_str(json_str).ok()?;
+    let delta = match provider {
+        LlmProvider::Gemini => val
+            .pointer("/candidates/0/content/parts/0/text")
+            .and_then(|v| v.as_str()),
+        LlmProvider::OpenAi => val
+            .pointer("/choices/0/delta/content")
+            .and_then(|v| v.as_str()),
+        LlmProvider::Anthropic => {
+            if val.get("type").and_then(|v| v.as_str()) == Some("content_block_delta") {
+                val.pointer("/delta/text").and_then(|v| v.as_str())
+            } else {
+                None
+            }
+        }
+        LlmProvider::Ollama => val.pointer("/message/content").and_then(|v| v.as_str()),
+    };
+
+    delta.filter(|s| !s.is_empty()).map(String::from)
+}
+
+async fn consume_response_stream<F>(
+    mut res: reqwest::Response,
+    provider: LlmProvider,
+    on_chunk: &mut F,
+) -> Result<String, String>
+where
+    F: FnMut(&str),
+{
+    let mut full = String::new();
+    let mut buffer = String::new();
+
+    while let Some(bytes) = res
+        .chunk()
+        .await
+        .map_err(|err| format!("Gagal membaca stream {}: {err}", provider.as_str()))?
+    {
+        buffer.push_str(&String::from_utf8_lossy(&bytes));
+        while let Some(nl_idx) = buffer.find('\n') {
+            let line = buffer[..nl_idx].to_string();
+            buffer.drain(..=nl_idx);
+            if let Some(delta) = extract_stream_delta(provider, &line) {
+                on_chunk(&delta);
+                full.push_str(&delta);
+            }
+        }
+    }
+
+    if !buffer.trim().is_empty() {
+        if let Some(delta) = extract_stream_delta(provider, &buffer) {
+            on_chunk(&delta);
+            full.push_str(&delta);
+        }
+    }
+
+    let trimmed = full.trim().to_string();
+    if trimmed.is_empty() {
+        Err(format!("Respon stream {} kosong.", provider.as_str()))
+    } else {
+        Ok(trimmed)
+    }
+}
+
+async fn stream_gemini<F>(
+    prompt: &str,
+    history: &[ChatTurn],
+    system_text: &str,
+    image_jpeg_b64: Option<&str>,
+    on_chunk: &mut F,
+) -> Result<String, String>
+where
+    F: FnMut(&str),
+{
+    let api_key = std::env::var("GEMINI_API_KEY")
+        .ok()
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty())
+        .ok_or_else(|| "GEMINI_API_KEY belum diset di Settings/.env.".to_string())?;
+    let model = std::env::var("GEMINI_MODEL")
+        .ok()
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty())
+        .unwrap_or_else(|| "gemini-3.8-flash".to_string());
+
+    let url = format!(
+        "https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse&key={api_key}"
+    );
+    let body = build_gemini_body(prompt, history, system_text, image_jpeg_b64);
+    let res = reqwest::Client::new()
+        .post(&url)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|err| format!("Gagal menghubungi Gemini API: {err}"))?;
+
+    if !res.status().is_success() {
+        let status = res.status();
+        let detail = res
+            .json::<serde_json::Value>()
+            .await
+            .ok()
+            .and_then(|v| v.pointer("/error/message").and_then(|m| m.as_str()).map(String::from))
+            .unwrap_or_else(|| format!("HTTP {status}"));
+        return Err(format!("Gemini API error: {detail}"));
+    }
+
+    consume_response_stream(res, LlmProvider::Gemini, on_chunk).await
+}
+
+async fn stream_openai<F>(
+    prompt: &str,
+    history: &[ChatTurn],
+    system_text: &str,
+    image_jpeg_b64: Option<&str>,
+    on_chunk: &mut F,
+) -> Result<String, String>
+where
+    F: FnMut(&str),
+{
+    let api_key = std::env::var("OPENAI_API_KEY")
+        .ok()
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty())
+        .ok_or_else(|| "OPENAI_API_KEY belum diset di Settings/.env.".to_string())?;
+    let model = std::env::var("DARKDEV_LLM_MODEL")
+        .ok()
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty())
+        .unwrap_or_else(|| "gpt-4o-mini".to_string());
+
+    let mut body = build_openai_body(&model, prompt, history, system_text, image_jpeg_b64);
+    body["stream"] = serde_json::json!(true);
+
+    let res = reqwest::Client::new()
+        .post("https://api.openai.com/v1/chat/completions")
+        .bearer_auth(&api_key)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|err| format!("Gagal menghubungi OpenAI API: {err}"))?;
+
+    if !res.status().is_success() {
+        let status = res.status();
+        let detail = res
+            .json::<serde_json::Value>()
+            .await
+            .ok()
+            .and_then(|v| v.pointer("/error/message").and_then(|m| m.as_str()).map(String::from))
+            .unwrap_or_else(|| format!("HTTP {status}"));
+        return Err(format!("OpenAI API error: {detail}"));
+    }
+
+    consume_response_stream(res, LlmProvider::OpenAi, on_chunk).await
+}
+
+async fn stream_anthropic<F>(
+    prompt: &str,
+    history: &[ChatTurn],
+    system_text: &str,
+    image_jpeg_b64: Option<&str>,
+    on_chunk: &mut F,
+) -> Result<String, String>
+where
+    F: FnMut(&str),
+{
+    let api_key = std::env::var("ANTHROPIC_API_KEY")
+        .ok()
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty())
+        .ok_or_else(|| "ANTHROPIC_API_KEY belum diset di Settings/.env.".to_string())?;
+    let model = std::env::var("DARKDEV_LLM_MODEL")
+        .ok()
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty())
+        .unwrap_or_else(|| "claude-3-5-sonnet-latest".to_string());
+
+    let mut body = build_anthropic_body(&model, prompt, history, system_text, image_jpeg_b64);
+    body["stream"] = serde_json::json!(true);
+
+    let res = reqwest::Client::new()
+        .post("https://api.anthropic.com/v1/messages")
+        .header("x-api-key", &api_key)
+        .header("anthropic-version", "2023-06-01")
+        .json(&body)
+        .send()
+        .await
+        .map_err(|err| format!("Gagal menghubungi Anthropic API: {err}"))?;
+
+    if !res.status().is_success() {
+        let status = res.status();
+        let detail = res
+            .json::<serde_json::Value>()
+            .await
+            .ok()
+            .and_then(|v| v.pointer("/error/message").and_then(|m| m.as_str()).map(String::from))
+            .unwrap_or_else(|| format!("HTTP {status}"));
+        return Err(format!("Anthropic API error: {detail}"));
+    }
+
+    consume_response_stream(res, LlmProvider::Anthropic, on_chunk).await
+}
+
+async fn stream_ollama<F>(
+    prompt: &str,
+    history: &[ChatTurn],
+    system_text: &str,
+    image_jpeg_b64: Option<&str>,
+    on_chunk: &mut F,
+) -> Result<String, String>
+where
+    F: FnMut(&str),
+{
+    let base_url = std::env::var("OLLAMA_BASE_URL")
+        .ok()
+        .map(|u| u.trim().trim_end_matches('/').to_string())
+        .filter(|u| !u.is_empty())
+        .unwrap_or_else(|| "http://localhost:11434".to_string());
+    let model = std::env::var("DARKDEV_LLM_MODEL")
+        .ok()
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty())
+        .unwrap_or_else(|| "llama3.2".to_string());
+
+    let mut body = build_ollama_body(&model, prompt, history, system_text, image_jpeg_b64);
+    body["stream"] = serde_json::json!(true);
+
+    let res = reqwest::Client::new()
+        .post(format!("{base_url}/api/chat"))
+        .json(&body)
+        .send()
+        .await
+        .map_err(|err| format!("Gagal menghubungi Ollama di {base_url}: {err}"))?;
+
+    if !res.status().is_success() {
+        let status = res.status();
+        let detail = res.text().await.unwrap_or_else(|_| format!("HTTP {status}"));
+        return Err(format!("Ollama error ({status}): {detail}"));
+    }
+
+    consume_response_stream(res, LlmProvider::Ollama, on_chunk).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -585,5 +878,41 @@ mod tests {
 
         let ollama = build_ollama_body("llama3.2", "cek", &[], &sys, Some("ZmFrZWpwZw=="));
         assert_eq!(ollama["messages"][1]["images"][0], "ZmFrZWpwZw==");
+    }
+
+    #[test]
+    fn extracts_streaming_deltas_for_all_four_providers() {
+        assert_eq!(
+            extract_stream_delta(
+                LlmProvider::Gemini,
+                r#"data: {"candidates":[{"content":{"parts":[{"text":"Halo "}]}}]}"#
+            ),
+            Some("Halo ".to_string())
+        );
+        assert_eq!(
+            extract_stream_delta(
+                LlmProvider::OpenAi,
+                r#"data: {"choices":[{"delta":{"content":"dunia"}}]}"#
+            ),
+            Some("dunia".to_string())
+        );
+        assert_eq!(
+            extract_stream_delta(LlmProvider::OpenAi, "data: [DONE]"),
+            None
+        );
+        assert_eq!(
+            extract_stream_delta(
+                LlmProvider::Anthropic,
+                r#"data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Claude!"}}"#
+            ),
+            Some("Claude!".to_string())
+        );
+        assert_eq!(
+            extract_stream_delta(
+                LlmProvider::Ollama,
+                r#"{"message":{"role":"assistant","content":"lokal"},"done":false}"#
+            ),
+            Some("lokal".to_string())
+        );
     }
 }
