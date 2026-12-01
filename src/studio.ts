@@ -4,8 +4,10 @@ import { detectLanguage, highlightCode } from "./syntaxHighlight";
 import {
   AgentLogEntry,
   AiConfig,
+  ApprovalRequestPayload,
   ChatStreamPayload,
   CustomMacro,
+  EVENT_AGENT_APPROVAL,
   EVENT_AGENT_LOG,
   EVENT_AI_CONFIG_CHANGED,
   EVENT_CHAT_STREAM,
@@ -36,6 +38,7 @@ let expandedDirs = new Set<string>();
 let gitStatusMap = new Map<string, string>();
 let macrosList: CustomMacro[] = [];
 let aiConfig: AiConfig | null = null;
+let activeWorkspaceRoot = "";
 let termHistory: string[] = [];
 let termHistoryIdx = -1;
 let wordWrapEnabled = false;
@@ -266,6 +269,7 @@ function switchTab(tabName: string): void {
 async function refreshWorkspace(): Promise<void> {
   try {
     const info = await invoke<WorkspaceInfo>("workspace_get_info");
+    activeWorkspaceRoot = info.root.replace(/\/+$/, "");
     const rootEl = document.getElementById("ws-root-label");
     const branchEl = document.getElementById("ws-branch-badge");
     if (rootEl) rootEl.textContent = info.root || "(Workspace belum diatur)";
@@ -1373,6 +1377,7 @@ async function bootstrap(): Promise<void> {
       const tab = btn.dataset.tab;
       if (tab) switchTab(tab);
       if (tab === "diff") void loadGitDiff();
+      if (tab === "agentlog") void loadAgentLogs();
     });
   });
 
@@ -1993,11 +1998,12 @@ async function bootstrap(): Promise<void> {
 
   // Live sync when Settings are saved from the main Pet Settings modal or Studio
   await listen<AiConfig>(EVENT_AI_CONFIG_CHANGED, async (event) => {
-    const prevWorkspace = aiConfig?.workspaceRoot ?? "";
     const nextCfg = event.payload;
     applyAiConfigToUi(nextCfg);
 
-    if (nextCfg.workspaceRoot && nextCfg.workspaceRoot !== prevWorkspace) {
+    const normalizedNext = (nextCfg.workspaceRoot ?? "").trim().replace(/\/+$/, "");
+    if (normalizedNext && normalizedNext !== activeWorkspaceRoot) {
+      activeWorkspaceRoot = normalizedNext;
       openTabs.clear();
       expandedDirs.clear();
       activateEditorTab(null);
@@ -2009,7 +2015,22 @@ async function bootstrap(): Promise<void> {
       } catch {
         // ignore if workspace path is invalid
       }
-      showToast(`Workspace diperbarui dari Settings: ${nextCfg.workspaceRoot}`);
+      showToast(`Workspace diperbarui: ${nextCfg.workspaceRoot}`);
+    }
+  });
+
+  // Allow approving/denying Native Agent mutating tools directly inside Studio
+  await listen<ApprovalRequestPayload>(EVENT_AGENT_APPROVAL, async (event) => {
+    const req = event.payload;
+    const approved = await openConfirmModal(
+      `Izin Native Agent (${req.tool})`,
+      `${req.summary}\n\n${req.detail}`,
+      "Izinkan"
+    );
+    try {
+      await invoke("agent_respond_approval", { id: req.id, approved });
+    } catch {
+      // already handled by main pet window
     }
   });
 

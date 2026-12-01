@@ -64,6 +64,13 @@ Format mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id-ID/1.1
 - **Dependensi Async (`src-tauri/Cargo.toml`):**
   - Mengaktifkan fitur `process` pada crate `tokio` untuk mendukung eksekusi perintah shell agent secara asynchronous dengan timeout.
 
+### Diperbaiki
+
+- **Sinkronisasi Riwayat Chat per Proyek & Agent Log (`src-tauri/src/platform.rs`, `src/studio.ts`):**
+  - Normalisasi key path workspace (`normalize_workspace_key`) di `studio_chats.json` agar path dengan/tanpa *trailing slash* tetap merujuk ke proyek yang sama.
+  - Memperbaiki *race condition* pergantian workspace di Studio agar riwayat chat, file explorer, dan terminal selalu dimuat ulang saat proyek berubah.
+  - Menambahkan auto-refresh saat tab **Agent Log** dibuka serta dukungan dialog persetujuan `darkdev://agent-approval` langsung di dalam Darkdev Studio.
+
 ---
 
 ### Privasi & Keamanan

@@ -372,12 +372,21 @@ fn save_all_studio_chats(
     std::fs::write(path, json).map_err(|err| format!("Gagal menyimpan riwayat chat: {err}"))
 }
 
+pub fn normalize_workspace_key(workspace_root: &str) -> String {
+    let trimmed = workspace_root.trim();
+    if trimmed.len() > 1 {
+        trimmed.trim_end_matches(['/', '\\']).to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
 pub fn load_studio_chat_history(app: &AppHandle, workspace_root: &str) -> Vec<StudioChatMessage> {
-    let key = workspace_root.trim();
+    let key = normalize_workspace_key(workspace_root);
     if key.is_empty() {
         return Vec::new();
     }
-    load_all_studio_chats(app).remove(key).unwrap_or_default()
+    load_all_studio_chats(app).remove(&key).unwrap_or_default()
 }
 
 pub fn append_studio_chat_exchange(
@@ -386,12 +395,12 @@ pub fn append_studio_chat_exchange(
     user_text: &str,
     assistant_text: &str,
 ) -> Result<(), String> {
-    let key = workspace_root.trim();
+    let key = normalize_workspace_key(workspace_root);
     if key.is_empty() {
         return Ok(());
     }
     let mut map = load_all_studio_chats(app);
-    let list = map.entry(key.to_string()).or_default();
+    let list = map.entry(key).or_default();
     let ts = chrono::Local::now().format("%H:%M").to_string();
     list.push(StudioChatMessage {
         role: "user".to_string(),
@@ -411,12 +420,12 @@ pub fn append_studio_chat_exchange(
 }
 
 pub fn clear_studio_chat_history(app: &AppHandle, workspace_root: &str) -> Result<(), String> {
-    let key = workspace_root.trim();
+    let key = normalize_workspace_key(workspace_root);
     if key.is_empty() {
         return Ok(());
     }
     let mut map = load_all_studio_chats(app);
-    map.remove(key);
+    map.remove(&key);
     save_all_studio_chats(app, &map)
 }
 
@@ -604,5 +613,10 @@ mod tests {
             parse_dotenv_line("GEMINI_API_KEY='abc123'"),
             Some(("GEMINI_API_KEY".to_string(), "abc123".to_string()))
         );
+        assert_eq!(
+            normalize_workspace_key("/Users/dev/project/"),
+            "/Users/dev/project"
+        );
+        assert_eq!(normalize_workspace_key("/"), "/");
     }
 }
