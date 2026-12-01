@@ -4,6 +4,7 @@ pub mod agent;
 pub mod ai;
 pub mod audio;
 pub mod browser;
+pub mod clipboard;
 pub mod focus;
 pub mod macros;
 pub mod memory;
@@ -21,6 +22,7 @@ use crate::agent::{
 };
 use crate::audio::voice_fx::CatSfx;
 use crate::audio::{new_shared_audio_engine, speak_with_cat_voice_async, SharedAudioEngine};
+use crate::clipboard::{new_shared_clipboard_store, ClipboardEntry, SharedClipboardStore};
 use crate::focus::{FocusConfig, FocusManager};
 use crate::macros::{CustomMacro, MacroRunResult};
 use crate::memory::{new_shared_chat_memory, SharedChatMemory};
@@ -1342,6 +1344,26 @@ async fn workspace_git_generate_commit_message(
 }
 
 #[tauri::command]
+async fn workspace_git_review_diff(provider: Option<String>) -> Result<String, String> {
+    let ws = PathBuf::from(platform::default_workspace_root());
+    let diff = tokio::task::spawn_blocking(move || workspace::git_diff_for_commit(&ws))
+        .await
+        .map_err(|err| format!("Gagal membaca diff: {err}"))??;
+
+    let prompt = format!(
+        "Lakukan Pre-Push Code Review yang ringkas, tajam, dan terstruktur dalam Bahasa Indonesia terhadap git diff berikut.\nSoroti:\n1. Potensi bug atau edge case\n2. Keamanan (kebocoran API key/rahasia, validasi input, path traversal)\n3. Saran perbaikan singkat yang paling berdampak\nJika perubahan sudah bersih dan aman untuk di-push, nyatakan secara singkat.\n\n```diff\n{diff}\n```"
+    );
+
+    let provider_override = provider
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ai::LlmProvider::parse);
+
+    ai::ask_llm(&prompt, &[], None, None, None, true, provider_override).await
+}
+
+#[tauri::command]
 async fn studio_ai_refactor(
     file_path: String,
     code: String,
@@ -1611,6 +1633,27 @@ fn agent_clear_logs(logs: State<'_, SharedAgentLogStore>) {
 }
 
 #[tauri::command]
+fn clipboard_list(store: State<'_, SharedClipboardStore>) -> Vec<ClipboardEntry> {
+    store.list()
+}
+
+#[tauri::command]
+fn clipboard_clear(store: State<'_, SharedClipboardStore>) {
+    store.clear();
+}
+
+#[tauri::command]
+fn clipboard_delete(store: State<'_, SharedClipboardStore>, id: u64) -> Vec<ClipboardEntry> {
+    store.delete(id);
+    store.list()
+}
+
+#[tauri::command]
+fn clipboard_copy(text: String) -> Result<(), String> {
+    clipboard::write_system_clipboard(&text)
+}
+
+#[tauri::command]
 fn macros_list(app: AppHandle) -> Vec<CustomMacro> {
     macros::load_macros(&app)
 }
@@ -1706,7 +1749,9 @@ pub fn run() {
     platform::load_dotenv(None);
     let shared_state = new_shared_state();
     let audio_engine = new_shared_audio_engine();
+    let clipboard_store = new_shared_clipboard_store();
     let setup_state = shared_state.clone();
+    let setup_clipboard = clipboard_store.clone();
 
     let result = tauri::Builder::default()
         .plugin(
@@ -1727,6 +1772,7 @@ pub fn run() {
         .manage(new_shared_chat_memory())
         .manage(new_shared_approval_hub())
         .manage(new_shared_agent_log_store())
+        .manage(clipboard_store)
         .manage(new_shared_terminal_manager())
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -1778,6 +1824,11 @@ pub fn run() {
             }
 
             active_window::spawn_active_window_monitor(handle.clone(), setup_state.clone());
+            clipboard::spawn_clipboard_monitor(
+                handle.clone(),
+                setup_state.clone(),
+                setup_clipboard.clone(),
+            );
             spawn_auto_sleep_monitor(handle, setup_state.clone());
             Ok(())
         })
@@ -1844,6 +1895,7 @@ pub fn run() {
             workspace_git_branches,
             workspace_git_checkout,
             workspace_git_generate_commit_message,
+            workspace_git_review_diff,
             studio_ai_chat,
             studio_ai_chat_stream,
             studio_chat_history,
@@ -1851,6 +1903,10 @@ pub fn run() {
             studio_ai_refactor,
             agent_get_logs,
             agent_clear_logs,
+            clipboard_list,
+            clipboard_clear,
+            clipboard_delete,
+            clipboard_copy,
             macros_list,
             macros_save,
             macros_delete,

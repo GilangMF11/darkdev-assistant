@@ -173,6 +173,14 @@ export interface AgentLogEntry {
   outputPreview: string;
 }
 
+export interface ClipboardEntry {
+  id: number;
+  text: string;
+  preview: string;
+  timestamp: string;
+  kind: "error" | "code" | "text" | string;
+}
+
 export interface CustomMacro {
   id: string;
   name: string;
@@ -219,5 +227,6 @@ export const EVENT_AGENT_APPROVAL = "darkdev://agent-approval";
 export const EVENT_AI_CONFIG_CHANGED = "darkdev://ai-config-changed";
 export const EVENT_CHAT_STREAM = "darkdev://chat-stream";
 export const EVENT_AGENT_LOG = "darkdev://agent-log";
+export const EVENT_CLIPBOARD_CHANGED = "darkdev://clipboard-changed";
 export const EVENT_TERMINAL_OUTPUT = "darkdev://terminal-output";
 export const EVENT_TERMINAL_EXIT = "darkdev://terminal-exit";

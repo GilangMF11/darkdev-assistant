@@ -1,16 +1,19 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { renderMarkdownToHtml } from "./markdownPreview";
 import { detectLanguage, highlightCode } from "./syntaxHighlight";
 import {
   AgentLogEntry,
   AiConfig,
   ApprovalRequestPayload,
   ChatStreamPayload,
+  ClipboardEntry,
   CustomMacro,
   EVENT_AGENT_APPROVAL,
   EVENT_AGENT_LOG,
   EVENT_AI_CONFIG_CHANGED,
   EVENT_CHAT_STREAM,
+  EVENT_CLIPBOARD_CHANGED,
   EVENT_SETTINGS_CHANGED,
   EVENT_TERMINAL_EXIT,
   EVENT_TERMINAL_OUTPUT,
@@ -43,6 +46,9 @@ let termHistory: string[] = [];
 let termHistoryIdx = -1;
 let wordWrapEnabled = false;
 let explorerFilterQuery = "";
+let sidePaneMode: "none" | "markdown" | "split" = "none";
+let splitPinnedPath: string | null = null;
+let splitPinnedContent = "";
 
 // Find & Replace state
 let findMatches: number[] = [];
@@ -696,6 +702,43 @@ function syncEditorVisuals(): void {
 
   updateCursorStatus();
   renderEditorTabs();
+  if (sidePaneMode === "markdown") {
+    renderEditorSidePane();
+  }
+}
+
+function renderEditorSidePane(): void {
+  const pane = document.getElementById("editor-side-pane");
+  const titleEl = document.getElementById("editor-side-title");
+  const bodyEl = document.getElementById("editor-side-body");
+  const previewBtn = document.getElementById("editor-preview-btn");
+  const splitBtn = document.getElementById("editor-split-btn");
+  const textarea = document.getElementById("editor-textarea") as HTMLTextAreaElement | null;
+
+  if (!pane || !titleEl || !bodyEl) return;
+
+  previewBtn?.classList.toggle("btn-primary", sidePaneMode === "markdown");
+  previewBtn?.classList.toggle("btn-neutral", sidePaneMode !== "markdown");
+  splitBtn?.classList.toggle("btn-primary", sidePaneMode === "split");
+  splitBtn?.classList.toggle("btn-neutral", sidePaneMode !== "split");
+
+  if (sidePaneMode === "none") {
+    pane.classList.add("hidden");
+    pane.classList.remove("flex");
+    return;
+  }
+
+  pane.classList.remove("hidden");
+  pane.classList.add("flex");
+
+  if (sidePaneMode === "markdown") {
+    titleEl.textContent = `Markdown Preview — ${activeFilePath ?? "Untitled"}`;
+    bodyEl.innerHTML = renderMarkdownToHtml(textarea?.value ?? "");
+  } else if (sidePaneMode === "split") {
+    titleEl.textContent = `Split Reference — ${splitPinnedPath ?? ""}`;
+    const highlighted = highlightCode(splitPinnedContent, splitPinnedPath);
+    bodyEl.innerHTML = `<pre class="font-mono text-[12px] leading-5 whitespace-pre overflow-x-auto text-slate-100">${highlighted}</pre>`;
+  }
 }
 
 function updateCursorStatus(): void {
@@ -1118,6 +1161,131 @@ function appendChatMessage(
   return bubble;
 }
 
+interface SlashPromptTemplate {
+  command: string;
+  label: string;
+  template: string;
+}
+
+const CUSTOM_PROMPTS_STORAGE_KEY = "darkdev.customSlashPrompts.v1";
+
+const DEFAULT_SLASH_PROMPTS: SlashPromptTemplate[] = [
+  {
+    command: "/review",
+    label: "/review",
+    template:
+      "Lakukan code review mendalam untuk file aktif/workspace: soroti potensi bug, edge case, performa, dan saran perbaikan konkret.",
+  },
+  {
+    command: "/test",
+    label: "/test",
+    template:
+      "Buatkan unit test yang komprehensif (termasuk happy path dan edge case) untuk kode pada file aktif.",
+  },
+  {
+    command: "/explain",
+    label: "/explain",
+    template:
+      "Jelaskan alur kerja, arsitektur, dan tanggung jawab utama kode pada file aktif secara ringkas dan terstruktur.",
+  },
+  {
+    command: "/security",
+    label: "/security",
+    template:
+      "Audit keamanan kode pada file aktif: periksa validasi input, path traversal, injeksi, dan potensi kebocoran kredensial.",
+  },
+  {
+    command: "/docs",
+    label: "/docs",
+    template:
+      "Buatkan dokumentasi ringkas (docstring/komentar & contoh penggunaan) untuk fungsi-fungsi utama pada file aktif.",
+  },
+];
+
+function loadSlashPrompts(): SlashPromptTemplate[] {
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_PROMPTS_STORAGE_KEY);
+    const custom: SlashPromptTemplate[] = raw ? JSON.parse(raw) : [];
+    return [...DEFAULT_SLASH_PROMPTS, ...custom];
+  } catch {
+    return [...DEFAULT_SLASH_PROMPTS];
+  }
+}
+
+function saveCustomSlashPrompt(item: SlashPromptTemplate): void {
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_PROMPTS_STORAGE_KEY);
+    const existing: SlashPromptTemplate[] = raw ? JSON.parse(raw) : [];
+    const filtered = existing.filter((p) => p.command !== item.command);
+    filtered.push(item);
+    window.localStorage.setItem(CUSTOM_PROMPTS_STORAGE_KEY, JSON.stringify(filtered));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function expandSlashCommand(rawPrompt: string): string {
+  const trimmed = rawPrompt.trim();
+  if (!trimmed.startsWith("/")) return trimmed;
+  const [cmdPart, ...rest] = trimmed.split(/\s+/);
+  const cmd = (cmdPart ?? "").toLowerCase();
+  const extra = rest.join(" ").trim();
+  const match = loadSlashPrompts().find((p) => p.command.toLowerCase() === cmd);
+  if (!match) return trimmed;
+  const fileNote = activeFilePath ? ` (file aktif: ${activeFilePath})` : "";
+  return extra
+    ? `${match.template}${fileNote}\nTambahan fokus user: ${extra}`
+    : `${match.template}${fileNote}`;
+}
+
+function renderSlashPromptBar(): void {
+  const bar = document.getElementById("chat-slash-bar");
+  const chatInput = document.getElementById("chat-input") as HTMLInputElement | null;
+  if (!bar) return;
+  bar.innerHTML = "";
+
+  for (const item of loadSlashPrompts()) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.title = item.template;
+    chip.textContent = item.label;
+    chip.className = "btn-neutral rounded-full px-2.5 py-0.5 font-mono text-[10px]";
+    chip.addEventListener("click", () => {
+      if (!chatInput) return;
+      chatInput.value = `${item.command} `;
+      chatInput.focus();
+    });
+    bar.appendChild(chip);
+  }
+
+  const addBtn = document.createElement("button");
+  addBtn.type = "button";
+  addBtn.textContent = "+ Prompt";
+  addBtn.title = "Simpan slash command prompt kustom";
+  addBtn.className = "btn-accent ml-auto rounded-full px-2.5 py-0.5 text-[10px]";
+  addBtn.addEventListener("click", async () => {
+    const cmdRaw = await openPromptModal(
+      "Tambah Slash Prompt",
+      "Masukkan nama slash command (contoh: /perf atau /sql):",
+      "/custom",
+      "Lanjut"
+    );
+    if (!cmdRaw) return;
+    const cmd = cmdRaw.startsWith("/") ? cmdRaw.toLowerCase() : `/${cmdRaw.toLowerCase()}`;
+    const tmpl = await openPromptModal(
+      `Template untuk ${cmd}`,
+      "Masukkan instruksi prompt yang akan digunakan:",
+      "Analisa performa dan optimasi kode pada file aktif.",
+      "Simpan Prompt"
+    );
+    if (!tmpl) return;
+    saveCustomSlashPrompt({ command: cmd, label: cmd, template: tmpl });
+    renderSlashPromptBar();
+    showToast(`Slash prompt ${cmd} disimpan.`);
+  });
+  bar.appendChild(addBtn);
+}
+
 async function loadStudioChatHistory(): Promise<void> {
   const container = document.getElementById("chat-messages");
   if (!container) return;
@@ -1228,6 +1396,117 @@ async function loadAppearanceSettings(): Promise<void> {
   try {
     const settings = await invoke<PetSettings>("get_settings");
     applyAppearanceToUi(settings);
+  } catch {
+    // ignore
+  }
+}
+
+let clipboardEntries: ClipboardEntry[] = [];
+
+function triggerChatPromptImmediately(promptText: string): void {
+  switchTab("chat");
+  const chatInput = document.getElementById("chat-input") as HTMLInputElement | null;
+  const chatForm = document.getElementById("chat-form") as HTMLFormElement | null;
+  if (!chatInput || !chatForm) return;
+  chatInput.value = promptText;
+  chatForm.requestSubmit();
+}
+
+function renderClipboardEntries(): void {
+  const listEl = document.getElementById("clipboard-list");
+  const countEl = document.getElementById("clipboard-count");
+  if (countEl) countEl.textContent = `${clipboardEntries.length} item`;
+  if (!listEl) return;
+
+  if (clipboardEntries.length === 0) {
+    listEl.innerHTML = `<div class="text-slate-400">Belum ada riwayat clipboard. Salin teks, kode, atau pesan error — item akan tampil di sini (password/OTP/API key otomatis disaring).</div>`;
+    return;
+  }
+
+  listEl.innerHTML = "";
+  for (const item of clipboardEntries) {
+    const badgeCls =
+      item.kind === "error"
+        ? "border-rose-500/50 bg-rose-500/20 text-rose-300"
+        : item.kind === "code"
+          ? "border-cyan-500/50 bg-cyan-500/20 text-cyan-200"
+          : "border-slate-600 bg-slate-800 text-slate-300";
+
+    const card = document.createElement("div");
+    card.className = "space-y-1.5 rounded-lg border border-slate-800 bg-slate-900/70 p-2.5";
+
+    const header = document.createElement("div");
+    header.className = "flex flex-wrap items-center justify-between gap-2";
+    header.innerHTML = `
+      <div class="flex items-center gap-2">
+        <span class="rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase ${badgeCls}">${escapeHtml(item.kind)}</span>
+        <span class="text-[10px] text-slate-400">${escapeHtml(item.timestamp)}</span>
+      </div>
+    `;
+
+    const actions = document.createElement("div");
+    actions.className = "flex flex-wrap items-center gap-1";
+
+    const explainBtn = document.createElement("button");
+    explainBtn.type = "button";
+    explainBtn.textContent = "Jelaskan Error";
+    explainBtn.className = "btn-accent rounded px-2 py-0.5 text-[10px]";
+    explainBtn.addEventListener("click", () => {
+      triggerChatPromptImmediately(
+        `Tolong jelaskan penyebab utama dari pesan error / teks berikut secara jelas dan ringkas:\n\n\`\`\`\n${item.text}\n\`\`\``
+      );
+    });
+
+    const fixBtn = document.createElement("button");
+    fixBtn.type = "button";
+    fixBtn.textContent = "Perbaiki";
+    fixBtn.className = "btn-primary rounded px-2 py-0.5 text-[10px]";
+    fixBtn.addEventListener("click", () => {
+      triggerChatPromptImmediately(
+        `Tolong berikan solusi konkret dan langkah perbaikan untuk error / potongan kode berikut:\n\n\`\`\`\n${item.text}\n\`\`\``
+      );
+    });
+
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.textContent = "Salin";
+    copyBtn.className = "btn-neutral rounded px-2 py-0.5 text-[10px]";
+    copyBtn.addEventListener("click", async () => {
+      try {
+        await invoke("clipboard_copy", { text: item.text });
+        showToast("Disalin kembali ke clipboard.");
+      } catch (err) {
+        showToast(String(err), true);
+      }
+    });
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.textContent = "Hapus";
+    delBtn.className = "btn-danger rounded px-2 py-0.5 text-[10px]";
+    delBtn.addEventListener("click", async () => {
+      clipboardEntries = await invoke<ClipboardEntry[]>("clipboard_delete", { id: item.id });
+      renderClipboardEntries();
+    });
+
+    actions.append(explainBtn, fixBtn, copyBtn, delBtn);
+    header.appendChild(actions);
+    card.appendChild(header);
+
+    const pre = document.createElement("pre");
+    pre.className =
+      "max-h-28 overflow-auto whitespace-pre-wrap rounded bg-slate-950 p-2 text-[11px] text-slate-200";
+    pre.textContent = item.text;
+    card.appendChild(pre);
+
+    listEl.appendChild(card);
+  }
+}
+
+async function loadClipboardHistory(): Promise<void> {
+  try {
+    clipboardEntries = await invoke<ClipboardEntry[]>("clipboard_list");
+    renderClipboardEntries();
   } catch {
     // ignore
   }
@@ -1378,6 +1657,7 @@ async function bootstrap(): Promise<void> {
       if (tab) switchTab(tab);
       if (tab === "diff") void loadGitDiff();
       if (tab === "agentlog") void loadAgentLogs();
+      if (tab === "clipboard") void loadClipboardHistory();
     });
   });
 
@@ -1435,6 +1715,32 @@ async function bootstrap(): Promise<void> {
       showToast("Semua perubahan telah di-unstage.");
     } catch (err) {
       showToast(String(err), true);
+    }
+  });
+
+  const gitAiReviewBtn = document.getElementById("git-ai-review-btn") as HTMLButtonElement | null;
+  const gitReviewBox = document.getElementById("git-review-box");
+  const gitReviewContent = document.getElementById("git-review-content");
+  document.getElementById("git-review-close-btn")?.addEventListener("click", () => {
+    gitReviewBox?.classList.add("hidden");
+  });
+  gitAiReviewBtn?.addEventListener("click", async () => {
+    const provider =
+      (document.getElementById("llm-provider-select") as HTMLSelectElement)?.value ?? "gemini";
+    if (!gitReviewBox || !gitReviewContent) return;
+    gitAiReviewBtn.disabled = true;
+    gitAiReviewBtn.textContent = "Mereview...";
+    gitReviewBox.classList.remove("hidden");
+    gitReviewContent.textContent = "AI sedang melakukan Pre-Push Code Review terhadap git diff...";
+    try {
+      const review = await invoke<string>("workspace_git_review_diff", { provider });
+      gitReviewContent.textContent = review;
+      showToast("AI Pre-Push Code Review selesai.");
+    } catch (err) {
+      gitReviewContent.textContent = `Error: ${String(err)}`;
+    } finally {
+      gitAiReviewBtn.disabled = false;
+      gitAiReviewBtn.textContent = "AI Review Diff";
     }
   });
 
@@ -1794,6 +2100,35 @@ async function bootstrap(): Promise<void> {
   // Editor toolbar buttons
   document.getElementById("editor-find-btn")?.addEventListener("click", openFindBar);
   document.getElementById("editor-wrap-btn")?.addEventListener("click", toggleWordWrap);
+  document.getElementById("editor-preview-btn")?.addEventListener("click", () => {
+    if (!activeFilePath) {
+      showToast("Pilih file Markdown (.md) terlebih dahulu untuk Preview.", true);
+      return;
+    }
+    sidePaneMode = sidePaneMode === "markdown" ? "none" : "markdown";
+    renderEditorSidePane();
+  });
+  document.getElementById("editor-split-btn")?.addEventListener("click", () => {
+    const textarea = document.getElementById("editor-textarea") as HTMLTextAreaElement | null;
+    if (!activeFilePath || !textarea) {
+      showToast("Pilih file terlebih dahulu untuk dibuka di Split View.", true);
+      return;
+    }
+    if (sidePaneMode === "split" && splitPinnedPath === activeFilePath) {
+      sidePaneMode = "none";
+      splitPinnedPath = null;
+    } else {
+      sidePaneMode = "split";
+      splitPinnedPath = activeFilePath;
+      splitPinnedContent = textarea.value;
+      showToast(`Split View dipin: ${activeFilePath} (buka file lain di sidebar untuk membandingkan)`);
+    }
+    renderEditorSidePane();
+  });
+  document.getElementById("editor-side-close-btn")?.addEventListener("click", () => {
+    sidePaneMode = "none";
+    renderEditorSidePane();
+  });
   document.getElementById("editor-save-btn")?.addEventListener("click", () => {
     void saveActiveFile();
   });
@@ -2074,6 +2409,22 @@ async function bootstrap(): Promise<void> {
     renderAgentLogs();
   });
 
+  await listen<ClipboardEntry>(EVENT_CLIPBOARD_CHANGED, (event) => {
+    const entry = event.payload;
+    clipboardEntries = [entry, ...clipboardEntries.filter((e) => e.id !== entry.id && e.text !== entry.text)].slice(0, 30);
+    renderClipboardEntries();
+  });
+
+  document.getElementById("clipboard-refresh-btn")?.addEventListener("click", () => {
+    void loadClipboardHistory();
+  });
+  document.getElementById("clipboard-clear-btn")?.addEventListener("click", async () => {
+    await invoke("clipboard_clear");
+    clipboardEntries = [];
+    renderClipboardEntries();
+    showToast("Riwayat clipboard dibersihkan.");
+  });
+
   agentStopBtn?.addEventListener("click", async () => {
     try {
       await invoke("agent_cancel");
@@ -2112,8 +2463,9 @@ async function bootstrap(): Promise<void> {
   chatForm?.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (!(chatInput instanceof HTMLInputElement)) return;
-    const prompt = chatInput.value.trim();
-    if (!prompt) return;
+    const rawPrompt = chatInput.value.trim();
+    if (!rawPrompt) return;
+    const prompt = expandSlashCommand(rawPrompt);
 
     const includeWorkspaceContext =
       (document.getElementById("include-ws-ctx") as HTMLInputElement)?.checked ?? true;
@@ -2262,12 +2614,15 @@ async function bootstrap(): Promise<void> {
     applyAppearanceToUi(event.payload);
   });
 
+  renderSlashPromptBar();
+
   await Promise.all([
     refreshWorkspace(),
     loadAiProviderConfig(),
     loadAppearanceSettings(),
     loadStudioChatHistory(),
     loadAgentLogs(),
+    loadClipboardHistory(),
     loadMacros(),
     initTerminal(),
   ]);
