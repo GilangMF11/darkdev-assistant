@@ -180,15 +180,25 @@ impl AgentApprovalHub {
             return false;
         }
 
-        let _ = app.emit(
-            EVENT_AGENT_APPROVAL,
-            ApprovalRequestPayload {
-                id: id.clone(),
-                tool: tool.to_string(),
-                summary,
-                detail,
-            },
-        );
+        let payload = ApprovalRequestPayload {
+            id: id.clone(),
+            tool: tool.to_string(),
+            summary,
+            detail,
+        };
+
+        // Target only one window so the approval modal never appears twice:
+        // prefer Studio when it is open and visible; otherwise show on the main pet window.
+        let target_label = if app
+            .get_webview_window("studio")
+            .and_then(|w| w.is_visible().ok())
+            .unwrap_or(false)
+        {
+            "studio"
+        } else {
+            "main"
+        };
+        let _ = app.emit_to(target_label, EVENT_AGENT_APPROVAL, payload);
 
         match tokio::time::timeout(Duration::from_secs(APPROVAL_TIMEOUT_SECS), rx).await {
             Ok(Ok(approved)) => approved,

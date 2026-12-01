@@ -1145,14 +1145,17 @@ function appendChatMessage(
   if (role === "user") {
     bubble.className =
       "ml-auto max-w-[85%] whitespace-pre-wrap rounded-lg border border-slate-700 bg-slate-800/90 p-2.5 text-xs text-slate-100";
+    bubble.textContent = text;
   } else if (role === "error") {
     bubble.className =
       "max-w-[90%] whitespace-pre-wrap rounded-lg border border-rose-500/40 bg-rose-500/15 p-2.5 text-xs text-rose-200";
+    bubble.textContent = text;
   } else {
     bubble.className =
-      "max-w-[90%] whitespace-pre-wrap rounded-lg border border-cyan-500/30 bg-slate-900/90 p-2.5 text-xs leading-relaxed text-cyan-50";
+      "max-w-[90%] rounded-lg border border-cyan-500/30 bg-slate-900/90 p-2.5 text-xs leading-relaxed text-cyan-50";
+    bubble.dataset.rawMarkdown = text;
+    bubble.innerHTML = renderMarkdownToHtml(text);
   }
-  bubble.textContent = text;
   if (timestamp) {
     bubble.title = timestamp;
   }
@@ -1752,7 +1755,7 @@ async function bootstrap(): Promise<void> {
     try {
       const review = await invoke<string>("workspace_git_review_diff", { provider });
       latestGitReviewText = review;
-      gitReviewContent.textContent = review;
+      gitReviewContent.innerHTML = renderMarkdownToHtml(review);
       if (gitReviewFixBtn) gitReviewFixBtn.disabled = false;
       showToast("AI Pre-Push Code Review selesai.");
     } catch (err) {
@@ -2410,10 +2413,12 @@ async function bootstrap(): Promise<void> {
 
     if (chunk) {
       if (bubble.dataset.placeholder === "1") {
-        bubble.textContent = "";
+        bubble.dataset.rawMarkdown = "";
         bubble.dataset.placeholder = "0";
       }
-      bubble.textContent = (bubble.textContent ?? "") + chunk;
+      const nextRaw = (bubble.dataset.rawMarkdown ?? "") + chunk;
+      bubble.dataset.rawMarkdown = nextRaw;
+      bubble.innerHTML = renderMarkdownToHtml(nextRaw);
       if (container) container.scrollTop = container.scrollHeight;
     }
 
@@ -2523,9 +2528,10 @@ async function bootstrap(): Promise<void> {
         provider,
         useAgent,
       });
-      if (bubble && (bubble.dataset.placeholder === "1" || !bubble.textContent?.trim())) {
+      if (bubble && (bubble.dataset.placeholder === "1" || !(bubble.dataset.rawMarkdown ?? "").trim())) {
         bubble.dataset.placeholder = "0";
-        bubble.textContent = answer;
+        bubble.dataset.rawMarkdown = answer;
+        bubble.innerHTML = renderMarkdownToHtml(answer);
       }
       if (useAgent) {
         await refreshWorkspace();

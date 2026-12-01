@@ -34,12 +34,15 @@ export function renderMarkdownToHtml(markdown: string): string {
   const out: string[] = [];
   let inCodeBlock = false;
   let codeLines: string[] = [];
-  let inList = false;
+  let listType: "ul" | "ol" | null = null;
 
   const closeList = () => {
-    if (inList) {
+    if (listType === "ul") {
       out.push("</ul>");
-      inList = false;
+      listType = null;
+    } else if (listType === "ol") {
+      out.push("</ol>");
+      listType = null;
     }
   };
 
@@ -100,13 +103,25 @@ export function renderMarkdownToHtml(markdown: string): string {
       continue;
     }
 
-    const listMatch = line.match(/^\s*[-*+]\s+(.+)$/);
-    if (listMatch) {
-      if (!inList) {
+    const ulMatch = line.match(/^\s*[-*+]\s+(.+)$/);
+    if (ulMatch) {
+      if (listType !== "ul") {
+        closeList();
         out.push('<ul class="my-1.5 list-disc space-y-1 pl-5 text-slate-200">');
-        inList = true;
+        listType = "ul";
       }
-      out.push(`<li>${renderInline(listMatch[1] ?? "")}</li>`);
+      out.push(`<li>${renderInline(ulMatch[1] ?? "")}</li>`);
+      continue;
+    }
+
+    const olMatch = line.match(/^\s*\d+\.\s+(.+)$/);
+    if (olMatch) {
+      if (listType !== "ol") {
+        closeList();
+        out.push('<ol class="my-1.5 list-decimal space-y-1 pl-5 text-slate-200">');
+        listType = "ol";
+      }
+      out.push(`<li>${renderInline(olMatch[1] ?? "")}</li>`);
       continue;
     }
 
