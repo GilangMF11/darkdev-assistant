@@ -3,6 +3,7 @@ pub mod active_window;
 pub mod agent;
 pub mod ai;
 pub mod audio;
+pub mod browser;
 pub mod focus;
 pub mod memory;
 pub mod platform;

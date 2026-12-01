@@ -1,4 +1,5 @@
 use crate::active_window::ActiveApp;
+use crate::browser;
 use crate::memory::{ChatRole, ChatTurn};
 use crate::server::ActivityChangedPayload;
 use crate::state::{PetState, EVENT_ACTIVITY_CHANGED, EVENT_AGENT_APPROVAL};
@@ -483,6 +484,74 @@ pub fn tool_declarations() -> Value {
                     },
                     "required": ["command"]
                 }
+            },
+            {
+                "name": "browser_list_tabs",
+                "description": "Melihat daftar semua tab yang sedang terbuka di browser aktif (Chrome, Safari, Arc, Brave, Edge).",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "browser": { "type": "STRING", "description": "Nama browser opsional (misal 'Google Chrome', 'Safari', 'Arc')." }
+                    }
+                }
+            },
+            {
+                "name": "browser_read_page",
+                "description": "Membaca judul, URL, isi teks, dan daftar tombol/link/input di tab browser aktif untuk memahami halaman sebelum berinteraksi.",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "browser": { "type": "STRING", "description": "Nama browser opsional." }
+                    }
+                }
+            },
+            {
+                "name": "browser_open_url",
+                "description": "Membuka URL http/https di tab baru atau tab aktif browser (membutuhkan izin user).",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "url": { "type": "STRING", "description": "URL tujuan (http/https)." },
+                        "new_tab": { "type": "BOOLEAN", "description": "True untuk buka di tab baru (default true)." },
+                        "browser": { "type": "STRING", "description": "Nama browser opsional." }
+                    },
+                    "required": ["url"]
+                }
+            },
+            {
+                "name": "browser_switch_tab",
+                "description": "Berpindah ke tab tertentu (1-based index dari browser_list_tabs) di browser (membutuhkan izin user).",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "tab_index": { "type": "INTEGER", "description": "Nomor urut tab (dimulai dari 1)." },
+                        "browser": { "type": "STRING", "description": "Nama browser opsional." }
+                    },
+                    "required": ["tab_index"]
+                }
+            },
+            {
+                "name": "browser_run_js",
+                "description": "Menjalankan JavaScript di tab browser aktif untuk klik tombol, mengisi form, scroll, atau kontrol video/web app (membutuhkan izin user).",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "script": { "type": "STRING", "description": "Kode JavaScript yang akan dijalankan di tab aktif." },
+                        "browser": { "type": "STRING", "description": "Nama browser opsional." }
+                    },
+                    "required": ["script"]
+                }
+            },
+            {
+                "name": "browser_play_youtube",
+                "description": "Mencari dan langsung memutar lagu/video nyata pertama di tab YouTube yang sudah terbuka (tanpa mengarang video ID dan tanpa membuka tab baru berulang).",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "query": { "type": "STRING", "description": "Judul lagu, artis, atau kata kunci video YouTube yang ingin diputar." }
+                    },
+                    "required": ["query"]
+                }
             }
         ]
     }])
@@ -554,7 +623,7 @@ pub async fn run_agent_turn(
     }));
 
     let mut system_text = format!(
-        "Kamu adalah Darkdev, agentic cyber-cat developer assistant lokal yang berjalan langsung di komputer user. Workspace aktif: {}. Gunakan tools (list_dir, read_file, search_text, write_file, edit_file, run_command) bila user meminta memeriksa kode, mengedit file, menjalankan test/build, atau git. Untuk pertanyaan obrolan biasa, jawab langsung tanpa memanggil tool. Jawab akhir dalam Bahasa Indonesia natural dan ringkas (2-4 kalimat, tanpa markdown berlebihan) agar nyaman dibaca di speech bubble.",
+        "Kamu adalah Darkdev, agentic cyber-cat developer assistant lokal yang berjalan langsung di komputer user. Workspace aktif: {}. Gunakan tools workspace (list_dir, read_file, search_text, write_file, edit_file, run_command) untuk tugas coding/git, dan tools browser (browser_list_tabs, browser_read_page, browser_open_url, browser_switch_tab, browser_run_js, browser_play_youtube) untuk membaca halaman web, mengelola tab, klik tombol, mengisi form, atau mengontrol browser. PENTING: JANGAN pernah mengarang URL youtube.com/watch?v=... karena akan menghasilkan 'Video tidak tersedia'; selalu gunakan browser_play_youtube untuk mencari dan memutar lagu/video di YouTube. Jika sudah ada tab situs yang sama yang terbuka, pindah ke tab itu dan gunakan new_tab: false pada browser_open_url agar tidak menumpuk tab baru. Sebelum menjalankan browser_run_js, baca dulu struktur halaman dengan browser_read_page bila perlu. Untuk pertanyaan obrolan biasa, jawab langsung tanpa memanggil tool. Jawab akhir dalam Bahasa Indonesia natural dan ringkas (2-4 kalimat, tanpa markdown berlebihan) agar nyaman dibaca di speech bubble.",
         workspace_root.display()
     );
 
@@ -669,7 +738,9 @@ pub async fn run_agent_turn(
                 });
             }
             used_tools += 1;
-            let result_text = execute_tool_call(app, approval_hub, workspace_root, &name, &args).await;
+            let result_text =
+                execute_tool_call(app, approval_hub, workspace_root, active_app, &name, &args)
+                    .await;
             response_parts.push(json!({
                 "functionResponse": {
                     "name": name,
@@ -694,6 +765,7 @@ async fn execute_tool_call(
     app: &AppHandle,
     approval_hub: &SharedApprovalHub,
     workspace: &Path,
+    active_app: Option<&ActiveApp>,
     name: &str,
     args: &Value,
 ) -> String {
@@ -782,6 +854,68 @@ async fn execute_tool_call(
                 .await
                 .unwrap_or_else(|e| format!("ERROR: {e}"))
         }
+        "browser_list_tabs" => {
+            let b = args.get("browser").and_then(|v| v.as_str());
+            emit_activity(app, "Membaca daftar tab browser...");
+            browser::browser_list_tabs(b, active_app)
+                .map(|s| truncate_bytes(s, MAX_TOOL_OUTPUT_BYTES))
+                .unwrap_or_else(|e| format!("ERROR: {e}"))
+        }
+        "browser_read_page" => {
+            let b = args.get("browser").and_then(|v| v.as_str());
+            emit_activity(app, "Membaca halaman browser aktif...");
+            browser::browser_read_page(b, active_app)
+                .map(|s| truncate_bytes(s, MAX_TOOL_OUTPUT_BYTES))
+                .unwrap_or_else(|e| format!("ERROR: {e}"))
+        }
+        "browser_open_url" => {
+            let url = args.get("url").and_then(|v| v.as_str()).unwrap_or("");
+            let new_tab = args
+                .get("new_tab")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let b = args.get("browser").and_then(|v| v.as_str());
+            emit_activity(app, format!("Membuka {url}..."));
+            browser::browser_open_url(url, new_tab, b, active_app)
+                .unwrap_or_else(|e| format!("ERROR: {e}"))
+        }
+        "browser_switch_tab" => {
+            let tab_index = args
+                .get("tab_index")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as usize;
+            let b = args.get("browser").and_then(|v| v.as_str());
+            emit_activity(app, format!("Pindah ke tab #{tab_index}..."));
+            browser::browser_switch_tab(tab_index, b, active_app)
+                .unwrap_or_else(|e| format!("ERROR: {e}"))
+        }
+        "browser_run_js" => {
+            let script = args.get("script").and_then(|v| v.as_str()).unwrap_or("");
+            let b = args.get("browser").and_then(|v| v.as_str());
+            emit_activity(app, "Menunggu izin kontrol halaman browser...");
+            let approved = approval_hub
+                .request_approval(
+                    app,
+                    "browser_run_js",
+                    "Jalankan JavaScript di tab aktif".to_string(),
+                    truncate_bytes(script.to_string(), 450),
+                )
+                .await;
+            if !approved {
+                return "DENIED: User menolak menjalankan JavaScript di browser.".to_string();
+            }
+            emit_activity(app, "Mengontrol halaman browser...");
+            browser::browser_run_js(script, b, active_app)
+                .map(|s| truncate_bytes(s, MAX_TOOL_OUTPUT_BYTES))
+                .unwrap_or_else(|e| format!("ERROR: {e}"))
+        }
+        "browser_play_youtube" => {
+            let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
+            emit_activity(app, format!("Memutar '{query}' di YouTube..."));
+            let encoded = crate::actions::percent_encode_query(query);
+            browser::browser_play_youtube_search(query, &encoded, active_app)
+                .unwrap_or_else(|e| format!("ERROR: {e}"))
+        }
         other => format!("ERROR: Tool '{other}' tidak dikenal."),
     }
 }
@@ -829,11 +963,11 @@ mod tests {
     }
 
     #[test]
-    fn declares_all_six_core_developer_tools() {
+    fn declares_all_twelve_agent_and_browser_tools() {
         let decls = tool_declarations();
         let arr = decls[0]["function_declarations"]
             .as_array()
             .expect("function_declarations array");
-        assert_eq!(arr.len(), 6);
+        assert_eq!(arr.len(), 12);
     }
 }

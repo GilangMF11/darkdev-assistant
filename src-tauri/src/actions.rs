@@ -14,10 +14,14 @@ pub enum AppMediaAction {
     Previous,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BrowserCommand {
     CloseTab,
     ReloadTab,
+    NextTrack,
+    PreviousTrack,
+    PlayPause,
+    SearchYouTube(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -168,14 +172,14 @@ pub fn parse_local_action(prompt: &str) -> Option<LocalAction> {
 
     let lower = trimmed.to_ascii_lowercase();
 
-    // 2. Media & system volume controls ("pause youtube", "pause spotify", "play", "next", "mute", ...)
-    if let Some(media) = parse_media_command(&lower) {
-        return Some(LocalAction::Media(media));
-    }
-
-    // 2b. Active browser tab controls ("tutup tab", "reload tab", "refresh halaman")
+    // 2. Active browser / YouTube tab controls ("ganti lagu", "putar lagu X di youtube", "tutup tab", "reload")
     if let Some(browser_cmd) = parse_browser_command(&lower) {
         return Some(LocalAction::Browser(browser_cmd));
+    }
+
+    // 2b. Media & system volume controls ("pause youtube", "pause spotify", "play", "next", "mute", ...)
+    if let Some(media) = parse_media_command(&lower) {
+        return Some(LocalAction::Media(media));
     }
 
     // 3. Close application ("tutup chrome", "close spotify", "quit slack")
@@ -474,9 +478,73 @@ fn parse_browser_command(lower: &str) -> Option<BrowserCommand> {
 
     if matches!(
         cleaned,
-        "reload" | "reload tab" | "reload halaman" | "refresh" | "refresh tab" | "refresh halaman" | "muat ulang"
+        "reload"
+            | "reload tab"
+            | "reload halaman"
+            | "refresh"
+            | "refresh tab"
+            | "refresh halaman"
+            | "muat ulang"
     ) {
         return Some(BrowserCommand::ReloadTab);
+    }
+
+    if matches!(
+        cleaned,
+        "ganti lagu"
+            | "ganti lagu youtube"
+            | "ganti lagu di youtube"
+            | "ganti lagu dari youtube"
+            | "ganti video"
+            | "ganti video youtube"
+            | "ganti video di youtube"
+            | "next youtube"
+            | "skip youtube"
+            | "next video youtube"
+            | "lagu berikutnya di youtube"
+            | "lagu selanjutnya di youtube"
+    ) {
+        return Some(BrowserCommand::NextTrack);
+    }
+
+    if matches!(
+        cleaned,
+        "prev youtube"
+            | "previous youtube"
+            | "lagu sebelumnya di youtube"
+            | "video sebelumnya di youtube"
+    ) {
+        return Some(BrowserCommand::PreviousTrack);
+    }
+
+    if matches!(
+        cleaned,
+        "pause youtube" | "jeda youtube" | "play youtube" | "lanjutkan youtube"
+    ) {
+        return Some(BrowserCommand::PlayPause);
+    }
+
+    // Direct YouTube song/video switch: "ganti lagu ke <judul>", "putar lagu <judul> di youtube"
+    for prefix in [
+        "ganti lagu youtube ke ",
+        "ganti lagu di youtube ke ",
+        "ganti lagu dari youtube ke ",
+        "ganti lagu ke ",
+        "putar lagu ",
+        "play lagu ",
+        "cari lagu ",
+    ] {
+        if let Some(rest) = cleaned.strip_prefix(prefix) {
+            let query = rest
+                .trim()
+                .trim_end_matches(" di youtube")
+                .trim_end_matches(" dari youtube")
+                .trim_end_matches(" youtube")
+                .trim();
+            if !query.is_empty() {
+                return Some(BrowserCommand::SearchYouTube(query.to_string()));
+            }
+        }
     }
 
     None
@@ -663,7 +731,7 @@ pub fn normalize_safe_url(input: &str) -> Option<String> {
     None
 }
 
-fn percent_encode_query(input: &str) -> String {
+pub(crate) fn percent_encode_query(input: &str) -> String {
     let mut out = String::with_capacity(input.len() * 2);
     for b in input.bytes() {
         match b {
@@ -1042,48 +1110,52 @@ pub fn execute_media_command(cmd: MediaCommand) -> Result<&'static str, String> 
     }
 }
 
-/// Executes a targeted Level 3 tab command on the currently active browser.
+/// Executes a targeted Level 3 tab command on the currently active or running browser.
 pub fn execute_browser_command(
     cmd: BrowserCommand,
     active_app: Option<&crate::active_window::ActiveApp>,
-) -> Result<&'static str, String> {
+) -> Result<String, String> {
     #[cfg(target_os = "macos")]
     {
-        let app = active_app.ok_or_else(|| {
-            "Belum ada browser aktif yang terdeteksi.".to_string()
-        })?;
-        let name_lc = app.name.to_ascii_lowercase();
-        let bundle_lc = app
-            .bundle_id
-            .as_deref()
-            .unwrap_or("")
-            .to_ascii_lowercase();
+        match cmd {
+            BrowserCommand::PlayPause => {
+                let js = "var v=document.querySelector('video,audio'); if(v){v.paused?v.play():v.pause();}";
+                if crate::browser::browser_run_js_on_youtube_tab(js, active_app).is_ok() {
+                    return Ok("Meow! Play/Pause YouTube dijalankan.".to_string());
+                }
+                crate::browser::browser_run_js(js, None, active_app)?;
+                return Ok("Meow! Play/Pause media di browser dijalankan.".to_string());
+            }
+            BrowserCommand::NextTrack => {
+                let js = "var b=document.querySelector('.ytp-next-button,[aria-label*=\"Next\"],[aria-label*=\"Berikutnya\"]'); if(b){b.click();}";
+                if crate::browser::browser_run_js_on_youtube_tab(js, active_app).is_ok() {
+                    return Ok("Meow! Lagu YouTube diganti ke berikutnya.".to_string());
+                }
+                crate::browser::browser_run_js(js, None, active_app)?;
+                return Ok("Meow! Lanjut ke video/lagu berikutnya di browser.".to_string());
+            }
+            BrowserCommand::PreviousTrack => {
+                let js = "var b=document.querySelector('.ytp-prev-button,[aria-label*=\"Previous\"],[aria-label*=\"Sebelumnya\"]'); if(b){b.click();} else {history.back();}";
+                if crate::browser::browser_run_js_on_youtube_tab(js, active_app).is_ok() {
+                    return Ok("Meow! Kembali ke lagu YouTube sebelumnya.".to_string());
+                }
+                crate::browser::browser_run_js(js, None, active_app)?;
+                return Ok("Meow! Kembali ke video/lagu sebelumnya di browser.".to_string());
+            }
+            BrowserCommand::SearchYouTube(query) => {
+                let encoded = percent_encode_query(&query);
+                let msg =
+                    crate::browser::browser_play_youtube_search(&query, &encoded, active_app)?;
+                return Ok(format!("Meow! {msg}"));
+            }
+            BrowserCommand::CloseTab | BrowserCommand::ReloadTab => {}
+        }
 
-        let target_browser = if name_lc.contains("google chrome")
-            || bundle_lc.contains("com.google.chrome")
-        {
-            Some(("Google Chrome", false))
-        } else if name_lc == "arc" || bundle_lc.contains("company.thebrowser.browser") {
-            Some(("Arc", false))
-        } else if name_lc.contains("brave") || bundle_lc.contains("com.brave.browser") {
-            Some(("Brave Browser", false))
-        } else if name_lc.contains("microsoft edge") || bundle_lc.contains("com.microsoft.edgemac")
-        {
-            Some(("Microsoft Edge", false))
-        } else if name_lc == "safari" || bundle_lc.contains("com.apple.safari") {
-            Some(("Safari", true))
-        } else {
-            None
-        };
+        let browser = crate::browser::resolve_browser(None, active_app)?;
+        let browser_name = browser.app_name;
+        let is_safari = browser.is_safari;
 
-        let (browser_name, is_safari) = target_browser.ok_or_else(|| {
-            format!(
-                "Kontrol tab hanya mendukung Chrome, Safari, Arc, Brave, atau Edge (saat ini: {}).",
-                app.name
-            )
-        })?;
-
-        let script = match (cmd, is_safari) {
+        let script = match (&cmd, is_safari) {
             (BrowserCommand::CloseTab, false) => {
                 format!("tell application \"{browser_name}\" to close active tab of front window")
             }
@@ -1098,12 +1170,14 @@ pub fn execute_browser_command(
                     "tell application \"{browser_name}\" to do JavaScript \"location.reload()\" in current tab of front window"
                 )
             }
+            _ => unreachable!(),
         };
 
         run_osascript(&script)?;
         Ok(match cmd {
-            BrowserCommand::CloseTab => "Meow! Tab aktif ditutup.",
-            BrowserCommand::ReloadTab => "Meow! Halaman dimuat ulang.",
+            BrowserCommand::CloseTab => "Meow! Tab aktif ditutup.".to_string(),
+            BrowserCommand::ReloadTab => "Meow! Halaman dimuat ulang.".to_string(),
+            _ => "Meow! Selesai.".to_string(),
         })
     }
 
@@ -1135,7 +1209,17 @@ mod tests {
     fn parses_media_and_close_app_commands() {
         assert_eq!(
             parse_local_action("pause youtube"),
-            Some(LocalAction::Media(MediaCommand::PlayPause))
+            Some(LocalAction::Browser(BrowserCommand::PlayPause))
+        );
+        assert_eq!(
+            parse_local_action("ganti lagu di youtube"),
+            Some(LocalAction::Browser(BrowserCommand::NextTrack))
+        );
+        assert_eq!(
+            parse_local_action("ganti lagu ke lofi beats di youtube"),
+            Some(LocalAction::Browser(BrowserCommand::SearchYouTube(
+                "lofi beats".to_string()
+            )))
         );
         assert_eq!(
             parse_local_action("Tolong jeda video dong!"),

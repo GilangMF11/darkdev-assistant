@@ -6,7 +6,72 @@ Format mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id-ID/1.1
 
 ---
 
-## [Unreleased] - 2026-11-30
+## [Unreleased] - 2026-12-01
+
+### Ditambahkan
+
+#### 1. Native Agent Mode & Developer Tool Calling (`src-tauri/src/agent.rs`, `src-tauri/src/lib.rs`, `src-tauri/src/platform.rs`)
+- **Agent Loop Native Gemini:**
+  - Menjalankan loop *function calling* hingga 25 iterasi (`MAX_AGENT_ITERATIONS`) dengan pembatasan ukuran output tool (`16 KB`) agar konteks tetap ringkas.
+  - Menyediakan 6 *developer tools* bawaan yang terisolasi di dalam direktori workspace (`DARKDEV_WORKSPACE` / `workspaceRoot`): `list_dir`, `read_file`, `search_text`, `write_file`, `edit_file`, dan `run_command` (timeout 90 detik).
+- **Human-in-the-Loop Approval & Kontrol Eksekusi:**
+  - `AgentApprovalHub` mengelola konfirmasi **Izinkan / Tolak** (timeout 120 detik) melalui event `darkdev://agent-approval` untuk aksi mutatif (`write_file`, `edit_file`, `run_command`, dan `browser_run_js`).
+  - Tauri command baru: `set_agent_mode`, `agent_respond_approval`, dan `agent_cancel` untuk menghentikan eksekusi agent yang sedang berjalan.
+  - Memutar notifikasi suara akhir sesi (`assets/sfx/finish.wav`) secara otomatis saat agent selesai menggunakan tool.
+
+#### 2. Kontrol Browser & Otomasi YouTube (`src-tauri/src/browser.rs`, `src-tauri/src/actions.rs`, `src-tauri/src/agent.rs`)
+- **Modul Kontrol Browser macOS (`src-tauri/src/browser.rs`):**
+  - Mendukung **Google Chrome**, **Arc**, **Brave Browser**, **Microsoft Edge**, dan **Safari** via AppleScript + JavaScript dari Apple Events.
+  - Menambahkan 6 *browser tools* pada Native Agent Mode (total 12 tool): `browser_list_tabs`, `browser_read_page`, `browser_open_url`, `browser_switch_tab`, `browser_run_js`, dan `browser_play_youtube`.
+- **Perintah Lokal Cepat Browser & YouTube (`LocalAction::Browser`):**
+  - Mendukung perintah tab aktif: `tutup tab`, `close tab`, `reload tab`, `refresh halaman`, `muat ulang`.
+  - Mendukung kontrol YouTube lintas tab: `ganti lagu` / `next youtube`, `prev youtube`, `pause/play youtube`, serta `ganti lagu ke <judul>` / `putar lagu <judul> di youtube` yang otomatis memakai ulang tab YouTube yang sudah terbuka dan memutar video hasil pencarian pertama yang valid.
+- **Kontrol Media Terarah per Aplikasi (`MediaCommand::AppSpecific`):**
+  - Mendukung perintah spesifik untuk **Spotify** dan **Apple Music** via AppleScript (`pause spotify`, `play spotify`, `next spotify`, `prev apple music`, dll.) tanpa memengaruhi pemutaran media di browser.
+
+#### 3. Konteks Aplikasi Mendalam — Level 3 (`src-tauri/src/active_window.rs`, `src-tauri/src/state.rs`)
+- **Enrichment On-Demand (`enrich_level3_context`):**
+  - Membaca URL tab aktif browser (Chrome, Arc, Brave, Edge, Safari) dan judul lagu yang sedang diputar di Spotify / Apple Music secara *on-demand* saat prompt dikirim (tanpa polling background).
+  - Deteksi otomatis `meet.google.com` untuk menaikkan kategori aplikasi menjadi `meeting`.
+  - Setting persisten `deepAppContext` (default `false` / opt-in) dan Tauri command baru `set_deep_app_context`.
+
+#### 4. Screen Vision On-Demand — Level 4 (`src-tauri/src/vision.rs`, `src-tauri/src/ai.rs`, `src-tauri/src/lib.rs`)
+- **Analisis Layar Multimodal:**
+  - Hanya aktif ketika dipicu secara eksplisit oleh user (`lihat layar`, `cek layar`, `baca layar`, `analisa layar`, `lihat error ini`, `look at screen`, `check screen`, dll.).
+  - Mengambil tangkapan layar secara senyap, mengubah ukuran maksimal `1280px`, mengenkode sebagai JPEG base64 untuk input `inline_data` Gemini, dan langsung menghapus berkas sementara via RAII `TempFileGuard`.
+  - Pengecekan izin macOS *Screen Recording* via `CGPreflightScreenCaptureAccess`, disertai Tauri command baru: `get_screen_recording_permission`, `open_screen_recording_settings`, dan `set_screen_vision_enabled`.
+
+#### 5. Peningkatan UI Settings & Approval Panel (`src/index.html`, `src/main.ts`, `src/types.ts`)
+- Menambahkan pengaturan baru pada modal **Darkdev AI Settings**: toggle *Deep App Context (Level 3)*, toggle *Screen Vision (Level 4)* beserta status izin *Screen Recording* & tombol **Buka Settings**, toggle *Native Agent Mode*, serta input **Workspace Root**.
+- Menambahkan **Approval Panel** interaktif (badge tool, ringkasan, detail aksi, tombol **Izinkan** / **Tolak**) serta tombol **Stop Agent**.
+
+---
+
+### Diubah
+
+- **AI Chat Multimodal & Konteks Level 3 (`src-tauri/src/ai.rs`):**
+  - `ask_gemini` kini menerima parameter `image_jpeg_b64` untuk input gambar multimodal (Level 4) serta menyertakan informasi `url` dan `mediaTrack` (Level 3) pada `system_instruction`.
+- **Dependensi Async (`src-tauri/Cargo.toml`):**
+  - Mengaktifkan fitur `process` pada crate `tokio` untuk mendukung eksekusi perintah shell agent secara asynchronous dengan timeout.
+
+---
+
+### Privasi & Keamanan
+
+- **Workspace Sandboxing (`src-tauri/src/agent.rs`):** `resolve_workspace_path` menormalisasi path secara leksikal dan memblokir *directory traversal* (`../`) keluar dari direktori workspace.
+- **Sanitasi URL & Guard Tab Sensitif (`src-tauri/src/active_window.rs`, `src-tauri/src/browser.rs`):** Menghapus *query string* (`?...`) dan *fragment* (`#...`), menolak skema non-HTTP(S) (`javascript:`, `file:`), serta memblokir pembacaan konteks URL, DOM, dan eksekusi JS pada halaman login, OAuth, password manager, banking, maupun checkout.
+- **Guard Privasi Screen Vision (`src-tauri/src/vision.rs`):** Menolak pengambilan tangkapan layar secara otomatis saat aplikasi aktif adalah password manager atau judul window mengandung kata kunci sensitif.
+
+---
+
+### Verifikasi
+
+- `cargo test --manifest-path src-tauri/Cargo.toml`: **55/55 unit test lulus** (mencakup workspace sandboxing, deklarasi 12 tool agent & browser, sanitasi URL, validasi browser, guard privasi vision, serta parsing perintah browser, media, dan aplikasi).
+- `npm run build` (`tsc --noEmit && vite build`): kompilasi TypeScript dan bundling frontend sukses tanpa error.
+
+---
+
+## [2026-11-30]
 
 ### Ditambahkan
 
