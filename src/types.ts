@@ -175,5 +175,6 @@ export const EVENT_AGENT_RESULT = "darkdev://agent-result";
 export const EVENT_FOCUS_STATUS = "darkdev://focus-status";
 export const EVENT_ACTIVE_APP_CHANGED = "darkdev://active-app-changed";
 export const EVENT_AGENT_APPROVAL = "darkdev://agent-approval";
+export const EVENT_AI_CONFIG_CHANGED = "darkdev://ai-config-changed";
 export const EVENT_TERMINAL_OUTPUT = "darkdev://terminal-output";
 export const EVENT_TERMINAL_EXIT = "darkdev://terminal-exit";

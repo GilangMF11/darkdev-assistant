@@ -4,6 +4,7 @@ import { detectLanguage, highlightCode } from "./syntaxHighlight";
 import {
   AiConfig,
   CustomMacro,
+  EVENT_AI_CONFIG_CHANGED,
   EVENT_TERMINAL_EXIT,
   EVENT_TERMINAL_OUTPUT,
   GitFileStatus,
@@ -64,12 +65,31 @@ function stripAnsi(text: string): string {
 // Custom In-Page Modal (macOS WKWebView-safe replacement for prompt/confirm)
 // ============================================================================
 
+let activeModalCancel: (() => void) | null = null;
+
+function restoreStudioViewportAfterModal(): void {
+  window.scrollTo(0, 0);
+  document.documentElement.scrollTop = 0;
+  document.body.scrollTop = 0;
+  if (activeFilePath) {
+    const textarea = document.getElementById("editor-textarea");
+    if (textarea instanceof HTMLTextAreaElement && !textarea.disabled) {
+      textarea.focus({ preventScroll: true });
+    }
+    syncEditorVisuals();
+  }
+}
+
 function openPromptModal(
   title: string,
   desc: string,
   defaultValue = "",
   okLabel = "Simpan"
 ): Promise<string | null> {
+  if (activeModalCancel) {
+    activeModalCancel();
+  }
+
   return new Promise((resolve) => {
     const modal = document.getElementById("studio-modal");
     const form = document.getElementById("studio-modal-form");
@@ -89,13 +109,20 @@ function openPromptModal(
     inputEl.classList.remove("hidden");
     inputEl.value = defaultValue;
     okBtn.textContent = okLabel;
-    modal.classList.remove("hidden");
+    modal.style.display = "flex";
 
+    let closed = false;
     const cleanup = (val: string | null) => {
-      modal.classList.add("hidden");
+      if (closed) return;
+      closed = true;
+      activeModalCancel = null;
+      modal.style.display = "none";
+      inputEl.blur();
       form.removeEventListener("submit", onSubmit);
       cancelBtn.removeEventListener("click", onCancel);
-      window.removeEventListener("keydown", onKey);
+      modal.removeEventListener("click", onBackdropClick);
+      window.removeEventListener("keydown", onKey, true);
+      restoreStudioViewportAfterModal();
       resolve(val);
     };
 
@@ -103,20 +130,32 @@ function openPromptModal(
       e.preventDefault();
       cleanup(inputEl.value.trim() || null);
     };
-    const onCancel = () => cleanup(null);
+    const onCancel = (e?: Event) => {
+      e?.preventDefault();
+      cleanup(null);
+    };
+    const onBackdropClick = (e: MouseEvent) => {
+      if (e.target === modal) {
+        cleanup(null);
+      }
+    };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
+        e.stopPropagation();
         cleanup(null);
       }
     };
 
+    activeModalCancel = () => cleanup(null);
     form.addEventListener("submit", onSubmit);
     cancelBtn.addEventListener("click", onCancel);
-    window.addEventListener("keydown", onKey);
+    modal.addEventListener("click", onBackdropClick);
+    window.addEventListener("keydown", onKey, true);
 
     window.setTimeout(() => {
-      inputEl.focus();
+      if (closed) return;
+      inputEl.focus({ preventScroll: true });
       inputEl.select();
     }, 10);
   });
@@ -127,6 +166,10 @@ function openConfirmModal(
   desc: string,
   okLabel = "Lanjutkan"
 ): Promise<boolean> {
+  if (activeModalCancel) {
+    activeModalCancel();
+  }
+
   return new Promise((resolve) => {
     const modal = document.getElementById("studio-modal");
     const form = document.getElementById("studio-modal-form");
@@ -145,13 +188,19 @@ function openConfirmModal(
     descEl.textContent = desc;
     inputEl.classList.add("hidden");
     okBtn.textContent = okLabel;
-    modal.classList.remove("hidden");
+    modal.style.display = "flex";
 
+    let closed = false;
     const cleanup = (val: boolean) => {
-      modal.classList.add("hidden");
+      if (closed) return;
+      closed = true;
+      activeModalCancel = null;
+      modal.style.display = "none";
       form.removeEventListener("submit", onSubmit);
       cancelBtn.removeEventListener("click", onCancel);
-      window.removeEventListener("keydown", onKey);
+      modal.removeEventListener("click", onBackdropClick);
+      window.removeEventListener("keydown", onKey, true);
+      restoreStudioViewportAfterModal();
       resolve(val);
     };
 
@@ -159,18 +208,29 @@ function openConfirmModal(
       e.preventDefault();
       cleanup(true);
     };
-    const onCancel = () => cleanup(false);
+    const onCancel = (e?: Event) => {
+      e?.preventDefault();
+      cleanup(false);
+    };
+    const onBackdropClick = (e: MouseEvent) => {
+      if (e.target === modal) {
+        cleanup(false);
+      }
+    };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
+        e.stopPropagation();
         cleanup(false);
       }
     };
 
+    activeModalCancel = () => cleanup(false);
     form.addEventListener("submit", onSubmit);
     cancelBtn.addEventListener("click", onCancel);
-    window.addEventListener("keydown", onKey);
-    okBtn.focus();
+    modal.addEventListener("click", onBackdropClick);
+    window.addEventListener("keydown", onKey, true);
+    okBtn.focus({ preventScroll: true });
   });
 }
 
@@ -790,20 +850,32 @@ async function initTerminal(): Promise<void> {
 // 3. Multi-Provider AI Workspace Chat
 // ============================================================================
 
+function applyAiConfigToUi(cfg: AiConfig): void {
+  aiConfig = cfg;
+  const sel = document.getElementById("llm-provider-select") as HTMLSelectElement | null;
+  const modelInput = document.getElementById("llm-model-input") as HTMLInputElement | null;
+  const gemKey = document.getElementById("gemini-key-input") as HTMLInputElement | null;
+  const antKey = document.getElementById("anthropic-key-input") as HTMLInputElement | null;
+  const oaiKey = document.getElementById("openai-key-input") as HTMLInputElement | null;
+  const ollamaUrl = document.getElementById("ollama-url-input") as HTMLInputElement | null;
+  const wsInput = document.getElementById("studio-workspace-input") as HTMLInputElement | null;
+
+  const provider = cfg.llmProvider || "gemini";
+  if (sel) sel.value = provider;
+  if (modelInput) {
+    modelInput.value = provider === "gemini" ? cfg.geminiModel || "" : cfg.llmModel || "";
+  }
+  if (gemKey) gemKey.value = cfg.geminiApiKey || "";
+  if (antKey) antKey.value = cfg.anthropicApiKey || "";
+  if (oaiKey) oaiKey.value = cfg.openaiApiKey || "";
+  if (ollamaUrl) ollamaUrl.value = cfg.ollamaBaseUrl || "http://localhost:11434";
+  if (wsInput) wsInput.value = cfg.workspaceRoot || "";
+}
+
 async function loadAiProviderConfig(): Promise<void> {
   try {
-    aiConfig = await invoke<AiConfig>("get_ai_config");
-    const sel = document.getElementById("llm-provider-select") as HTMLSelectElement | null;
-    const modelInput = document.getElementById("llm-model-input") as HTMLInputElement | null;
-    const antKey = document.getElementById("anthropic-key-input") as HTMLInputElement | null;
-    const oaiKey = document.getElementById("openai-key-input") as HTMLInputElement | null;
-    const ollamaUrl = document.getElementById("ollama-url-input") as HTMLInputElement | null;
-
-    if (sel) sel.value = aiConfig.llmProvider || "gemini";
-    if (modelInput) modelInput.value = aiConfig.llmModel || "";
-    if (antKey) antKey.value = aiConfig.anthropicApiKey || "";
-    if (oaiKey) oaiKey.value = aiConfig.openaiApiKey || "";
-    if (ollamaUrl) ollamaUrl.value = aiConfig.ollamaBaseUrl || "http://localhost:11434";
+    const cfg = await invoke<AiConfig>("get_ai_config");
+    applyAiConfigToUi(cfg);
   } catch (err) {
     showToast(`Gagal memuat konfigurasi AI: ${String(err)}`, true);
   }
@@ -1306,29 +1378,68 @@ async function bootstrap(): Promise<void> {
     drawer.classList.toggle("grid");
   });
 
+  // Sync model input when switching provider dropdown
+  document.getElementById("llm-provider-select")?.addEventListener("change", () => {
+    const sel = document.getElementById("llm-provider-select") as HTMLSelectElement | null;
+    const modelInput = document.getElementById("llm-model-input") as HTMLInputElement | null;
+    if (!sel || !modelInput || !aiConfig) return;
+    modelInput.value =
+      sel.value === "gemini" ? aiConfig.geminiModel || "" : aiConfig.llmModel || "";
+  });
+
   document.getElementById("save-llm-btn")?.addEventListener("click", async () => {
     if (!aiConfig) await loadAiProviderConfig();
     if (!aiConfig) return;
     const sel = document.getElementById("llm-provider-select") as HTMLSelectElement;
     const modelInput = document.getElementById("llm-model-input") as HTMLInputElement;
+    const gemKey = document.getElementById("gemini-key-input") as HTMLInputElement;
     const antKey = document.getElementById("anthropic-key-input") as HTMLInputElement;
     const oaiKey = document.getElementById("openai-key-input") as HTMLInputElement;
     const ollamaUrl = document.getElementById("ollama-url-input") as HTMLInputElement;
+    const wsInput = document.getElementById("studio-workspace-input") as HTMLInputElement;
+
+    const provider = sel.value;
+    const modelVal = modelInput.value.trim();
 
     try {
-      aiConfig = await invoke<AiConfig>("save_ai_config", {
+      const saved = await invoke<AiConfig>("save_ai_config", {
         config: {
           ...aiConfig,
-          llmProvider: sel.value,
-          llmModel: modelInput.value.trim(),
+          llmProvider: provider,
+          geminiModel: provider === "gemini" && modelVal ? modelVal : aiConfig.geminiModel,
+          llmModel: provider === "gemini" ? aiConfig.llmModel ?? "" : modelVal,
+          geminiApiKey: gemKey.value.trim(),
           anthropicApiKey: antKey.value.trim(),
           openaiApiKey: oaiKey.value.trim(),
           ollamaBaseUrl: ollamaUrl.value.trim() || "http://localhost:11434",
+          workspaceRoot: wsInput.value.trim(),
         },
       });
-      showToast(`Konfigurasi AI disimpan (${aiConfig.llmProvider})`);
+      applyAiConfigToUi(saved);
+      showToast(`Konfigurasi AI & Settings disinkronkan (${saved.llmProvider})`);
     } catch (err) {
       showToast(String(err), true);
+    }
+  });
+
+  // Live sync when Settings are saved from the main Pet Settings modal or Studio
+  await listen<AiConfig>(EVENT_AI_CONFIG_CHANGED, async (event) => {
+    const prevWorkspace = aiConfig?.workspaceRoot ?? "";
+    const nextCfg = event.payload;
+    applyAiConfigToUi(nextCfg);
+
+    if (nextCfg.workspaceRoot && nextCfg.workspaceRoot !== prevWorkspace) {
+      openTabs.clear();
+      expandedDirs.clear();
+      activateEditorTab(null);
+      await refreshWorkspace();
+      try {
+        const st = await invoke<TerminalStatus>("terminal_start", { cwd: nextCfg.workspaceRoot });
+        updateTerminalBadge(st);
+      } catch {
+        // ignore if workspace path is invalid
+      }
+      showToast(`Workspace diperbarui dari Settings: ${nextCfg.workspaceRoot}`);
     }
   });
 

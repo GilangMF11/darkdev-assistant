@@ -378,6 +378,8 @@ function setupSettingsPanel(): {
     syncUiInteractive();
   };
 
+  let lastLoadedAiConfig: AiConfig | null = null;
+
   const openSettings = async () => {
     if (!panel) return;
     try {
@@ -385,6 +387,7 @@ function setupSettingsPanel(): {
         invoke<AiConfig>("get_ai_config"),
         invoke<PetSettings>("get_settings"),
       ]);
+      lastLoadedAiConfig = cfg;
       if (modelInput instanceof HTMLInputElement) {
         modelInput.value = cfg.geminiModel;
       }
@@ -442,6 +445,12 @@ function setupSettingsPanel(): {
   panel?.addEventListener("submit", async (event) => {
     event.preventDefault();
     const config: AiConfig = {
+      ...(lastLoadedAiConfig ?? {
+        llmProvider: "gemini",
+        anthropicApiKey: "",
+        ollamaBaseUrl: "http://localhost:11434",
+        llmModel: "",
+      }),
       geminiModel:
         modelInput instanceof HTMLInputElement ? modelInput.value.trim() : "",
       geminiApiKey:
@@ -461,7 +470,7 @@ function setupSettingsPanel(): {
     };
 
     try {
-      await invoke("save_ai_config", { config });
+      lastLoadedAiConfig = await invoke<AiConfig>("save_ai_config", { config });
       if (windowTitleToggle instanceof HTMLInputElement) {
         await invoke("set_window_title_context", {
           enabled: windowTitleToggle.checked,

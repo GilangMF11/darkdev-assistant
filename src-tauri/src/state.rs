@@ -15,6 +15,7 @@ pub const EVENT_AGENT_RESULT: &str = "darkdev://agent-result";
 pub const EVENT_FOCUS_STATUS: &str = "darkdev://focus-status";
 pub const EVENT_ACTIVE_APP_CHANGED: &str = "darkdev://active-app-changed";
 pub const EVENT_AGENT_APPROVAL: &str = "darkdev://agent-approval";
+pub const EVENT_AI_CONFIG_CHANGED: &str = "darkdev://ai-config-changed";
 
 /// Default idle timeout before Darkdev falls asleep (15 minutes per PRD).
 pub const DEFAULT_AUTO_SLEEP_SECS: u64 = 15 * 60;

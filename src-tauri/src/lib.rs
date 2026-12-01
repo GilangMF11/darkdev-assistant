@@ -24,8 +24,8 @@ use crate::memory::{new_shared_chat_memory, SharedChatMemory};
 use crate::server::{ChatResponsePayload, ServerHub};
 use crate::state::{
     new_shared_state, PetSettings, PetState, SharedAppState, StateChangedPayload,
-    EVENT_CHAT_RESPONSE, EVENT_FACING_CHANGED, EVENT_SETTINGS_CHANGED, EVENT_STATE_CHANGED,
-    EVENT_TOGGLE_PROMPT,
+    EVENT_AI_CONFIG_CHANGED, EVENT_CHAT_RESPONSE, EVENT_FACING_CHANGED, EVENT_SETTINGS_CHANGED,
+    EVENT_STATE_CHANGED, EVENT_TOGGLE_PROMPT,
 };
 use crate::terminal::{new_shared_terminal_manager, SharedTerminalManager, TerminalStatus};
 use crate::workspace::{GitFileStatus, WorkspaceEntry, WorkspaceInfo};
@@ -210,10 +210,21 @@ fn save_ai_config(
     config: platform::AiConfig,
 ) -> Result<platform::AiConfig, String> {
     let saved = platform::save_ai_config(&app, &config)?;
+    let _ = app.emit(EVENT_AI_CONFIG_CHANGED, saved.clone());
+    let active_model = if saved.llm_provider == "gemini" {
+        saved.gemini_model.as_str()
+    } else if !saved.llm_model.is_empty() {
+        saved.llm_model.as_str()
+    } else {
+        saved.llm_provider.as_str()
+    };
     let _ = app.emit(
         EVENT_CHAT_RESPONSE,
         ChatResponsePayload {
-            text: format!("Pengaturan AI disimpan! Model: {}", saved.gemini_model),
+            text: format!(
+                "Pengaturan AI disimpan! ({} · {})",
+                saved.llm_provider, active_model
+            ),
             duration_ms: 4000,
         },
     );

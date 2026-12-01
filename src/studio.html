@@ -488,19 +488,19 @@
                 </label>
               </div>
 
-              <!-- Collapsible Provider Keys & Ollama URL -->
+              <!-- Collapsible Provider Keys, Workspace Root & Ollama URL (synced with Darkdev Settings) -->
               <div id="llm-keys-drawer" class="hidden grid-cols-1 gap-2 rounded-lg border border-slate-800 bg-slate-950/70 p-2 md:grid-cols-3">
                 <div>
-                  <label class="mb-0.5 block text-[10px] text-slate-400">Anthropic API Key</label>
+                  <label class="mb-0.5 block text-[10px] text-slate-300">Gemini API Key</label>
                   <input
-                    id="anthropic-key-input"
+                    id="gemini-key-input"
                     type="password"
-                    placeholder="sk-ant-..."
+                    placeholder="AIza..."
                     class="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-100 outline-none focus:border-cyan-400"
                   />
                 </div>
                 <div>
-                  <label class="mb-0.5 block text-[10px] text-slate-400">OpenAI API Key</label>
+                  <label class="mb-0.5 block text-[10px] text-slate-300">OpenAI API Key</label>
                   <input
                     id="openai-key-input"
                     type="password"
@@ -509,11 +509,29 @@
                   />
                 </div>
                 <div>
-                  <label class="mb-0.5 block text-[10px] text-slate-400">Ollama Base URL</label>
+                  <label class="mb-0.5 block text-[10px] text-slate-300">Anthropic API Key</label>
+                  <input
+                    id="anthropic-key-input"
+                    type="password"
+                    placeholder="sk-ant-..."
+                    class="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-100 outline-none focus:border-cyan-400"
+                  />
+                </div>
+                <div>
+                  <label class="mb-0.5 block text-[10px] text-slate-300">Ollama Base URL</label>
                   <input
                     id="ollama-url-input"
                     type="text"
                     placeholder="http://localhost:11434"
+                    class="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-[11px] text-slate-100 outline-none focus:border-cyan-400"
+                  />
+                </div>
+                <div class="md:col-span-2">
+                  <label class="mb-0.5 block text-[10px] text-slate-300">Workspace Root (sinkron dengan Settings)</label>
+                  <input
+                    id="studio-workspace-input"
+                    type="text"
+                    placeholder="/path/to/workspace"
                     class="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-[11px] text-slate-100 outline-none focus:border-cyan-400"
                   />
                 </div>
@@ -705,7 +723,8 @@
     <!-- Custom In-Page Modal (replaces native window.prompt / window.confirm for macOS WKWebView compatibility) -->
     <div
       id="studio-modal"
-      class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-xs"
+      style="display: none;"
+      class="fixed inset-0 z-50 items-center justify-center bg-slate-950/80"
     >
       <form
         id="studio-modal-form"
