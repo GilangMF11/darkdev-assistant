@@ -615,11 +615,21 @@
                 id="git-review-box"
                 class="hidden space-y-1.5 rounded-lg border border-fuchsia-500/40 bg-slate-950/90 p-2.5"
               >
-                <div class="flex items-center justify-between">
+                <div class="flex items-center justify-between gap-2">
                   <span class="text-[11px] font-semibold text-fuchsia-300">AI Pre-Push Code Review</span>
-                  <button id="git-review-close-btn" type="button" class="btn-neutral rounded px-1.5 py-0.5 text-[10px]">
-                    Tutup
-                  </button>
+                  <div class="flex items-center gap-1.5">
+                    <button
+                      id="git-review-fix-agent-btn"
+                      type="button"
+                      disabled
+                      class="btn-success rounded px-2.5 py-0.5 text-[10px]"
+                    >
+                      Perbaiki dengan AI Agent
+                    </button>
+                    <button id="git-review-close-btn" type="button" class="btn-neutral rounded px-1.5 py-0.5 text-[10px]">
+                      Tutup
+                    </button>
+                  </div>
                 </div>
                 <div
                   id="git-review-content"

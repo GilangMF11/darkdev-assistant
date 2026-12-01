@@ -1719,10 +1719,25 @@ async function bootstrap(): Promise<void> {
   });
 
   const gitAiReviewBtn = document.getElementById("git-ai-review-btn") as HTMLButtonElement | null;
+  const gitReviewFixBtn = document.getElementById("git-review-fix-agent-btn") as HTMLButtonElement | null;
   const gitReviewBox = document.getElementById("git-review-box");
   const gitReviewContent = document.getElementById("git-review-content");
+  let latestGitReviewText = "";
+
   document.getElementById("git-review-close-btn")?.addEventListener("click", () => {
     gitReviewBox?.classList.add("hidden");
+  });
+  gitReviewFixBtn?.addEventListener("click", () => {
+    if (!latestGitReviewText.trim()) {
+      showToast("Jalankan AI Review Diff terlebih dahulu.", true);
+      return;
+    }
+    const agentToggle = document.getElementById("use-agent-mode") as HTMLInputElement | null;
+    if (agentToggle) agentToggle.checked = true;
+    triggerChatPromptImmediately(
+      `Berdasarkan hasil AI Pre-Push Code Review berikut, tolong perbaiki temuan bug, edge case, atau masalah keamanan secara langsung pada file terkait di workspace (baca file terkait terlebih dahulu sebelum mengedit):\n\n${latestGitReviewText}`
+    );
+    showToast("Mengirim temuan review ke Native AI Agent...");
   });
   gitAiReviewBtn?.addEventListener("click", async () => {
     const provider =
@@ -1730,11 +1745,15 @@ async function bootstrap(): Promise<void> {
     if (!gitReviewBox || !gitReviewContent) return;
     gitAiReviewBtn.disabled = true;
     gitAiReviewBtn.textContent = "Mereview...";
+    if (gitReviewFixBtn) gitReviewFixBtn.disabled = true;
+    latestGitReviewText = "";
     gitReviewBox.classList.remove("hidden");
     gitReviewContent.textContent = "AI sedang melakukan Pre-Push Code Review terhadap git diff...";
     try {
       const review = await invoke<string>("workspace_git_review_diff", { provider });
+      latestGitReviewText = review;
       gitReviewContent.textContent = review;
+      if (gitReviewFixBtn) gitReviewFixBtn.disabled = false;
       showToast("AI Pre-Push Code Review selesai.");
     } catch (err) {
       gitReviewContent.textContent = `Error: ${String(err)}`;
