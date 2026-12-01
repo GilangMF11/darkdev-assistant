@@ -768,6 +768,12 @@ function setupContextMenu(
         return;
       }
 
+      if (target.id === "open-studio-btn") {
+        closeMenu();
+        void invoke("open_studio_window");
+        return;
+      }
+
       if (target.id === "test-voice-btn") {
         closeMenu();
         void invoke("test_cat_voice", { text: null });

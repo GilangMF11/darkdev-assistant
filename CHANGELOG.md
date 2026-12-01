@@ -45,6 +45,13 @@ Format mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id-ID/1.1
 - Menambahkan pengaturan baru pada modal **Darkdev AI Settings**: toggle *Deep App Context (Level 3)*, toggle *Screen Vision (Level 4)* beserta status izin *Screen Recording* & tombol **Buka Settings**, toggle *Native Agent Mode*, serta input **Workspace Root**.
 - Menambahkan **Approval Panel** interaktif (badge tool, ringkasan, detail aksi, tombol **Izinkan** / **Tolak**) serta tombol **Stop Agent**.
 
+#### 6. Darkdev Studio — Workbench Terpisah (`src/studio.html`, `src/studio.ts`, `src-tauri/src/terminal.rs`, `src-tauri/src/workspace.rs`, `src-tauri/src/macros.rs`)
+- **Window Resizable Terpisah (`open_studio_window`):** Dapat dibuka dari menu klik kanan pet (**Darkdev Studio**) maupun system tray (**Open Darkdev Studio...**) agar window pet 340×360 tetap ringkas.
+- **Integrasi Terminal Interaktif (`terminal.rs`):** Sesi shell CLI real-time dengan streaming output via event `darkdev://terminal-output` & `darkdev://terminal-exit`, riwayat perintah (`ArrowUp`/`ArrowDown`), tombol `Start / Restart`, `Stop`, dan `Clear`.
+- **Manajemen Workspace, Editor & Git Diff (`workspace.rs`):** File explorer pohon direktori dengan fitur buat file/folder, edit & simpan (`Cmd/Ctrl+S`), hapus file, daftar *Git Changes*, serta penampil **Git Diff** berwarna.
+- **AI Workspace Chat Multi-Provider (`ai.rs`, `platform.rs`):** Mendukung **Gemini**, **OpenAI**, **Anthropic (Claude)**, dan **Ollama (Lokal)** lengkap dengan injeksi otomatis struktur workspace, ringkasan simbol kode, dan konten file yang sedang dibuka.
+- **Ekosistem Macro & Shortcut Kustom (`macros.rs`):** Menyimpan perintah rutin (`macros.json`, bawaan: *Cargo Test*, *Frontend Build*, *Git Status*, *Git Push*) beserta pintasan keyboard (`Cmd+Shift+1..4`) yang langsung bisa dijalankan di terminal.
+
 ---
 
 ### Diubah
@@ -66,8 +73,8 @@ Format mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id-ID/1.1
 
 ### Verifikasi
 
-- `cargo test --manifest-path src-tauri/Cargo.toml`: **55/55 unit test lulus** (mencakup workspace sandboxing, deklarasi 12 tool agent & browser, sanitasi URL, validasi browser, guard privasi vision, serta parsing perintah browser, media, dan aplikasi).
-- `npm run build` (`tsc --noEmit && vite build`): kompilasi TypeScript dan bundling frontend sukses tanpa error.
+- `cargo test --manifest-path src-tauri/Cargo.toml`: **60/60 unit test lulus** (mencakup workspace sandboxing, deklarasi 12 tool agent & browser, sanitasi URL, validasi browser, guard privasi vision, terminal, file explorer, multi-provider LLM, macros, serta parsing perintah browser, media, dan aplikasi).
+- `npm run build` (`tsc --noEmit && vite build`): kompilasi TypeScript dan bundling multi-page frontend (`index.html` & `studio.html`) sukses tanpa error.
 
 ---
 

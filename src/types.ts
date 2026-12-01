@@ -94,6 +94,59 @@ export interface AiConfig {
   openaiApiKey: string;
   ttsVoice: string;
   workspaceRoot: string;
+  llmProvider?: string;
+  anthropicApiKey?: string;
+  ollamaBaseUrl?: string;
+  llmModel?: string;
+}
+
+export interface TerminalStatus {
+  running: boolean;
+  sessionId?: number | null;
+  cwd: string;
+  shell: string;
+}
+
+export interface TerminalOutputPayload {
+  sessionId: number;
+  stream: "stdout" | "stderr" | "input" | "system";
+  data: string;
+}
+
+export interface WorkspaceInfo {
+  root: string;
+  gitBranch?: string | null;
+  isGitRepo: boolean;
+}
+
+export interface WorkspaceEntry {
+  name: string;
+  path: string;
+  isDir: boolean;
+  size: number;
+  extension?: string | null;
+}
+
+export interface GitFileStatus {
+  status: string;
+  path: string;
+}
+
+export interface CustomMacro {
+  id: string;
+  name: string;
+  command: string;
+  shortcut: string;
+  description: string;
+  runInTerminal: boolean;
+}
+
+export interface MacroRunResult {
+  id: string;
+  name: string;
+  exitCode: number;
+  output: string;
+  sentToTerminal: boolean;
 }
 
 export interface SpriteSheetEntry {
@@ -122,3 +175,5 @@ export const EVENT_AGENT_RESULT = "darkdev://agent-result";
 export const EVENT_FOCUS_STATUS = "darkdev://focus-status";
 export const EVENT_ACTIVE_APP_CHANGED = "darkdev://active-app-changed";
 export const EVENT_AGENT_APPROVAL = "darkdev://agent-approval";
+export const EVENT_TERMINAL_OUTPUT = "darkdev://terminal-output";
+export const EVENT_TERMINAL_EXIT = "darkdev://terminal-exit";
