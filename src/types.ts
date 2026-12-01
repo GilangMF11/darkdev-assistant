@@ -14,6 +14,10 @@ export interface PetSettings {
   deepAppContext: boolean;
   screenVisionEnabled: boolean;
   agentMode: boolean;
+  proactiveReactions: boolean;
+  studioTheme: "cyber-cyan" | "matrix-emerald" | "synthwave-violet" | "amber-forge" | string;
+  petSkin: "classic" | "neon-pink" | "emerald-hacker" | "gold-dev" | string;
+  petAccessory: "none" | "glasses" | "crown" | "headphones" | "halo" | string;
 }
 
 export interface ApprovalRequestPayload {

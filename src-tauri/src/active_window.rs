@@ -662,35 +662,153 @@ pub fn get_frontmost_app(_include_window_title: bool) -> Option<ActiveApp> {
     None
 }
 
-/// Spawns a lightweight background thread that tracks the active desktop application
-/// and emits `darkdev://active-app-changed` whenever the user switches apps or (in Level 2) window titles.
-pub fn spawn_active_window_monitor(app: AppHandle, shared_state: SharedAppState) {
-    std::thread::spawn(move || loop {
-        let include_title = shared_state
-            .lock()
-            .map(|guard| guard.settings().window_title_context)
-            .unwrap_or(false);
+/// Continuous coding duration before Darkdev suggests a short eye/water break (50 minutes).
+pub const CODING_BREAK_REMINDER_SECS: u64 = 50 * 60;
+/// Non-coding gap that resets the continuous coding timer (3 minutes).
+const CODING_BREAK_RESET_SECS: u64 = 3 * 60;
+/// Minimum cooldown between meeting-start proactive reactions (10 minutes).
+const MEETING_REACTION_COOLDOWN_SECS: u64 = 10 * 60;
 
-        if let Some(detected) = get_frontmost_app(include_title) {
-            if !is_self_app(&detected.name, detected.bundle_id.as_deref(), detected.pid) {
-                let next = if is_sensitive_app(&detected.name, detected.bundle_id.as_deref()) {
-                    None
-                } else {
-                    Some(detected)
-                };
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProactiveReaction {
+    MeetingStarted(String),
+    CodingBreakReminder,
+}
 
-                let changed = shared_state
-                    .lock()
-                    .map(|mut guard| guard.set_active_app(next.clone()))
-                    .unwrap_or(false);
+/// Tracks desktop activity transitions for proactive pet notifications.
+pub struct ProactiveTracker {
+    last_category: Option<AppCategory>,
+    last_meeting_alert: Option<std::time::Instant>,
+    coding_started_at: Option<std::time::Instant>,
+    coding_paused_at: Option<std::time::Instant>,
+    last_break_alert: Option<std::time::Instant>,
+}
 
-                if changed {
-                    let _ = app.emit(EVENT_ACTIVE_APP_CHANGED, next);
-                }
+impl Default for ProactiveTracker {
+    fn default() -> Self {
+        Self {
+            last_category: None,
+            last_meeting_alert: None,
+            coding_started_at: None,
+            coding_paused_at: None,
+            last_break_alert: None,
+        }
+    }
+}
+
+impl ProactiveTracker {
+    pub fn observe(
+        &mut self,
+        now: std::time::Instant,
+        app: Option<&ActiveApp>,
+    ) -> Option<ProactiveReaction> {
+        let category = app.map(|a| a.category);
+        let prev = self.last_category;
+        self.last_category = category;
+
+        // 1. Meeting started transition
+        if category == Some(AppCategory::Meeting) && prev != Some(AppCategory::Meeting) {
+            let cooled_down = self
+                .last_meeting_alert
+                .map(|t| now.duration_since(t) >= Duration::from_secs(MEETING_REACTION_COOLDOWN_SECS))
+                .unwrap_or(true);
+            if cooled_down {
+                self.last_meeting_alert = Some(now);
+                let name = app.map(|a| a.name.clone()).unwrap_or_else(|| "Meeting".to_string());
+                return Some(ProactiveReaction::MeetingStarted(name));
             }
         }
 
-        std::thread::sleep(Duration::from_millis(ACTIVE_APP_POLL_INTERVAL_MS));
+        // 2. Continuous coding break reminder
+        if category == Some(AppCategory::Coding) {
+            self.coding_paused_at = None;
+            let start = *self.coding_started_at.get_or_insert(now);
+            let elapsed = now.duration_since(start);
+            let cooled_down = self
+                .last_break_alert
+                .map(|t| now.duration_since(t) >= Duration::from_secs(CODING_BREAK_REMINDER_SECS))
+                .unwrap_or(true);
+
+            if elapsed >= Duration::from_secs(CODING_BREAK_REMINDER_SECS) && cooled_down {
+                self.last_break_alert = Some(now);
+                self.coding_started_at = Some(now);
+                return Some(ProactiveReaction::CodingBreakReminder);
+            }
+        } else if self.coding_started_at.is_some() {
+            let paused = *self.coding_paused_at.get_or_insert(now);
+            if now.duration_since(paused) >= Duration::from_secs(CODING_BREAK_RESET_SECS) {
+                self.coding_started_at = None;
+                self.coding_paused_at = None;
+            }
+        }
+
+        None
+    }
+}
+
+/// Spawns a lightweight background thread that tracks the active desktop application
+/// and emits `darkdev://active-app-changed` whenever the user switches apps or (in Level 2) window titles,
+/// plus triggers proactive contextual reactions when enabled.
+pub fn spawn_active_window_monitor(app: AppHandle, shared_state: SharedAppState) {
+    std::thread::spawn(move || {
+        let mut tracker = ProactiveTracker::default();
+        loop {
+            let (include_title, proactive_enabled) = shared_state
+                .lock()
+                .map(|guard| {
+                    let s = guard.settings();
+                    (s.window_title_context, s.proactive_reactions)
+                })
+                .unwrap_or((false, true));
+
+            if let Some(detected) = get_frontmost_app(include_title) {
+                if !is_self_app(&detected.name, detected.bundle_id.as_deref(), detected.pid) {
+                    let next = if is_sensitive_app(&detected.name, detected.bundle_id.as_deref()) {
+                        None
+                    } else {
+                        Some(detected)
+                    };
+
+                    let changed = shared_state
+                        .lock()
+                        .map(|mut guard| guard.set_active_app(next.clone()))
+                        .unwrap_or(false);
+
+                    if changed {
+                        let _ = app.emit(EVENT_ACTIVE_APP_CHANGED, next.clone());
+                    }
+
+                    if proactive_enabled {
+                        if let Some(reaction) =
+                            tracker.observe(std::time::Instant::now(), next.as_ref())
+                        {
+                            let (msg, sfx) = match reaction {
+                                ProactiveReaction::MeetingStarted(app_name) => (
+                                    format!(
+                                        "Meow! Meeting dimulai di {app_name} — aku bakal tenang dulu ya. Semangat!"
+                                    ),
+                                    crate::audio::voice_fx::CatSfx::Purr,
+                                ),
+                                ProactiveReaction::CodingBreakReminder => (
+                                    "Meow! Sudah 50 menit coding terus-terusan. Istirahat mata & minum air dulu yuk!"
+                                        .to_string(),
+                                    crate::audio::voice_fx::CatSfx::Mew,
+                                ),
+                            };
+                            crate::trigger_proactive_reaction(
+                                &app,
+                                &shared_state,
+                                msg,
+                                sfx,
+                                false,
+                            );
+                        }
+                    }
+                }
+            }
+
+            std::thread::sleep(Duration::from_millis(ACTIVE_APP_POLL_INTERVAL_MS));
+        }
     });
 }
 
@@ -788,5 +906,44 @@ mod tests {
             None
         );
         assert_eq!(sanitize_url_for_context("chrome://settings"), None);
+    }
+
+    #[test]
+    fn proactive_tracker_detects_meeting_and_coding_break() {
+        let mut tracker = ProactiveTracker::default();
+        let t0 = std::time::Instant::now();
+        let coding_app = ActiveApp {
+            name: "Visual Studio Code".to_string(),
+            bundle_id: None,
+            pid: 1,
+            category: AppCategory::Coding,
+            window_title: None,
+            url: None,
+            media_track: None,
+        };
+        let meeting_app = ActiveApp {
+            name: "Zoom".to_string(),
+            bundle_id: None,
+            pid: 2,
+            category: AppCategory::Meeting,
+            window_title: None,
+            url: None,
+            media_track: None,
+        };
+
+        assert_eq!(tracker.observe(t0, Some(&coding_app)), None);
+        assert_eq!(
+            tracker.observe(t0 + Duration::from_secs(CODING_BREAK_REMINDER_SECS + 1), Some(&coding_app)),
+            Some(ProactiveReaction::CodingBreakReminder)
+        );
+        assert_eq!(
+            tracker.observe(t0 + Duration::from_secs(CODING_BREAK_REMINDER_SECS + 5), Some(&meeting_app)),
+            Some(ProactiveReaction::MeetingStarted("Zoom".to_string()))
+        );
+        // Cooldown prevents duplicate meeting spam immediately after
+        assert_eq!(
+            tracker.observe(t0 + Duration::from_secs(CODING_BREAK_REMINDER_SECS + 10), Some(&meeting_app)),
+            None
+        );
     }
 }

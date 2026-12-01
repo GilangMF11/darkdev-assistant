@@ -17,6 +17,56 @@ export interface RenderParams {
   timeSec: number;
   facing: FacingDirection;
   amplitude: number; // 0.0 - 1.0 for lip-sync in TALKING state
+  petSkin?: string;
+  petAccessory?: string;
+}
+
+interface SkinPalette {
+  accent: string;
+  accentRgb: string;
+  hoodieFill: string;
+  hoodieStroke: string;
+  headFill: string;
+  earInner: string;
+}
+
+const SKIN_PALETTES: Record<string, SkinPalette> = {
+  classic: {
+    accent: "#00e5ff",
+    accentRgb: "0, 229, 255",
+    hoodieFill: "#161b26",
+    hoodieStroke: "#293548",
+    headFill: "#0f141e",
+    earInner: "#1e293b",
+  },
+  "neon-pink": {
+    accent: "#f472b6",
+    accentRgb: "244, 114, 182",
+    hoodieFill: "#251433",
+    hoodieStroke: "#5b21b6",
+    headFill: "#190d24",
+    earInner: "#3b1752",
+  },
+  "emerald-hacker": {
+    accent: "#34d399",
+    accentRgb: "52, 211, 153",
+    hoodieFill: "#0d241c",
+    hoodieStroke: "#065f46",
+    headFill: "#081913",
+    earInner: "#134e4a",
+  },
+  "gold-dev": {
+    accent: "#fbbf24",
+    accentRgb: "251, 191, 36",
+    hoodieFill: "#261d0f",
+    hoodieStroke: "#92400e",
+    headFill: "#1a130a",
+    earInner: "#451a03",
+  },
+};
+
+function getSkinPalette(skin?: string): SkinPalette {
+  return (skin && SKIN_PALETTES[skin]) || SKIN_PALETTES.classic!;
 }
 
 function loadImage(src: string): Promise<HTMLImageElement | null> {
@@ -126,8 +176,9 @@ export class SpriteAnimator {
 
   private renderProceduralDarkdev(
     ctx: CanvasRenderingContext2D,
-    { state, timeSec, facing, amplitude }: RenderParams,
+    { state, timeSec, facing, amplitude, petSkin, petAccessory }: RenderParams,
   ): void {
+    const palette = getSkinPalette(petSkin);
     const cx = LOGICAL_SIZE / 2;
     const isSleep = state === "sleep";
     const isWorking = state === "working";
@@ -153,8 +204,8 @@ export class SpriteAnimator {
     // Holographic aura under Darkdev
     const auraAlpha = isSleep ? 0.14 : isWorking ? 0.45 : 0.32;
     const auraGrad = ctx.createRadialGradient(cx, cy + 56, 4, cx, cy + 56, 58);
-    auraGrad.addColorStop(0, `rgba(0, 229, 255, ${auraAlpha})`);
-    auraGrad.addColorStop(1, "rgba(0, 229, 255, 0)");
+    auraGrad.addColorStop(0, `rgba(${palette.accentRgb}, ${auraAlpha})`);
+    auraGrad.addColorStop(1, `rgba(${palette.accentRgb}, 0)`);
     ctx.fillStyle = auraGrad;
     ctx.beginPath();
     ctx.ellipse(cx, cy + 56, 58, 16, 0, 0, Math.PI * 2);
@@ -169,7 +220,7 @@ export class SpriteAnimator {
         const px = cx - 64 + ((i * 37) % 128);
         const py = cy + 28 - phase * 92;
         const alpha = Math.sin(phase * Math.PI) * (isWorking ? 0.75 : 0.45);
-        ctx.fillStyle = `rgba(0, 229, 255, ${alpha.toFixed(2)})`;
+        ctx.fillStyle = `rgba(${palette.accentRgb}, ${alpha.toFixed(2)})`;
         ctx.fillText(i % 2 === 0 ? "1" : "0", px, py);
       }
     }
@@ -178,7 +229,7 @@ export class SpriteAnimator {
     const tailFreq = isDragging ? 12 : isWorking ? 5 : isSleep ? 1.2 : 2.8;
     const tailAmp = isSleep ? 3 : isDragging ? 12 : 9;
     const tailSwing = Math.sin(timeSec * tailFreq) * tailAmp;
-    ctx.strokeStyle = "#111827";
+    ctx.strokeStyle = palette.headFill;
     ctx.lineWidth = 10;
     ctx.lineCap = "round";
     ctx.beginPath();
@@ -198,7 +249,7 @@ export class SpriteAnimator {
     // Dangling paws when DRAGGING
     if (isDragging) {
       const pawSwing = Math.sin(timeSec * 12) * 8;
-      ctx.fillStyle = "#0f141e";
+      ctx.fillStyle = palette.headFill;
       ctx.beginPath();
       ctx.ellipse(cx - 20 + pawSwing, cy + 72, 10, 14, 0.25, 0, Math.PI * 2);
       ctx.ellipse(cx + 20 - pawSwing, cy + 72, 10, 14, -0.25, 0, Math.PI * 2);
@@ -206,8 +257,8 @@ export class SpriteAnimator {
     }
 
     // Dark Hoodie Body
-    ctx.fillStyle = "#161b26";
-    ctx.strokeStyle = "#293548";
+    ctx.fillStyle = palette.hoodieFill;
+    ctx.strokeStyle = palette.hoodieStroke;
     ctx.lineWidth = 2;
     ctx.beginPath();
     const bodyHeight = isSleep ? 48 : 58;
@@ -215,10 +266,10 @@ export class SpriteAnimator {
     ctx.fill();
     ctx.stroke();
 
-    // Glowing Cyan Circuit Logo on Hoodie
-    ctx.strokeStyle = isSleep ? "rgba(0, 229, 255, 0.35)" : "#00e5ff";
+    // Glowing Circuit Logo on Hoodie
+    ctx.strokeStyle = isSleep ? `rgba(${palette.accentRgb}, 0.35)` : palette.accent;
     ctx.lineWidth = 2;
-    ctx.shadowColor = "#00e5ff";
+    ctx.shadowColor = palette.accent;
     ctx.shadowBlur = isSleep ? 2 : 8;
     ctx.beginPath();
     ctx.moveTo(cx - 12, cy + 30);
@@ -237,7 +288,7 @@ export class SpriteAnimator {
     const earTwitch = isTalking ? Math.sin(timeSec * 10) * 3 : 0;
 
     // Cat Ears
-    ctx.fillStyle = "#0f141e";
+    ctx.fillStyle = palette.headFill;
     ctx.beginPath();
     ctx.moveTo(cx - 38, cy - 24);
     ctx.lineTo(cx - 46 - earTwitch, cy - 64);
@@ -253,7 +304,7 @@ export class SpriteAnimator {
     ctx.fill();
 
     // Inner Ears
-    ctx.fillStyle = "#1e293b";
+    ctx.fillStyle = palette.earInner;
     ctx.beginPath();
     ctx.moveTo(cx - 34, cy - 28);
     ctx.lineTo(cx - 40 - earTwitch * 0.7, cy - 52);
@@ -269,8 +320,8 @@ export class SpriteAnimator {
     ctx.fill();
 
     // Cat Head
-    ctx.fillStyle = "#0f141e";
-    ctx.strokeStyle = "#1f2937";
+    ctx.fillStyle = palette.headFill;
+    ctx.strokeStyle = palette.hoodieStroke;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.ellipse(cx, cy - 16, 44, 38, 0, 0, Math.PI * 2);
@@ -290,7 +341,7 @@ export class SpriteAnimator {
     ctx.roundRect(cx + 40, cy - 26, 10, 22, 4);
     ctx.fill();
 
-    ctx.fillStyle = isSleep ? "rgba(0, 229, 255, 0.3)" : "#00e5ff";
+    ctx.fillStyle = isSleep ? `rgba(${palette.accentRgb}, 0.3)` : palette.accent;
     ctx.fillRect(cx - 48, cy - 20, 3, 10);
     ctx.fillRect(cx + 45, cy - 20, 3, 10);
 
@@ -306,7 +357,7 @@ export class SpriteAnimator {
       for (let w = 0; w < 2; w++) {
         const radius = 14 + w * 9 + liveAmp * 8;
         const alpha = (0.65 - w * 0.25) * (0.4 + liveAmp * 0.6);
-        ctx.strokeStyle = `rgba(0, 229, 255, ${alpha.toFixed(2)})`;
+        ctx.strokeStyle = `rgba(${palette.accentRgb}, ${alpha.toFixed(2)})`;
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(cx - 52, cy - 15, radius, Math.PI * 0.72, Math.PI * 1.28);
@@ -324,7 +375,7 @@ export class SpriteAnimator {
     ctx.moveTo(cx - 44, cy - 8);
     ctx.quadraticCurveTo(cx - 34, cy + 4, cx - 14, cy + 2);
     ctx.stroke();
-    ctx.fillStyle = isTalking ? "#38bdf8" : "#00e5ff";
+    ctx.fillStyle = palette.accent;
     ctx.beginPath();
     ctx.arc(cx - 12, cy + 2, isTalking ? 3.5 : 3, 0, Math.PI * 2);
     ctx.fill();
@@ -508,6 +559,10 @@ export class SpriteAnimator {
       }
     }
 
+    if (petAccessory && petAccessory !== "none") {
+      this.renderAccessory(ctx, cx, cy, timeSec, petAccessory, palette);
+    }
+
     ctx.restore();
 
     // Digital "Zzz..." floating above head in SLEEP state (always unflipped)
@@ -520,10 +575,84 @@ export class SpriteAnimator {
         const zx = cx + 30 + idx * 10 + Math.sin(timeSec * 2 + idx) * 3;
         const zy = cy - 42 - phase * 34;
         const alpha = Math.sin(phase * Math.PI) * 0.9;
-        ctx.fillStyle = `rgba(0, 229, 255, ${alpha.toFixed(2)})`;
+        ctx.fillStyle = `rgba(${palette.accentRgb}, ${alpha.toFixed(2)})`;
         ctx.fillText(char, zx, zy);
       });
       ctx.restore();
     }
+  }
+
+  private renderAccessory(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    timeSec: number,
+    accessory: string,
+    palette: SkinPalette,
+  ): void {
+    ctx.save();
+    if (accessory === "glasses") {
+      // Cyber Visor Sunglasses across eyes
+      ctx.fillStyle = `rgba(${palette.accentRgb}, 0.28)`;
+      ctx.strokeStyle = palette.accent;
+      ctx.lineWidth = 2;
+      ctx.shadowColor = palette.accent;
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.roundRect(cx - 32, cy - 26, 26, 15, 4);
+      ctx.roundRect(cx + 6, cy - 26, 26, 15, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - 6, cy - 19);
+      ctx.lineTo(cx + 6, cy - 19);
+      ctx.stroke();
+    } else if (accessory === "crown") {
+      // Golden Dev Crown floating gently atop head
+      const floatY = Math.sin(timeSec * 3) * 1.8;
+      const topY = cy - 60 + floatY;
+      ctx.fillStyle = "#fbbf24";
+      ctx.strokeStyle = "#fef08a";
+      ctx.lineWidth = 1.5;
+      ctx.shadowColor = "#fbbf24";
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.moveTo(cx - 18, topY + 14);
+      ctx.lineTo(cx - 21, topY + 2);
+      ctx.lineTo(cx - 9, topY + 8);
+      ctx.lineTo(cx, topY - 4);
+      ctx.lineTo(cx + 9, topY + 8);
+      ctx.lineTo(cx + 21, topY + 2);
+      ctx.lineTo(cx + 18, topY + 14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (accessory === "headphones") {
+      // Chunky Glowing Lo-Fi Studio Headphones
+      ctx.strokeStyle = palette.accent;
+      ctx.lineWidth = 4;
+      ctx.shadowColor = palette.accent;
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(cx, cy - 16, 49, Math.PI * 1.05, Math.PI * 1.95);
+      ctx.stroke();
+      ctx.fillStyle = "#0f172a";
+      ctx.beginPath();
+      ctx.roundRect(cx - 55, cy - 30, 14, 28, 6);
+      ctx.roundRect(cx + 41, cy - 30, 14, 28, 6);
+      ctx.fill();
+      ctx.stroke();
+    } else if (accessory === "halo") {
+      // Floating Neon Code Halo
+      const floatY = Math.sin(timeSec * 3.2) * 2.5;
+      ctx.strokeStyle = palette.accent;
+      ctx.lineWidth = 3;
+      ctx.shadowColor = palette.accent;
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 66 + floatY, 24, 6, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 }

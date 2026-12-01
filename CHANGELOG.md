@@ -51,6 +51,9 @@ Format mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id-ID/1.1
 - **Manajemen Workspace, Editor & Git Workflow (`workspace.rs`, `syntaxHighlight.ts`):** File explorer pohon direktori dengan filter, *syntax highlighting* real-time, multi-tab editor (`Cmd/Ctrl+S`, `Cmd/Ctrl+F` Find & Replace, `Cmd/Ctrl+/`, auto-indent, Word Wrap, Rename, Reload, Hapus), pembatas resize Terminal, **Global Search (`Cmd/Ctrl+Shift+F`)**, **Git Workflow lengkap** (Stage/Unstage/Discard, Branch Switcher, Commit, & **AI Commit Message**), **AI Inline Refactor & Apply Code**, serta **Ganti Folder** native macOS Finder & **Recent Workspaces Switcher** yang sinkron real-time dengan Settings utama (`darkdev://ai-config-changed`).
 - **AI Workspace Chat Multi-Provider, Streaming & Agent Log (`ai.rs`, `agent.rs`, `platform.rs`):** Mendukung **Gemini**, **OpenAI**, **Anthropic (Claude)**, dan **Ollama (Lokal)** lengkap dengan **real-time streaming response** (`darkdev://chat-stream`), **riwayat sesi chat persisten per proyek** (`studio_chats.json`), **Multi-Provider Native Agent Mode** (tool calling 12 tool untuk semua 4 provider), serta tab **Agent Log** (`darkdev://agent-log`) yang merekam setiap aksi tool secara langsung.
 - **Ekosistem Macro & Shortcut Kustom (`macros.rs`):** Menyimpan perintah rutin (`macros.json`, bawaan: *Cargo Test*, *Frontend Build*, *Git Status*, *Git Push*) beserta pintasan keyboard (`Cmd+Shift+1..4`) yang langsung bisa dijalankan di terminal.
+- **Reaksi Proaktif Desktop Pet, Tema Studio & Skin Kucing (`active_window.rs`, `spriteAnimator.ts`, `state.rs`):**
+  - **Notifikasi Kontekstual Cerdas (`ProactiveTracker`):** Darkdev otomatis bereaksi (speech bubble, animasi singkat, & suara) saat macro build/test selesai atau gagal, saat meeting dimulai (cooldown 10 menit), dan pengingat istirahat setelah 50 menit coding terus-terusan (dapat diaktifkan/nonaktifkan via `proactiveReactions`).
+  - **Tema Studio & Skin/Aksesoris Pet:** Tab **Tema & Skin** di Darkdev Studio untuk mengganti 4 tema warna Studio (`Cyber Cyan`, `Matrix Emerald`, `Synthwave Violet`, `Amber Forge`), 4 skin sprite kucing Darkdev (`Classic`, `Synthwave Neon Pink`, `Matrix Emerald Hacker`, `Amber Gold Dev`), serta 4 aksesoris kepala (`Cyber Visor Glasses`, `Golden Dev Crown`, `Lo-Fi Headphones`, `Neon Code Halo`) yang langsung tersinkronisasi secara live ke pet dan tersimpan persisten.
 
 ---
 
@@ -73,7 +76,7 @@ Format mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id-ID/1.1
 
 ### Verifikasi
 
-- `cargo test --manifest-path src-tauri/Cargo.toml`: **63/63 unit test lulus** (mencakup streaming delta 4 provider, multi-provider tool declarations, Agent Log store, workspace sandboxing, global search, code fence stripping, sanitasi URL, validasi browser, guard privasi vision, terminal, file explorer, macros, serta parsing perintah browser, media, dan aplikasi).
+- `cargo test --manifest-path src-tauri/Cargo.toml`: **64/64 unit test lulus** (mencakup proactive tracker, streaming delta 4 provider, multi-provider tool declarations, Agent Log store, workspace sandboxing, global search, code fence stripping, sanitasi URL, validasi browser, guard privasi vision, terminal, file explorer, macros, serta parsing perintah browser, media, dan aplikasi).
 - `npm run build` (`tsc --noEmit && vite build`): kompilasi TypeScript dan bundling multi-page frontend (`index.html` & `studio.html`) sukses tanpa error.
 
 ---

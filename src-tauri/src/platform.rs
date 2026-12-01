@@ -276,7 +276,7 @@ pub fn load_persisted_settings(app: &AppHandle) -> Option<PetSettings> {
 }
 
 /// Persists pet settings to `<app_config_dir>/settings.json`.
-pub fn save_persisted_settings(app: &AppHandle, settings: PetSettings) -> Result<(), String> {
+pub fn save_persisted_settings(app: &AppHandle, settings: &PetSettings) -> Result<(), String> {
     let path = settings_file_path(app)
         .ok_or_else(|| "Gagal menentukan direktori konfigurasi".to_string())?;
 

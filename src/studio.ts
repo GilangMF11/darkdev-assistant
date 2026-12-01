@@ -9,11 +9,13 @@ import {
   EVENT_AGENT_LOG,
   EVENT_AI_CONFIG_CHANGED,
   EVENT_CHAT_STREAM,
+  EVENT_SETTINGS_CHANGED,
   EVENT_TERMINAL_EXIT,
   EVENT_TERMINAL_OUTPUT,
   GitBranchesInfo,
   GitFileStatus,
   MacroRunResult,
+  PetSettings,
   SearchMatch,
   StudioChatMessage,
   TerminalOutputPayload,
@@ -251,7 +253,7 @@ function switchTab(tabName: string): void {
   document.querySelectorAll<HTMLElement>(".studio-panel").forEach((panel) => {
     const match = panel.id === `panel-${tabName}`;
     panel.classList.toggle("hidden", !match);
-    if (panel.id !== "panel-macros") {
+    if (panel.id !== "panel-macros" && panel.id !== "panel-appearance") {
       panel.classList.toggle("flex", match);
     }
   });
@@ -1166,6 +1168,64 @@ function renderAgentLogs(): void {
       <pre class="max-h-24 overflow-auto rounded bg-slate-950 p-1.5 text-[10px] text-slate-300 whitespace-pre-wrap">${escapeHtml(entry.outputPreview)}</pre>
     `;
     listEl.appendChild(card);
+  }
+}
+
+let studioPetSettings: PetSettings = {
+  autonomousMovement: false,
+  silentMode: false,
+  windowTitleContext: false,
+  deepAppContext: false,
+  screenVisionEnabled: false,
+  agentMode: false,
+  proactiveReactions: true,
+  studioTheme: "cyber-cyan",
+  petSkin: "classic",
+  petAccessory: "none",
+};
+
+function applyAppearanceToUi(settings: PetSettings): void {
+  studioPetSettings = settings;
+  const theme = settings.studioTheme || "cyber-cyan";
+  document.documentElement.setAttribute("data-theme", theme);
+
+  document.querySelectorAll<HTMLButtonElement>(".theme-choice-btn").forEach((btn) => {
+    const active = btn.dataset.themeChoice === theme;
+    btn.classList.toggle("btn-primary", active);
+    btn.classList.toggle("btn-neutral", !active);
+  });
+
+  const skinSel = document.getElementById("pet-skin-select") as HTMLSelectElement | null;
+  const accSel = document.getElementById("pet-accessory-select") as HTMLSelectElement | null;
+  const proToggle = document.getElementById("proactive-reactions-toggle") as HTMLInputElement | null;
+
+  if (skinSel) skinSel.value = settings.petSkin || "classic";
+  if (accSel) accSel.value = settings.petAccessory || "none";
+  if (proToggle) proToggle.checked = settings.proactiveReactions !== false;
+}
+
+async function saveAppearanceSettings(patch: Partial<PetSettings>): Promise<void> {
+  const next = { ...studioPetSettings, ...patch };
+  try {
+    const saved = await invoke<PetSettings>("set_appearance_and_proactive", {
+      studioTheme: next.studioTheme,
+      petSkin: next.petSkin,
+      petAccessory: next.petAccessory,
+      proactiveReactions: next.proactiveReactions,
+    });
+    applyAppearanceToUi(saved);
+    showToast(`Tema & Skin diperbarui (${saved.studioTheme} · ${saved.petSkin})`);
+  } catch (err) {
+    showToast(String(err), true);
+  }
+}
+
+async function loadAppearanceSettings(): Promise<void> {
+  try {
+    const settings = await invoke<PetSettings>("get_settings");
+    applyAppearanceToUi(settings);
+  } catch {
+    // ignore
   }
 }
 
@@ -2154,9 +2214,37 @@ async function bootstrap(): Promise<void> {
     }
   });
 
+  // Appearance (Theme, Pet Skin, Accessory, Proactive Reactions) listeners
+  document.querySelectorAll<HTMLButtonElement>(".theme-choice-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const theme = btn.dataset.themeChoice;
+      if (theme) void saveAppearanceSettings({ studioTheme: theme });
+    });
+  });
+
+  document.getElementById("pet-skin-select")?.addEventListener("change", (event) => {
+    const target = event.target as HTMLSelectElement;
+    void saveAppearanceSettings({ petSkin: target.value });
+  });
+
+  document.getElementById("pet-accessory-select")?.addEventListener("change", (event) => {
+    const target = event.target as HTMLSelectElement;
+    void saveAppearanceSettings({ petAccessory: target.value });
+  });
+
+  document.getElementById("proactive-reactions-toggle")?.addEventListener("change", (event) => {
+    const target = event.target as HTMLInputElement;
+    void saveAppearanceSettings({ proactiveReactions: target.checked });
+  });
+
+  await listen<PetSettings>(EVENT_SETTINGS_CHANGED, (event) => {
+    applyAppearanceToUi(event.payload);
+  });
+
   await Promise.all([
     refreshWorkspace(),
     loadAiProviderConfig(),
+    loadAppearanceSettings(),
     loadStudioChatHistory(),
     loadAgentLogs(),
     loadMacros(),

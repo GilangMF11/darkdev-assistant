@@ -108,8 +108,8 @@ fn set_screen_vision_enabled(
     };
 
     if changed {
-        platform::save_persisted_settings(&app, settings)?;
-        app.emit(EVENT_SETTINGS_CHANGED, settings)
+        platform::save_persisted_settings(&app, &settings)?;
+        app.emit(EVENT_SETTINGS_CHANGED, settings.clone())
             .map_err(|err| format!("Gagal memancarkan event settings: {err}"))?;
     }
     Ok(settings)
@@ -130,8 +130,8 @@ fn set_agent_mode(
     };
 
     if changed {
-        platform::save_persisted_settings(&app, settings)?;
-        app.emit(EVENT_SETTINGS_CHANGED, settings)
+        platform::save_persisted_settings(&app, &settings)?;
+        app.emit(EVENT_SETTINGS_CHANGED, settings.clone())
             .map_err(|err| format!("Gagal memancarkan event settings: {err}"))?;
     }
     Ok(settings)
@@ -166,8 +166,8 @@ fn set_window_title_context(
     };
 
     if changed {
-        platform::save_persisted_settings(&app, settings)?;
-        app.emit(EVENT_SETTINGS_CHANGED, settings)
+        platform::save_persisted_settings(&app, &settings)?;
+        app.emit(EVENT_SETTINGS_CHANGED, settings.clone())
             .map_err(|err| format!("Gagal memancarkan event settings: {err}"))?;
     }
     Ok(settings)
@@ -188,8 +188,8 @@ fn set_deep_app_context(
     };
 
     if changed {
-        platform::save_persisted_settings(&app, settings)?;
-        app.emit(EVENT_SETTINGS_CHANGED, settings)
+        platform::save_persisted_settings(&app, &settings)?;
+        app.emit(EVENT_SETTINGS_CHANGED, settings.clone())
             .map_err(|err| format!("Gagal memancarkan event settings: {err}"))?;
     }
     Ok(settings)
@@ -271,8 +271,8 @@ fn set_autonomous_movement(
     };
 
     if changed {
-        platform::save_persisted_settings(&app, settings)?;
-        app.emit(EVENT_SETTINGS_CHANGED, settings)
+        platform::save_persisted_settings(&app, &settings)?;
+        app.emit(EVENT_SETTINGS_CHANGED, settings.clone())
             .map_err(|err| format!("Gagal memancarkan event settings: {err}"))?;
     }
     Ok(settings)
@@ -293,8 +293,8 @@ fn set_silent_mode(
     };
 
     if changed {
-        platform::save_persisted_settings(&app, settings)?;
-        app.emit(EVENT_SETTINGS_CHANGED, settings)
+        platform::save_persisted_settings(&app, &settings)?;
+        app.emit(EVENT_SETTINGS_CHANGED, settings.clone())
             .map_err(|err| format!("Gagal memancarkan event settings: {err}"))?;
     }
     Ok(settings)
@@ -1068,6 +1068,89 @@ pub fn open_studio_window_internal(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Triggers a proactive contextual reaction on the desktop pet (speech bubble, brief animation, and sound).
+pub fn trigger_proactive_reaction(
+    app: &AppHandle,
+    shared: &SharedAppState,
+    message: String,
+    sfx: CatSfx,
+    play_finish_sound: bool,
+) {
+    let duration_ms = server::compute_bubble_duration_ms(&message, None);
+    let _ = app.emit(
+        EVENT_CHAT_RESPONSE,
+        ChatResponsePayload {
+            text: message,
+            duration_ms,
+        },
+    );
+
+    if play_finish_sound {
+        crate::audio::play_finish_notification_async(app.clone(), shared.clone());
+    } else {
+        crate::audio::play_cat_sfx_async(app.clone(), shared.clone(), sfx, false);
+    }
+
+    let should_animate = shared
+        .lock()
+        .map(|mut guard| {
+            if guard.current() == PetState::Idle {
+                guard.set_state(PetState::Talking)
+            } else {
+                false
+            }
+        })
+        .unwrap_or(false);
+
+    if should_animate {
+        let _ = emit_state(app, PetState::Talking, Some("proactive-reaction".to_string()));
+        let app_clone = app.clone();
+        let shared_clone = shared.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(3200)).await;
+            let restored = shared_clone
+                .lock()
+                .map(|mut guard| {
+                    if guard.current() == PetState::Talking {
+                        guard.set_state(PetState::Idle)
+                    } else {
+                        false
+                    }
+                })
+                .unwrap_or(false);
+            if restored {
+                let _ = emit_state(&app_clone, PetState::Idle, Some("proactive-done".to_string()));
+            }
+        });
+    }
+}
+
+#[tauri::command]
+fn set_appearance_and_proactive(
+    app: AppHandle,
+    shared: State<'_, SharedAppState>,
+    studio_theme: String,
+    pet_skin: String,
+    pet_accessory: String,
+    proactive_reactions: bool,
+) -> Result<PetSettings, String> {
+    let (changed, settings) = {
+        let mut guard = shared
+            .lock()
+            .map_err(|_| "State lock poisoned".to_string())?;
+        let c1 = guard.set_appearance(&studio_theme, &pet_skin, &pet_accessory);
+        let c2 = guard.set_proactive_reactions(proactive_reactions);
+        (c1 || c2, guard.settings())
+    };
+
+    if changed {
+        platform::save_persisted_settings(&app, &settings)?;
+        app.emit(EVENT_SETTINGS_CHANGED, settings.clone())
+            .map_err(|err| format!("Gagal memancarkan event settings: {err}"))?;
+    }
+    Ok(settings)
+}
+
 #[tauri::command]
 fn open_studio_window(app: AppHandle) -> Result<(), String> {
     open_studio_window_internal(&app)
@@ -1551,6 +1634,7 @@ fn macros_delete(app: AppHandle, id: String) -> Result<Vec<CustomMacro>, String>
 #[tauri::command]
 async fn macros_run(
     app: AppHandle,
+    shared: State<'_, SharedAppState>,
     term: State<'_, SharedTerminalManager>,
     id: String,
 ) -> Result<MacroRunResult, String> {
@@ -1560,9 +1644,23 @@ async fn macros_run(
         .find(|m| m.id == id)
         .ok_or_else(|| format!("Macro '{id}' tidak ditemukan."))?;
 
+    let proactive_enabled = shared
+        .lock()
+        .map(|g| g.settings().proactive_reactions)
+        .unwrap_or(true);
+
     let cwd = platform::default_workspace_root();
     if item.run_in_terminal {
         term.run_command(app.clone(), &cwd, &item.command)?;
+        if proactive_enabled {
+            trigger_proactive_reaction(
+                &app,
+                shared.inner(),
+                format!("Meow! Menjalankan macro '{}' di Terminal...", item.name),
+                CatSfx::Mew,
+                false,
+            );
+        }
         return Ok(MacroRunResult {
             id: item.id,
             name: item.name,
@@ -1573,9 +1671,34 @@ async fn macros_run(
     }
 
     let ws = PathBuf::from(cwd);
-    tokio::task::spawn_blocking(move || macros::execute_macro_capture(&ws, &item))
+    let res = tokio::task::spawn_blocking(move || macros::execute_macro_capture(&ws, &item))
         .await
-        .map_err(|err| format!("Gagal menjalankan macro: {err}"))?
+        .map_err(|err| format!("Gagal menjalankan macro: {err}"))??;
+
+    if proactive_enabled {
+        if res.exit_code == 0 {
+            trigger_proactive_reaction(
+                &app,
+                shared.inner(),
+                format!("Meow! Macro '{}' selesai dengan sukses!", res.name),
+                CatSfx::Mew,
+                true,
+            );
+        } else {
+            trigger_proactive_reaction(
+                &app,
+                shared.inner(),
+                format!(
+                    "Meow! Macro '{}' gagal (exit {}). Cek output-nya ya!",
+                    res.name, res.exit_code
+                ),
+                CatSfx::Purr,
+                false,
+            );
+        }
+    }
+
+    Ok(res)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1617,6 +1740,8 @@ pub fn run() {
                     guard.set_deep_app_context(saved.deep_app_context);
                     guard.set_screen_vision_enabled(saved.screen_vision_enabled);
                     guard.set_agent_mode(saved.agent_mode);
+                    guard.set_proactive_reactions(saved.proactive_reactions);
+                    guard.set_appearance(&saved.studio_theme, &saved.pet_skin, &saved.pet_accessory);
                 }
             }
 
@@ -1673,6 +1798,7 @@ pub fn run() {
             set_deep_app_context,
             set_screen_vision_enabled,
             set_agent_mode,
+            set_appearance_and_proactive,
             agent_respond_approval,
             agent_cancel,
             focus_get_config,

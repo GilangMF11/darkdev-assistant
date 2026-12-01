@@ -6,10 +6,38 @@
     <title>Darkdev Studio</title>
     <link rel="stylesheet" href="./styles.css" />
     <style>
+      :root {
+        --studio-bg: #020617;
+        --studio-primary: #0891b2;
+        --studio-primary-hover: #06b6d4;
+        --studio-primary-border: #22d3ee;
+        --studio-caret: #22d3ee;
+      }
+      html[data-theme="matrix-emerald"] {
+        --studio-bg: #02120c;
+        --studio-primary: #059669;
+        --studio-primary-hover: #10b981;
+        --studio-primary-border: #34d399;
+        --studio-caret: #34d399;
+      }
+      html[data-theme="synthwave-violet"] {
+        --studio-bg: #0e051a;
+        --studio-primary: #9333ea;
+        --studio-primary-hover: #a855f7;
+        --studio-primary-border: #e879f9;
+        --studio-caret: #f472b6;
+      }
+      html[data-theme="amber-forge"] {
+        --studio-bg: #140d04;
+        --studio-primary: #d97706;
+        --studio-primary-hover: #f59e0b;
+        --studio-primary-border: #fbbf24;
+        --studio-caret: #fbbf24;
+      }
       html,
       body {
         color-scheme: dark;
-        background-color: #020617 !important;
+        background-color: var(--studio-bg) !important;
         color: #f8fafc;
         user-select: text;
       }
@@ -29,17 +57,17 @@
       }
       .btn-neutral:hover:not(:disabled) {
         background-color: #334155;
-        border-color: #38bdf8;
+        border-color: var(--studio-primary-border);
         color: #ffffff;
       }
       .btn-primary {
-        background-color: #0891b2;
-        border: 1px solid #22d3ee;
+        background-color: var(--studio-primary);
+        border: 1px solid var(--studio-primary-border);
         color: #ffffff;
         font-weight: 600;
       }
       .btn-primary:hover:not(:disabled) {
-        background-color: #06b6d4;
+        background-color: var(--studio-primary-hover);
         color: #ffffff;
       }
       .btn-success {
@@ -275,6 +303,13 @@
               class="studio-tab btn-neutral rounded-md px-3 py-1 text-[11px]"
             >
               Macros &amp; Shortcuts
+            </button>
+            <button
+              type="button"
+              data-tab="appearance"
+              class="studio-tab btn-neutral rounded-md px-3 py-1 text-[11px]"
+            >
+              Tema &amp; Skin
             </button>
           </div>
           <div id="studio-toast" class="max-w-[320px] truncate text-[11px] font-medium text-cyan-300"></div>
@@ -789,6 +824,83 @@
                   </button>
                 </div>
               </form>
+            </div>
+          </section>
+          <!-- 5. Appearance (Studio Theme, Pet Skin, Accessories & Proactive Reactions) -->
+          <section id="panel-appearance" class="studio-panel hidden h-full overflow-y-auto p-4">
+            <div class="mx-auto max-w-3xl space-y-4">
+              <div class="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3">
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-cyan-300">
+                  Tema Warna Studio
+                </h2>
+                <div class="grid grid-cols-2 gap-2 md:grid-cols-4">
+                  <button type="button" data-theme-choice="cyber-cyan" class="theme-choice-btn btn-neutral rounded-lg px-3 py-2 text-xs">
+                    Cyber Cyan
+                  </button>
+                  <button type="button" data-theme-choice="matrix-emerald" class="theme-choice-btn btn-neutral rounded-lg px-3 py-2 text-xs">
+                    Matrix Emerald
+                  </button>
+                  <button type="button" data-theme-choice="synthwave-violet" class="theme-choice-btn btn-neutral rounded-lg px-3 py-2 text-xs">
+                    Synthwave Violet
+                  </button>
+                  <button type="button" data-theme-choice="amber-forge" class="theme-choice-btn btn-neutral rounded-lg px-3 py-2 text-xs">
+                    Amber Forge
+                  </button>
+                </div>
+              </div>
+
+              <div class="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3">
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-fuchsia-300">
+                  Skin &amp; Aksesoris Sprite Kucing Darkdev
+                </h2>
+                <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  <div>
+                    <label class="mb-1 block text-[11px] text-slate-300">Skin Kucing Darkdev</label>
+                    <select
+                      id="pet-skin-select"
+                      class="w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
+                    >
+                      <option value="classic">Classic Cyber Cyan</option>
+                      <option value="neon-pink">Synthwave Neon Pink</option>
+                      <option value="emerald-hacker">Matrix Emerald Hacker</option>
+                      <option value="gold-dev">Amber Gold Dev</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="mb-1 block text-[11px] text-slate-300">Aksesoris Kepala</label>
+                    <select
+                      id="pet-accessory-select"
+                      class="w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
+                    >
+                      <option value="none">Tanpa Aksesoris</option>
+                      <option value="glasses">Cyber Visor Glasses</option>
+                      <option value="crown">Golden Dev Crown</option>
+                      <option value="headphones">Lo-Fi Studio Headphones</option>
+                      <option value="halo">Neon Code Halo</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div class="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-2.5">
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-emerald-300">
+                  Reaksi Proaktif Desktop Pet
+                </h2>
+                <label class="flex cursor-pointer items-start gap-2.5 text-xs text-slate-200">
+                  <input
+                    id="proactive-reactions-toggle"
+                    type="checkbox"
+                    checked
+                    class="mt-0.5 h-4 w-4 accent-cyan-400"
+                  />
+                  <span>
+                    <b>Aktifkan Notifikasi Kontekstual Cerdas</b><br />
+                    <span class="text-[11px] text-slate-400">
+                      Darkdev otomatis bereaksi (animasi + suara singkat) saat macro build/test selesai atau gagal, saat meeting dimulai, dan pengingat istirahat setelah 50 menit coding terus-terusan.
+                    </span>
+                  </span>
+                </label>
+              </div>
             </div>
           </section>
         </div>

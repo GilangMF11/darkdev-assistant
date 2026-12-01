@@ -39,7 +39,23 @@ pub struct StateChangedPayload {
     pub reason: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+fn default_true() -> bool {
+    true
+}
+
+fn default_studio_theme() -> String {
+    "cyber-cyan".to_string()
+}
+
+fn default_pet_skin() -> String {
+    "classic".to_string()
+}
+
+fn default_pet_accessory() -> String {
+    "none".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct PetSettings {
     #[serde(default)]
@@ -54,6 +70,14 @@ pub struct PetSettings {
     pub screen_vision_enabled: bool,
     #[serde(default)]
     pub agent_mode: bool,
+    #[serde(default = "default_true")]
+    pub proactive_reactions: bool,
+    #[serde(default = "default_studio_theme")]
+    pub studio_theme: String,
+    #[serde(default = "default_pet_skin")]
+    pub pet_skin: String,
+    #[serde(default = "default_pet_accessory")]
+    pub pet_accessory: String,
 }
 
 #[derive(Debug)]
@@ -68,6 +92,10 @@ pub struct AppState {
     deep_app_context: bool,
     screen_vision_enabled: bool,
     agent_mode: bool,
+    proactive_reactions: bool,
+    studio_theme: String,
+    pet_skin: String,
+    pet_accessory: String,
     scheduled_silent: bool,
     scheduled_allow_finish: bool,
     ui_interactive: bool,
@@ -97,6 +125,10 @@ impl AppState {
             deep_app_context: false,
             screen_vision_enabled: false,
             agent_mode: false,
+            proactive_reactions: true,
+            studio_theme: default_studio_theme(),
+            pet_skin: default_pet_skin(),
+            pet_accessory: default_pet_accessory(),
             scheduled_silent: false,
             scheduled_allow_finish: false,
             ui_interactive: false,
@@ -128,7 +160,53 @@ impl AppState {
             deep_app_context: self.deep_app_context,
             screen_vision_enabled: self.screen_vision_enabled,
             agent_mode: self.agent_mode,
+            proactive_reactions: self.proactive_reactions,
+            studio_theme: self.studio_theme.clone(),
+            pet_skin: self.pet_skin.clone(),
+            pet_accessory: self.pet_accessory.clone(),
         }
+    }
+
+    pub fn set_proactive_reactions(&mut self, enabled: bool) -> bool {
+        if self.proactive_reactions == enabled {
+            return false;
+        }
+        self.proactive_reactions = enabled;
+        true
+    }
+
+    pub fn set_appearance(
+        &mut self,
+        studio_theme: &str,
+        pet_skin: &str,
+        pet_accessory: &str,
+    ) -> bool {
+        let theme = match studio_theme.trim() {
+            "matrix-emerald" => "matrix-emerald",
+            "synthwave-violet" => "synthwave-violet",
+            "amber-forge" => "amber-forge",
+            _ => "cyber-cyan",
+        };
+        let skin = match pet_skin.trim() {
+            "neon-pink" => "neon-pink",
+            "emerald-hacker" => "emerald-hacker",
+            "gold-dev" => "gold-dev",
+            _ => "classic",
+        };
+        let acc = match pet_accessory.trim() {
+            "glasses" => "glasses",
+            "crown" => "crown",
+            "headphones" => "headphones",
+            "halo" => "halo",
+            _ => "none",
+        };
+        let changed = self.studio_theme != theme
+            || self.pet_skin != skin
+            || self.pet_accessory != acc;
+        self.studio_theme = theme.to_string();
+        self.pet_skin = skin.to_string();
+        self.pet_accessory = acc.to_string();
+        changed
     }
 
     pub fn set_autonomous_movement(&mut self, enabled: bool) -> bool {

@@ -38,6 +38,10 @@ let currentSettings: PetSettings = {
   deepAppContext: false,
   screenVisionEnabled: false,
   agentMode: false,
+  proactiveReactions: true,
+  studioTheme: "cyber-cyan",
+  petSkin: "classic",
+  petAccessory: "none",
 };
 let facing: FacingDirection = "right";
 let audioAmplitude = 0;
@@ -1010,6 +1014,8 @@ async function bootstrap(): Promise<void> {
         timeSec: elapsed,
         facing,
         amplitude: audioAmplitude,
+        petSkin: currentSettings.petSkin,
+        petAccessory: currentSettings.petAccessory,
       });
     }
 

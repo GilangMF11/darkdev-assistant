@@ -171,8 +171,8 @@ pub fn setup_tray(
                             let settings = guard.settings();
                             drop(guard);
                             let _ = toggle_autonomous.set_checked(next);
-                            let _ = app.emit(EVENT_SETTINGS_CHANGED, settings);
-                            let _ = crate::platform::save_persisted_settings(app, settings);
+                            let _ = app.emit(EVENT_SETTINGS_CHANGED, settings.clone());
+                            let _ = crate::platform::save_persisted_settings(app, &settings);
                         }
                     }
                 }
@@ -183,8 +183,8 @@ pub fn setup_tray(
                             let settings = guard.settings();
                             drop(guard);
                             let _ = toggle_silent.set_checked(next);
-                            let _ = app.emit(EVENT_SETTINGS_CHANGED, settings);
-                            let _ = crate::platform::save_persisted_settings(app, settings);
+                            let _ = app.emit(EVENT_SETTINGS_CHANGED, settings.clone());
+                            let _ = crate::platform::save_persisted_settings(app, &settings);
                         }
                     }
                 }
