@@ -9,6 +9,7 @@ const SETTINGS_FILE_NAME: &str = "settings.json";
 const FOCUS_FILE_NAME: &str = "focus.json";
 const RECENT_WORKSPACES_FILE_NAME: &str = "recent_workspaces.json";
 const STUDIO_CHATS_FILE_NAME: &str = "studio_chats.json";
+const AGY_CONVERSATIONS_FILE_NAME: &str = "agy_conversations.json";
 const MAX_RECENT_WORKSPACES: usize = 10;
 const MAX_STUDIO_CHAT_MESSAGES_PER_WS: usize = 60;
 
@@ -80,10 +81,22 @@ fn default_ollama_url() -> String {
     "http://localhost:11434".to_string()
 }
 
+pub fn expand_tilde_path(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed == "~" || trimmed.starts_with("~/") || trimmed.starts_with("~\\") {
+        if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+            let home_str = home.to_string_lossy();
+            let rest = trimmed.trim_start_matches('~');
+            return format!("{home_str}{rest}");
+        }
+    }
+    trimmed.to_string()
+}
+
 pub fn default_workspace_root() -> String {
     std::env::var("DARKDEV_WORKSPACE")
         .ok()
-        .map(|v| v.trim().to_string())
+        .map(|v| expand_tilde_path(&v))
         .filter(|v| !v.is_empty())
         .or_else(|| {
             std::env::current_dir()
@@ -165,7 +178,7 @@ pub fn save_ai_config(app: &AppHandle, config: &AiConfig) -> Result<AiConfig, St
     } else {
         config.tts_voice.trim().to_string()
     };
-    let workspace_root = config.workspace_root.trim().to_string();
+    let workspace_root = expand_tilde_path(&config.workspace_root);
     let llm_provider = match config.llm_provider.trim().to_ascii_lowercase().as_str() {
         "openai" => "openai".to_string(),
         "anthropic" => "anthropic".to_string(),
@@ -432,7 +445,72 @@ pub fn clear_studio_chat_history(app: &AppHandle, workspace_root: &str) -> Resul
     }
     let mut map = load_all_studio_chats(app);
     map.remove(&key);
+    let _ = clear_agy_conversation(app, &key);
     save_all_studio_chats(app, &map)
+}
+
+fn agy_conversations_path(app: &AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|dir| dir.join(AGY_CONVERSATIONS_FILE_NAME))
+}
+
+fn load_all_agy_conversations(app: &AppHandle) -> std::collections::HashMap<String, String> {
+    agy_conversations_path(app)
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+pub fn load_agy_conversation(app: &AppHandle, workspace_root: &str) -> Option<String> {
+    let key = normalize_workspace_key(workspace_root);
+    if key.is_empty() {
+        return None;
+    }
+    load_all_agy_conversations(app)
+        .remove(&key)
+        .filter(|id| !id.trim().is_empty())
+}
+
+pub fn save_agy_conversation(
+    app: &AppHandle,
+    workspace_root: &str,
+    conversation_id: &str,
+) -> Result<(), String> {
+    let key = normalize_workspace_key(workspace_root);
+    let cid = conversation_id.trim();
+    if key.is_empty() || cid.is_empty() {
+        return Ok(());
+    }
+    let path = agy_conversations_path(app)
+        .ok_or_else(|| "Gagal menentukan direktori konfigurasi".to_string())?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|err| format!("Gagal membuat direktori konfigurasi: {err}"))?;
+    }
+    let mut map = load_all_agy_conversations(app);
+    map.insert(key, cid.to_string());
+    let json = serde_json::to_string_pretty(&map)
+        .map_err(|err| format!("Gagal serialisasi agy conversations: {err}"))?;
+    std::fs::write(path, json).map_err(|err| format!("Gagal menyimpan agy conversations: {err}"))
+}
+
+pub fn clear_agy_conversation(app: &AppHandle, workspace_root: &str) -> Result<(), String> {
+    let key = normalize_workspace_key(workspace_root);
+    if key.is_empty() {
+        return Ok(());
+    }
+    let Some(path) = agy_conversations_path(app) else {
+        return Ok(());
+    };
+    let mut map = load_all_agy_conversations(app);
+    if map.remove(&key).is_some() {
+        if let Ok(json) = serde_json::to_string_pretty(&map) {
+            let _ = std::fs::write(path, json);
+        }
+    }
+    Ok(())
 }
 
 fn focus_file_path(app: &AppHandle) -> Option<PathBuf> {

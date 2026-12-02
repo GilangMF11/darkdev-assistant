@@ -116,6 +116,142 @@ function describeTool(toolCall = {}) {
   }
 }
 
+function normalizeError(value) {
+  if (value == null || value === false || value === "" || value === 0) return "";
+  if (typeof value === "object") {
+    for (const key of ["message", "error", "code"]) {
+      if (typeof value[key] === "string" && value[key].trim()) {
+        return value[key].trim();
+      }
+    }
+    const vals = Array.isArray(value) ? value : Object.values(value);
+    const hasMeaningfulValue = vals.some(
+      (v) =>
+        v != null &&
+        v !== false &&
+        v !== 0 &&
+        (typeof v !== "string" || v.trim().length > 0),
+    );
+    if (!hasMeaningfulValue) {
+      return "";
+    }
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return String(value).trim();
+    }
+  }
+  return String(value).trim();
+}
+
+function formatStopResult(payload = {}) {
+  const data = payload && typeof payload === "object" ? payload : {};
+  const error = truncate(normalizeError(data.error), 160);
+  if (error) {
+    return { status: "error", summary: `Sesi gagal: ${error}` };
+  }
+
+  const rawReasonCandidate = [
+    data.terminationReason,
+    data.termination_reason,
+    data.stopReason,
+    data.stop_reason,
+  ].find((v) => typeof v === "string" && v.trim().length > 0);
+  const rawReason = rawReasonCandidate ? rawReasonCandidate.trim() : "model_stop";
+  const key = rawReason.toLowerCase().replace(/[\s-]+/g, "_");
+
+  const normalReasons = new Set([
+    "",
+    "model_stop",
+    "no_tool_call",
+    "not_to_call",
+    "no_tool_calls",
+    "end_turn",
+    "stop",
+    "completed",
+    "complete",
+    "success",
+    "done",
+    "finish",
+    "finished",
+  ]);
+
+  if (normalReasons.has(key)) {
+    const rawSummary = [data.summary, data.finalMessage, data.message]
+      .map((v) => {
+        if (typeof v === "string") return v;
+        if (v && typeof v === "object") {
+          if (typeof v.text === "string") return v.text;
+          if (typeof v.message === "string") return v.message;
+        }
+        return "";
+      })
+      .find((s) => s.trim().length > 0);
+    const customSummary = truncate(rawSummary || "", 160);
+    return {
+      status: "success",
+      summary: customSummary || "Meow! Tugas selesai. Semua langkah berhasil!",
+    };
+  }
+
+  if (key.includes("cancel") || key.includes("abort") || key.includes("interrupt")) {
+    return { status: "success", summary: "Tugas dihentikan atas permintaanmu." };
+  }
+  if (key.includes("max_turn") || key.includes("max_iter") || key.includes("turn_limit")) {
+    return {
+      status: "error",
+      summary: "Sesi berhenti: batas langkah maksimum tercapai. Lanjutkan dengan instruksi berikutnya ya.",
+    };
+  }
+  if (key.includes("max_token") || key.includes("token_limit")) {
+    return {
+      status: "error",
+      summary: "Sesi berhenti: batas panjang jawaban (token) tercapai.",
+    };
+  }
+  if (key.includes("timeout") || key.includes("timed_out")) {
+    return {
+      status: "error",
+      summary: "Sesi berhenti karena waktu eksekusi habis (timeout).",
+    };
+  }
+  if (
+    key.includes("safety") ||
+    key.includes("filter") ||
+    key.includes("blocked") ||
+    key.includes("refusal")
+  ) {
+    return {
+      status: "error",
+      summary: "Sesi dihentikan oleh filter keamanan/kebijakan model.",
+    };
+  }
+  if (key.includes("quota") || key.includes("rate_limit") || key.includes("429")) {
+    return {
+      status: "error",
+      summary: "Sesi terhenti: batas kuota atau rate limit tercapai.",
+    };
+  }
+  if (key.includes("denied") || key.includes("forbidden") || key.includes("unauthorized")) {
+    return {
+      status: "error",
+      summary: "Sesi terhenti karena izin akses ditolak.",
+    };
+  }
+  if (key.includes("error") || key.includes("fail")) {
+    return {
+      status: "error",
+      summary: "Sesi terhenti karena terjadi error. Cek detail log di Antigravity ya.",
+    };
+  }
+
+  const readable = rawReason.replace(/[_-]+/g, " ").toLowerCase();
+  return {
+    status: "error",
+    summary: `Sesi berhenti (${truncate(readable, 60)}).`,
+  };
+}
+
 async function main() {
   switch (command) {
     case "idle":
@@ -174,7 +310,7 @@ async function main() {
 
     case "tool-done": {
       const payload = await readStdinJson();
-      const error = truncate(payload.error, 160);
+      const error = truncate(normalizeError(payload.error), 160);
       if (error) {
         await post("/event/result", {
           status: "error",
@@ -187,22 +323,8 @@ async function main() {
 
     case "stop": {
       const payload = await readStdinJson();
-      const error = truncate(payload.error, 160);
-      const reason = String(payload.terminationReason || "model_stop");
-
-      if (error) {
-        await post("/event/result", { status: "error", summary: `Sesi gagal: ${error}` });
-      } else if (reason !== "model_stop") {
-        await post("/event/result", {
-          status: "error",
-          summary: `Sesi berhenti: ${truncate(reason, 60)}`,
-        });
-      } else {
-        await post("/event/result", {
-          status: "success",
-          summary: "Sesi selesai. Semua langkah berhasil!",
-        });
-      }
+      const { status, summary } = formatStopResult(payload);
+      await post("/event/result", { status, summary });
 
       // A finished session always returns the pet to idle; the result bubble
       // stays visible on the frontend for its own duration.

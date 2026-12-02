@@ -18,17 +18,17 @@ use tokio::sync::oneshot;
 pub const EVENT_AGENT_LOG: &str = "darkdev://agent-log";
 const MAX_AGENT_LOG_ENTRIES: usize = 100;
 
-/// Maximum Gemini tool-calling turns per user request to prevent runaway loops.
-pub const MAX_AGENT_ITERATIONS: usize = 25;
+/// Maximum tool-calling turns per user request to prevent runaway loops.
+pub const MAX_AGENT_ITERATIONS: usize = 40;
 
-/// Maximum bytes returned by a single tool result to keep context lean.
-const MAX_TOOL_OUTPUT_BYTES: usize = 16_384;
+/// Maximum bytes returned by a single tool result (supports larger files & build logs).
+const MAX_TOOL_OUTPUT_BYTES: usize = 32_768;
 
 /// Timeout while waiting for the user to approve/deny a mutating tool in the UI.
 const APPROVAL_TIMEOUT_SECS: u64 = 120;
 
 /// Timeout for a single `run_command` execution (supports longer builds/tests).
-const COMMAND_TIMEOUT_SECS: u64 = 90;
+const COMMAND_TIMEOUT_SECS: u64 = 180;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -44,6 +44,8 @@ pub struct ApprovalRequestPayload {
 pub struct AgentTurnResult {
     pub answer: String,
     pub used_tools: usize,
+    /// True when the final answer text was already streamed incrementally to the UI via `stream_id`.
+    pub streamed: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -134,11 +136,14 @@ fn record_tool_log(
     }
 }
 
-/// Manages pending Allow/Deny confirmations and cancellation between the async agent loop and UI.
+/// Manages pending Allow/Deny confirmations, session auto-approve, and cancellation
+/// (including killing any active child `agy` process) between the async agent loop and UI.
 #[derive(Default)]
 pub struct AgentApprovalHub {
     next_id: AtomicU64,
     cancelled: AtomicBool,
+    auto_approve_session: AtomicBool,
+    active_child_pid: Mutex<Option<u32>>,
     pending: Mutex<HashMap<String, oneshot::Sender<bool>>>,
 }
 
@@ -151,20 +156,34 @@ pub fn new_shared_approval_hub() -> SharedApprovalHub {
 impl AgentApprovalHub {
     pub fn reset_cancel(&self) {
         self.cancelled.store(false, Ordering::SeqCst);
+        self.auto_approve_session.store(false, Ordering::SeqCst);
     }
 
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst)
     }
 
+    pub fn set_active_child_pid(&self, pid: Option<u32>) {
+        if let Ok(mut guard) = self.active_child_pid.lock() {
+            *guard = pid;
+        }
+    }
+
     pub fn cancel_all(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
+        self.auto_approve_session.store(false, Ordering::SeqCst);
+        if let Ok(mut pid_guard) = self.active_child_pid.lock() {
+            if let Some(pid) = pid_guard.take() {
+                crate::ai::terminate_process_pid(pid);
+            }
+        }
         if let Ok(mut guard) = self.pending.lock() {
             for (_, tx) in guard.drain() {
                 let _ = tx.send(false);
             }
         }
     }
+
     pub async fn request_approval(
         &self,
         app: &AppHandle,
@@ -172,6 +191,13 @@ impl AgentApprovalHub {
         summary: String,
         detail: String,
     ) -> bool {
+        if self.is_cancelled() {
+            return false;
+        }
+        if self.auto_approve_session.load(Ordering::SeqCst) {
+            return true;
+        }
+
         let id = format!("appr-{}", self.next_id.fetch_add(1, Ordering::Relaxed) + 1);
         let (tx, rx) = oneshot::channel();
 
@@ -215,6 +241,13 @@ impl AgentApprovalHub {
     }
 
     pub fn respond(&self, id: &str, approved: bool) -> bool {
+        self.respond_with_session(id, approved, false)
+    }
+
+    pub fn respond_with_session(&self, id: &str, approved: bool, allow_all_session: bool) -> bool {
+        if approved && allow_all_session {
+            self.auto_approve_session.store(true, Ordering::SeqCst);
+        }
         let sender = self
             .pending
             .lock()
@@ -748,7 +781,7 @@ pub fn anthropic_tool_declarations() -> Vec<Value> {
 
 fn build_agent_system_prompt(workspace_root: &Path, active_app: Option<&ActiveApp>) -> String {
     let mut system_text = format!(
-        "Kamu adalah Darkdev, agentic cyber-cat developer assistant lokal yang berjalan langsung di komputer user. Workspace aktif: {}. Gunakan tools workspace (list_dir, read_file, search_text, write_file, edit_file, run_command) untuk tugas coding/git, dan tools browser (browser_list_tabs, browser_read_page, browser_open_url, browser_switch_tab, browser_run_js, browser_play_youtube) untuk membaca halaman web, mengelola tab, klik tombol, mengisi form, atau mengontrol browser. PENTING: JANGAN pernah mengarang URL youtube.com/watch?v=... karena akan menghasilkan 'Video tidak tersedia'; selalu gunakan browser_play_youtube untuk mencari dan memutar lagu/video di YouTube. Jika sudah ada tab situs yang sama yang terbuka, pindah ke tab itu dan gunakan new_tab: false pada browser_open_url agar tidak menumpuk tab baru. Sebelum menjalankan browser_run_js, baca dulu struktur halaman dengan browser_read_page bila perlu. Untuk pertanyaan obrolan biasa, jawab langsung tanpa memanggil tool. Jawab akhir dalam Bahasa Indonesia natural dan jelas.",
+        "Kamu adalah Darkdev, agentic cyber-cat developer assistant lokal yang berjalan langsung di komputer user. Workspace aktif: {}. Gunakan tools workspace (list_dir, read_file, search_text, write_file, edit_file, run_command) untuk tugas coding/git, dan tools browser (browser_list_tabs, browser_read_page, browser_open_url, browser_switch_tab, browser_run_js, browser_play_youtube) untuk membaca halaman web, mengelola tab, klik tombol, mengisi form, atau mengontrol browser. PENTING: JANGAN pernah mengarang URL youtube.com/watch?v=... karena akan menghasilkan 'Video tidak tersedia'; selalu gunakan browser_play_youtube untuk mencari dan memutar lagu/video di YouTube. Jika sudah ada tab situs yang sama yang terbuka, pindah ke tab itu dan gunakan new_tab: false pada browser_open_url agar tidak menumpuk tab baru. Sebelum menjalankan browser_run_js, baca dulu struktur halaman dengan browser_read_page bila perlu. Untuk setiap tugas coding, terapkan prinsip Ponytail (full mode): YAGNI dulu, utamakan stdlib/fitur native, bangun solusi minimum yang bekerja tanpa abstraksi/dependensi/boilerplate yang tidak diminta, dan tandai simplifikasi sengaja dengan komentar `ponytail:`. Untuk pertanyaan obrolan biasa, jawab langsung tanpa memanggil tool. Jawab akhir dalam Bahasa Indonesia natural dan jelas.",
         workspace_root.display()
     );
 
@@ -773,7 +806,8 @@ fn build_agent_system_prompt(workspace_root: &Path, active_app: Option<&ActiveAp
     system_text
 }
 
-/// Runs a multi-provider Native Agent turn (Gemini, OpenAI, Anthropic, or Ollama) with tool calling.
+/// Runs a multi-provider Native Agent turn (Gemini, OpenAI, Anthropic, Ollama, or Antigravity)
+/// with tool calling and optional live Studio chat streaming (`stream_id`).
 pub async fn run_agent_turn_with_provider(
     app: &AppHandle,
     approval_hub: &SharedApprovalHub,
@@ -783,6 +817,7 @@ pub async fn run_agent_turn_with_provider(
     active_app: Option<&ActiveApp>,
     image_jpeg_b64: Option<&str>,
     provider_override: Option<LlmProvider>,
+    stream_id: Option<&str>,
 ) -> Result<AgentTurnResult, String> {
     let provider = provider_override.unwrap_or_else(LlmProvider::from_env);
     match provider {
@@ -835,7 +870,8 @@ pub async fn run_agent_turn_with_provider(
             .await
         }
         LlmProvider::Antigravity => {
-            run_antigravity_agent_turn(app, approval_hub, workspace_root, prompt, history).await
+            run_antigravity_agent_turn(app, approval_hub, workspace_root, prompt, history, stream_id)
+                .await
         }
     }
 }
@@ -859,6 +895,7 @@ pub async fn run_agent_turn(
         history,
         active_app,
         image_jpeg_b64,
+        None,
         None,
     )
     .await
@@ -950,6 +987,7 @@ async fn run_gemini_agent_turn(
             return Ok(AgentTurnResult {
                 answer: "Meow! Tugas agent dihentikan atas permintaanmu.".to_string(),
                 used_tools,
+                streamed: false,
             });
         }
         let body = json!({
@@ -1018,7 +1056,11 @@ async fn run_gemini_agent_turn(
             if answer.is_empty() {
                 return Err("Respon Gemini kosong.".to_string());
             }
-            return Ok(AgentTurnResult { answer, used_tools });
+            return Ok(AgentTurnResult {
+                answer,
+                used_tools,
+                streamed: false,
+            });
         }
 
         // Append the model's functionCall turn before executing tools.
@@ -1030,6 +1072,7 @@ async fn run_gemini_agent_turn(
                 return Ok(AgentTurnResult {
                     answer: "Meow! Tugas agent dihentikan atas permintaanmu.".to_string(),
                     used_tools,
+                    streamed: false,
                 });
             }
             used_tools += 1;
@@ -1053,6 +1096,7 @@ async fn run_gemini_agent_turn(
     Ok(AgentTurnResult {
         answer: "Meow! Aku sudah mencapai batas langkah maksimum untuk satu permintaan. Coba lanjutkan dengan instruksi berikutnya ya.".to_string(),
         used_tools,
+        streamed: false,
     })
 }
 
@@ -1107,6 +1151,7 @@ async fn run_openai_agent_turn(
             return Ok(AgentTurnResult {
                 answer: "Meow! Tugas agent dihentikan atas permintaanmu.".to_string(),
                 used_tools,
+                streamed: false,
             });
         }
         let body = json!({
@@ -1157,7 +1202,11 @@ async fn run_openai_agent_turn(
             if answer.is_empty() {
                 return Err("Respon OpenAI kosong.".to_string());
             }
-            return Ok(AgentTurnResult { answer, used_tools });
+            return Ok(AgentTurnResult {
+                answer,
+                used_tools,
+                streamed: false,
+            });
         }
 
         messages.push(msg);
@@ -1167,6 +1216,7 @@ async fn run_openai_agent_turn(
                 return Ok(AgentTurnResult {
                     answer: "Meow! Tugas agent dihentikan atas permintaanmu.".to_string(),
                     used_tools,
+                    streamed: false,
                 });
             }
             let tc_id = tc.get("id").and_then(|v| v.as_str()).unwrap_or("call_1");
@@ -1195,6 +1245,7 @@ async fn run_openai_agent_turn(
     Ok(AgentTurnResult {
         answer: "Meow! Batas langkah agent tercapai. Lanjutkan dengan instruksi berikutnya ya.".to_string(),
         used_tools,
+        streamed: false,
     })
 }
 
@@ -1252,6 +1303,7 @@ async fn run_anthropic_agent_turn(
             return Ok(AgentTurnResult {
                 answer: "Meow! Tugas agent dihentikan atas permintaanmu.".to_string(),
                 used_tools,
+                streamed: false,
             });
         }
         let body = json!({
@@ -1321,7 +1373,11 @@ async fn run_anthropic_agent_turn(
             if answer.is_empty() {
                 return Err("Respon Anthropic kosong.".to_string());
             }
-            return Ok(AgentTurnResult { answer, used_tools });
+            return Ok(AgentTurnResult {
+                answer,
+                used_tools,
+                streamed: false,
+            });
         }
 
         messages.push(json!({ "role": "assistant", "content": blocks }));
@@ -1332,6 +1388,7 @@ async fn run_anthropic_agent_turn(
                 return Ok(AgentTurnResult {
                     answer: "Meow! Tugas agent dihentikan atas permintaanmu.".to_string(),
                     used_tools,
+                    streamed: false,
                 });
             }
             used_tools += 1;
@@ -1358,6 +1415,7 @@ async fn run_anthropic_agent_turn(
     Ok(AgentTurnResult {
         answer: "Meow! Batas langkah agent tercapai. Lanjutkan dengan instruksi berikutnya ya.".to_string(),
         used_tools,
+        streamed: false,
     })
 }
 
@@ -1406,6 +1464,7 @@ async fn run_ollama_agent_turn(
             return Ok(AgentTurnResult {
                 answer: "Meow! Tugas agent dihentikan atas permintaanmu.".to_string(),
                 used_tools,
+                streamed: false,
             });
         }
         let body = json!({
@@ -1451,7 +1510,11 @@ async fn run_ollama_agent_turn(
             if answer.is_empty() {
                 return Err("Respon Ollama kosong.".to_string());
             }
-            return Ok(AgentTurnResult { answer, used_tools });
+            return Ok(AgentTurnResult {
+                answer,
+                used_tools,
+                streamed: false,
+            });
         }
 
         messages.push(msg);
@@ -1461,6 +1524,7 @@ async fn run_ollama_agent_turn(
                 return Ok(AgentTurnResult {
                     answer: "Meow! Tugas agent dihentikan atas permintaanmu.".to_string(),
                     used_tools,
+                    streamed: false,
                 });
             }
             let name = tc
@@ -1486,6 +1550,7 @@ async fn run_ollama_agent_turn(
     Ok(AgentTurnResult {
         answer: "Meow! Batas langkah agent tercapai. Lanjutkan dengan instruksi berikutnya ya.".to_string(),
         used_tools,
+        streamed: false,
     })
 }
 
@@ -1495,15 +1560,20 @@ async fn run_antigravity_agent_turn(
     workspace_root: &Path,
     prompt: &str,
     history: &[ChatTurn],
+    stream_id: Option<&str>,
 ) -> Result<AgentTurnResult, String> {
     approval_hub.reset_cancel();
     emit_activity(app, "Menunggu izin menjalankan Antigravity Agent...");
+
+    let ws_str = workspace_root.to_string_lossy().to_string();
+    let mut resume_conv_id = crate::platform::load_agy_conversation(app, &ws_str)
+        .filter(|cid| crate::ai::is_valid_agy_conversation_id(cid));
 
     let approved = approval_hub
         .request_approval(
             app,
             "antigravity_agent",
-            format!("Jalankan Antigravity CLI (agy) di {}", workspace_root.display()),
+            format!("Jalankan Antigravity Agent (agy) di {ws_str}"),
             truncate_bytes(prompt.to_string(), 350),
         )
         .await;
@@ -1514,12 +1584,13 @@ async fn run_antigravity_agent_turn(
             app,
             "antigravity",
             "antigravity_agent",
-            &json!({ "workspace": workspace_root.display().to_string() }),
+            &json!({ "workspace": ws_str }),
             &msg,
         );
         return Ok(AgentTurnResult {
             answer: "Meow! Eksekusi Antigravity Agent dibatalkan.".to_string(),
             used_tools: 0,
+            streamed: false,
         });
     }
 
@@ -1529,64 +1600,232 @@ async fn run_antigravity_agent_turn(
         .map(|m| m.trim().to_string())
         .filter(|m| !m.is_empty());
 
-    let mut full_prompt = String::new();
-    if !history.is_empty() {
-        full_prompt.push_str("=== RIWAYAT TERAKHIR ===\n");
-        for turn in history.iter().rev().take(4).rev() {
-            let role = match turn.role {
-                ChatRole::User => "User",
-                ChatRole::Model => "Assistant",
-            };
-            full_prompt.push_str(&format!("{role}: {}\n", turn.text));
+    let mut streamed = String::new();
+    let mut final_response = String::new();
+    let mut active_conv_id: Option<String> = resume_conv_id.clone();
+    let mut step_count = 0usize;
+    let mut emitted_to_stream = false;
+
+    // Allow a single automatic retry without `--resume` if a saved conversation ID
+    // has become stale/invalid on the `agy` side and failed before producing output.
+    for attempt in 0..2 {
+        let used_resume = resume_conv_id.is_some();
+
+        // When resuming an existing agy conversation, pass the new user prompt directly
+        // (agy already has full prior context). Otherwise include recent Studio history.
+        let mut full_prompt = String::new();
+        if !used_resume && !history.is_empty() {
+            full_prompt.push_str("=== RIWAYAT TERAKHIR ===\n");
+            for turn in history.iter().rev().take(4).rev() {
+                let role = match turn.role {
+                    ChatRole::User => "User",
+                    ChatRole::Model => "Assistant",
+                };
+                full_prompt.push_str(&format!("{role}: {}\n", turn.text));
+            }
+            full_prompt.push('\n');
         }
-        full_prompt.push('\n');
-    }
-    full_prompt.push_str(prompt.trim());
+        full_prompt.push_str(prompt.trim());
 
-    emit_activity(app, "Antigravity Agent sedang bekerja...");
+        emit_activity(app, "Antigravity Agent (agy) sedang bekerja...");
 
-    let args = crate::ai::build_agy_cli_args(&full_prompt, model.as_deref(), true);
-    let mut cmd = tokio::process::Command::new(&agy_bin);
-    cmd.args(&args).current_dir(workspace_root);
-
-    let output = tokio::time::timeout(Duration::from_secs(180), cmd.output())
-        .await
-        .map_err(|_| "Antigravity Agent (agy) timeout setelah 180 detik.".to_string())?
-        .map_err(|err| format!("Gagal menjalankan Antigravity CLI ('{agy_bin}'): {err}"))?;
-
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-
-    if !output.status.success() {
-        let detail = if !stderr.is_empty() { stderr } else { stdout };
-        let err_text = format!("ERROR: Antigravity Agent gagal: {detail}");
-        record_tool_log(
-            app,
-            "antigravity",
-            "antigravity_agent",
-            &json!({ "workspace": workspace_root.display().to_string() }),
-            &err_text,
+        let args = crate::ai::build_agy_cli_args(
+            &full_prompt,
+            model.as_deref(),
+            Some("auto"),
+            "stream-json",
+            resume_conv_id.as_deref(),
+            true,
         );
-        return Err(err_text);
+
+        let (tx, mut rx) =
+            tokio::sync::mpsc::unbounded_channel::<Result<crate::ai::AgyStreamEvent, String>>();
+        let hub_clone = approval_hub.clone();
+        let ws_buf = workspace_root.to_path_buf();
+        let agy_bin_worker = agy_bin.clone();
+
+        std::thread::spawn(move || {
+            use std::io::{BufRead, BufReader};
+            use std::process::{Command, Stdio};
+
+            let mut cmd = Command::new(&agy_bin_worker);
+            cmd.args(&args)
+                .current_dir(&ws_buf)
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+
+            let mut child = match cmd.spawn() {
+                Ok(c) => c,
+                Err(err) => {
+                    let _ = tx.send(Err(format!(
+                        "Gagal menjalankan Antigravity CLI ('{agy_bin_worker}'): {err}"
+                    )));
+                    return;
+                }
+            };
+
+            hub_clone.set_active_child_pid(Some(child.id()));
+
+            let stderr_handle = child.stderr.take().map(crate::ai::spawn_stderr_drain);
+
+            if let Some(stdout) = child.stdout.take() {
+                let reader = BufReader::new(stdout);
+                for line in reader.lines().map_while(Result::ok) {
+                    if let Some(ev) = crate::ai::parse_agy_stream_line(&line) {
+                        let _ = tx.send(Ok(ev));
+                    }
+                }
+            }
+
+            let status = child.wait();
+            hub_clone.set_active_child_pid(None);
+
+            let stderr_tail = stderr_handle
+                .and_then(|h| h.join().ok())
+                .unwrap_or_default();
+
+            if let Ok(st) = status {
+                if !st.success() && !hub_clone.is_cancelled() {
+                    let detail = if !stderr_tail.is_empty() {
+                        format!("exit code {:?}: {stderr_tail}", st.code())
+                    } else {
+                        format!("exit code {:?}", st.code())
+                    };
+                    let _ = tx.send(Err(format!(
+                        "Antigravity Agent berhenti dengan {detail}."
+                    )));
+                }
+            }
+        });
+
+        let mut attempt_err: Option<String> = None;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(600);
+        loop {
+            let next_msg = tokio::time::timeout_at(deadline, rx.recv()).await;
+            match next_msg {
+                Ok(Some(Ok(crate::ai::AgyStreamEvent::Init { conversation_id }))) => {
+                    active_conv_id = Some(conversation_id.clone());
+                    let _ = crate::platform::save_agy_conversation(app, &ws_str, &conversation_id);
+                }
+                Ok(Some(Ok(crate::ai::AgyStreamEvent::StepProgress { step_type, state }))) => {
+                    if state.eq_ignore_ascii_case("ACTIVE") {
+                        step_count += 1;
+                        let readable = step_type.replace('_', " ");
+                        emit_activity(app, format!("Antigravity: {readable}..."));
+                        record_tool_log(
+                            app,
+                            "antigravity",
+                            &step_type,
+                            &json!({ "step": step_count }),
+                            "running",
+                        );
+                    }
+                }
+                Ok(Some(Ok(crate::ai::AgyStreamEvent::TextDelta(delta)))) => {
+                    streamed.push_str(&delta);
+                    if let Some(sid) = stream_id {
+                        if !delta.is_empty() {
+                            emitted_to_stream = true;
+                        }
+                        let _ = app.emit(
+                            crate::state::EVENT_CHAT_STREAM,
+                            json!({
+                                "streamId": sid,
+                                "chunk": delta,
+                                "done": false,
+                                "error": Value::Null
+                            }),
+                        );
+                    }
+                }
+                Ok(Some(Ok(crate::ai::AgyStreamEvent::FinalResult {
+                    conversation_id,
+                    response,
+                    ..
+                }))) => {
+                    if let Some(cid) = conversation_id {
+                        active_conv_id = Some(cid.clone());
+                        let _ = crate::platform::save_agy_conversation(app, &ws_str, &cid);
+                    }
+                    if !response.is_empty() {
+                        final_response = response;
+                    }
+                }
+                Ok(Some(Err(err))) => {
+                    attempt_err = Some(err);
+                    break;
+                }
+                Ok(None) => break,
+                Err(_) => {
+                    approval_hub.cancel_all();
+                    return Err("Antigravity Agent (agy) timeout setelah 10 menit.".to_string());
+                }
+            }
+        }
+
+        if let Some(err) = attempt_err {
+            if approval_hub.is_cancelled() {
+                return Ok(AgentTurnResult {
+                    answer: "Meow! Antigravity Agent dihentikan atas permintaanmu.".to_string(),
+                    used_tools: step_count.max(1),
+                    streamed: emitted_to_stream,
+                });
+            }
+            if attempt == 0
+                && used_resume
+                && streamed.trim().is_empty()
+                && final_response.is_empty()
+            {
+                let _ = crate::platform::clear_agy_conversation(app, &ws_str);
+                resume_conv_id = None;
+                active_conv_id = None;
+                emit_activity(
+                    app,
+                    "Sesi Antigravity sebelumnya tidak valid, memulai sesi baru...",
+                );
+                continue;
+            }
+            record_tool_log(
+                app,
+                "antigravity",
+                "antigravity_agent",
+                &json!({ "workspace": ws_str }),
+                &format!("ERROR: {err}"),
+            );
+            return Err(err);
+        }
+
+        break;
     }
 
-    let answer = if stdout.is_empty() {
-        "Antigravity Agent selesai menjalankan tugas.".to_string()
+    if approval_hub.is_cancelled() {
+        return Ok(AgentTurnResult {
+            answer: "Meow! Antigravity Agent dihentikan atas permintaanmu.".to_string(),
+            used_tools: step_count.max(1),
+            streamed: emitted_to_stream,
+        });
+    }
+
+    let (answer, streamed_to_ui) = if !streamed.trim().is_empty() {
+        (streamed.trim().to_string(), emitted_to_stream)
+    } else if !final_response.is_empty() {
+        (final_response, false)
     } else {
-        stdout
+        ("Antigravity Agent selesai menjalankan tugas.".to_string(), false)
     };
 
     record_tool_log(
         app,
         "antigravity",
         "antigravity_agent",
-        &json!({ "workspace": workspace_root.display().to_string() }),
+        &json!({ "workspace": ws_str, "conversationId": active_conv_id }),
         &answer,
     );
 
     Ok(AgentTurnResult {
         answer,
-        used_tools: 1,
+        used_tools: step_count.max(1),
+        streamed: streamed_to_ui,
     })
 }
 

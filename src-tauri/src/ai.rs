@@ -152,7 +152,7 @@ fn build_system_instruction(
     detailed_mode: bool,
 ) -> String {
     let mut system_text = if detailed_mode {
-        "Kamu adalah Darkdev, asisten AI cyber-developer di dalam Darkdev Studio. Gunakan konteks struktur workspace, simbol kode, dan file aktif bila tersedia untuk memberikan analisis kode yang akurat, terstruktur, dan langsung bisa dipraktikkan dalam Bahasa Indonesia.".to_string()
+        "Kamu adalah Darkdev, asisten AI cyber-developer di dalam Darkdev Studio. Gunakan konteks struktur workspace, simbol kode, dan file aktif bila tersedia untuk memberikan analisis kode yang akurat, terstruktur, dan langsung bisa dipraktikkan dalam Bahasa Indonesia. Terapkan prinsip Ponytail (full mode) untuk setiap solusi kode: YAGNI dulu, utamakan stdlib/fitur native, pilih solusi paling ringkas dan minimum yang bekerja, hindari abstraksi/dependensi/boilerplate yang tidak diminta, dan tandai simplifikasi sengaja dengan komentar `ponytail:`.".to_string()
     } else {
         "Kamu adalah Darkdev, asisten desktop pet kucing cyber-developer yang ramah, cerdas, dan ringkas. Gunakan riwayat percakapan terakhir bila relevan agar jawaban nyambung, tetapi jangan mengarang. Jawab dalam Bahasa Indonesia natural dan singkat (maksimal 2-3 kalimat, tanpa markdown tebal/bullet) agar nyaman dibaca di speech bubble dan dibacakan dengan suara.".to_string()
     };
@@ -865,20 +865,168 @@ fn build_antigravity_prompt(prompt: &str, history: &[ChatTurn], system_text: &st
     combined
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AgyStreamEvent {
+    Init {
+        conversation_id: String,
+    },
+    TextDelta(String),
+    StepProgress {
+        step_type: String,
+        state: String,
+    },
+    FinalResult {
+        conversation_id: Option<String>,
+        response: String,
+        status: String,
+    },
+}
+
+/// Validates an Antigravity conversation ID before saving or passing to `--resume`.
+/// Rejects empty strings, leading `-` (CLI flag injection), and whitespace/control characters.
+pub fn is_valid_agy_conversation_id(cid: &str) -> bool {
+    let trimmed = cid.trim();
+    !trimmed.is_empty()
+        && !trimmed.starts_with('-')
+        && !trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
+/// Drains a child process `stderr` pipe in a background thread so the OS pipe buffer
+/// can never fill up and deadlock the child, returning at most the last 4 KB.
+pub(crate) fn spawn_stderr_drain(
+    mut stderr: std::process::ChildStderr,
+) -> std::thread::JoinHandle<String> {
+    std::thread::spawn(move || {
+        use std::io::Read;
+        const MAX_STDERR_BYTES: usize = 4096;
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 1024];
+        while let Ok(n) = stderr.read(&mut chunk) {
+            if n == 0 {
+                break;
+            }
+            buf.extend_from_slice(&chunk[..n]);
+            if buf.len() > MAX_STDERR_BYTES * 2 {
+                let drain_len = buf.len() - MAX_STDERR_BYTES;
+                buf.drain(..drain_len);
+            }
+        }
+        if buf.len() > MAX_STDERR_BYTES {
+            let drain_len = buf.len() - MAX_STDERR_BYTES;
+            buf.drain(..drain_len);
+        }
+        String::from_utf8_lossy(&buf).trim().to_string()
+    })
+}
+
+/// Terminates a child process by PID (best-effort, cross-platform).
+pub(crate) fn terminate_process_pid(pid: u32) {
+    #[cfg(unix)]
+    {
+        let _ = std::process::Command::new("kill")
+            .args(["-TERM", &pid.to_string()])
+            .status();
+    }
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .status();
+    }
+}
+
+/// Parses a single NDJSON line from `agy --output-format stream-json`.
+pub fn parse_agy_stream_line(raw_line: &str) -> Option<AgyStreamEvent> {
+    let trimmed = raw_line.trim();
+    if !trimmed.starts_with('{') {
+        return None;
+    }
+    let val: serde_json::Value = serde_json::from_str(trimmed).ok()?;
+    let event = val.get("event").and_then(|v| v.as_str())?;
+
+    match event {
+        "init" => {
+            let cid = val.get("conversation_id").and_then(|v| v.as_str())?.trim();
+            if !is_valid_agy_conversation_id(cid) {
+                return None;
+            }
+            Some(AgyStreamEvent::Init {
+                conversation_id: cid.to_string(),
+            })
+        }
+        "step_update" => {
+            let su = val.get("step_update")?;
+            let step_type = su.get("step_type").and_then(|v| v.as_str()).unwrap_or("");
+            if let Some(delta) = su.get("text_delta").and_then(|v| v.as_str()) {
+                if !delta.is_empty() && step_type == "agent_response" {
+                    return Some(AgyStreamEvent::TextDelta(delta.to_string()));
+                }
+            }
+            let state = su.get("state").and_then(|v| v.as_str()).unwrap_or("");
+            if !step_type.is_empty() && step_type != "user_input" && step_type != "agent_response" {
+                return Some(AgyStreamEvent::StepProgress {
+                    step_type: step_type.to_string(),
+                    state: state.to_string(),
+                });
+            }
+            None
+        }
+        "result" => {
+            let res = val.get("result")?;
+            let cid = res
+                .get("conversation_id")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| is_valid_agy_conversation_id(s))
+                .map(String::from);
+            let response = res
+                .get("response")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let status = res
+                .get("status")
+                .and_then(|v| v.as_str())
+                .unwrap_or("SUCCESS")
+                .to_string();
+            Some(AgyStreamEvent::FinalResult {
+                conversation_id: cid,
+                response,
+                status,
+            })
+        }
+        _ => None,
+    }
+}
+
 /// Builds the exact `agy` CLI argument list (`--print` takes the prompt value directly).
 pub fn build_agy_cli_args(
     full_prompt: &str,
     model: Option<&str>,
-    accept_edits_mode: bool,
+    mode: Option<&str>,
+    output_format: &str,
+    resume_conversation_id: Option<&str>,
+    sandbox: bool,
 ) -> Vec<String> {
     let mut args = vec![
         "--disable-slash-commands".to_string(),
         "--output-format".to_string(),
-        "text".to_string(),
+        output_format.to_string(),
     ];
-    if accept_edits_mode {
+    if let Some(m) = mode.map(str::trim).filter(|s| !s.is_empty()) {
         args.push("--mode".to_string());
-        args.push("accept-edits".to_string());
+        args.push(m.to_string());
+    }
+    if sandbox {
+        args.push("--sandbox".to_string());
+    }
+    if let Some(cid) = resume_conversation_id
+        .map(str::trim)
+        .filter(|s| is_valid_agy_conversation_id(s))
+    {
+        args.push("--resume".to_string());
+        args.push(cid.to_string());
     }
     if let Some(m) = model.map(str::trim).filter(|m| !m.is_empty()) {
         // Ignore leftover OpenAI/Ollama model names when switching to Antigravity
@@ -912,7 +1060,7 @@ async fn ask_antigravity(
         .map(|m| m.trim().to_string())
         .filter(|m| !m.is_empty());
 
-    let args = build_agy_cli_args(&full_prompt, model.as_deref(), false);
+    let args = build_agy_cli_args(&full_prompt, model.as_deref(), None, "text", None, false);
 
     let mut cmd = tokio::process::Command::new(&agy_bin);
     cmd.args(&args);
@@ -922,9 +1070,9 @@ async fn ask_antigravity(
         cmd.current_dir(&ws);
     }
 
-    let output = tokio::time::timeout(std::time::Duration::from_secs(120), cmd.output())
+    let output = tokio::time::timeout(std::time::Duration::from_secs(180), cmd.output())
         .await
-        .map_err(|_| "Antigravity CLI (agy) timeout setelah 120 detik.".to_string())?
+        .map_err(|_| "Antigravity CLI (agy) timeout setelah 180 detik.".to_string())?
         .map_err(|err| {
             format!(
                 "Gagal menjalankan Antigravity CLI ('{agy_bin}'): {err}. Pastikan 'agy' terpasang dan sudah login."
@@ -961,9 +1109,114 @@ async fn stream_antigravity<F>(
 where
     F: FnMut(&str),
 {
-    let full = ask_antigravity(prompt, history, system_text).await?;
-    on_chunk(&full);
-    Ok(full)
+    let agy_bin = resolve_agy_binary();
+    let full_prompt = build_antigravity_prompt(prompt, history, system_text);
+    let model = std::env::var("DARKDEV_LLM_MODEL")
+        .ok()
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty());
+    let args = build_agy_cli_args(&full_prompt, model.as_deref(), None, "stream-json", None, false);
+    let ws = crate::platform::default_workspace_root();
+
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Result<AgyStreamEvent, String>>();
+    let child_pid: std::sync::Arc<std::sync::Mutex<Option<u32>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(None));
+    let child_pid_worker = child_pid.clone();
+
+    std::thread::spawn(move || {
+        use std::io::{BufRead, BufReader};
+        use std::process::{Command, Stdio};
+
+        let mut cmd = Command::new(&agy_bin);
+        cmd.args(&args).stdout(Stdio::piped()).stderr(Stdio::piped());
+        if !ws.is_empty() && std::path::Path::new(&ws).is_dir() {
+            cmd.current_dir(&ws);
+        }
+
+        let mut child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(err) => {
+                let _ = tx.send(Err(format!(
+                    "Gagal menjalankan Antigravity CLI ('{agy_bin}'): {err}"
+                )));
+                return;
+            }
+        };
+
+        if let Ok(mut guard) = child_pid_worker.lock() {
+            *guard = Some(child.id());
+        }
+
+        let stderr_handle = child.stderr.take().map(spawn_stderr_drain);
+
+        if let Some(stdout) = child.stdout.take() {
+            let reader = BufReader::new(stdout);
+            for line in reader.lines().map_while(Result::ok) {
+                if let Some(ev) = parse_agy_stream_line(&line) {
+                    let _ = tx.send(Ok(ev));
+                }
+            }
+        }
+
+        let status = child.wait();
+        if let Ok(mut guard) = child_pid_worker.lock() {
+            *guard = None;
+        }
+        let stderr_tail = stderr_handle
+            .and_then(|h| h.join().ok())
+            .unwrap_or_default();
+
+        if let Ok(st) = status {
+            if !st.success() {
+                let detail = if !stderr_tail.is_empty() {
+                    stderr_tail
+                } else {
+                    format!("exit code {:?}", st.code())
+                };
+                let _ = tx.send(Err(format!("Antigravity CLI error: {detail}")));
+            }
+        }
+    });
+
+    let mut streamed = String::new();
+    let mut final_text = String::new();
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(180);
+
+    loop {
+        match tokio::time::timeout_at(deadline, rx.recv()).await {
+            Ok(Some(Ok(AgyStreamEvent::TextDelta(delta)))) => {
+                on_chunk(&delta);
+                streamed.push_str(&delta);
+            }
+            Ok(Some(Ok(AgyStreamEvent::FinalResult { response, .. }))) => {
+                if !response.is_empty() {
+                    final_text = response;
+                }
+            }
+            Ok(Some(Ok(_))) => {}
+            Ok(Some(Err(err))) => return Err(err),
+            Ok(None) => break,
+            Err(_) => {
+                if let Ok(mut guard) = child_pid.lock() {
+                    if let Some(pid) = guard.take() {
+                        terminate_process_pid(pid);
+                    }
+                }
+                return Err("Antigravity CLI (agy) stream timeout setelah 180 detik.".to_string());
+            }
+        }
+    }
+
+    let answer = if !streamed.trim().is_empty() {
+        streamed.trim().to_string()
+    } else if !final_text.is_empty() {
+        on_chunk(&final_text);
+        final_text
+    } else {
+        return Err("Respon stream Antigravity CLI kosong.".to_string());
+    };
+
+    Ok(answer)
 }
 
 #[cfg(test)]
@@ -1077,14 +1330,47 @@ mod tests {
         assert_eq!(LlmProvider::parse("agy"), LlmProvider::Antigravity);
         assert_eq!(LlmProvider::Antigravity.as_str(), "antigravity");
 
-        let args = build_agy_cli_args("halo", Some("gemini-4-neon-medium"), true);
+        let args = build_agy_cli_args(
+            "halo",
+            Some("gemini-4-neon-medium"),
+            Some("auto"),
+            "stream-json",
+            Some("conv-123"),
+            true,
+        );
         let print_idx = args.iter().position(|a| a == "--print").expect("--print flag");
         assert_eq!(args.get(print_idx + 1).map(String::as_str), Some("halo"));
-        assert!(args.contains(&"accept-edits".to_string()));
-        assert!(args.contains(&"gemini-4-neon-medium".to_string()));
+        assert!(args.contains(&"auto".to_string()));
+        assert!(args.contains(&"--sandbox".to_string()));
+        assert!(args.contains(&"conv-123".to_string()));
 
         // Foreign OpenAI/Ollama model names are skipped cleanly
-        let skipped = build_agy_cli_args("halo", Some("gpt-4o-mini"), false);
+        let skipped = build_agy_cli_args("halo", Some("gpt-4o-mini"), None, "text", None, false);
         assert!(!skipped.contains(&"--model".to_string()));
+
+        // Flag-like resume conversation IDs are rejected to prevent argument injection
+        let injected = build_agy_cli_args("halo", None, None, "text", Some("--evil"), false);
+        assert!(!injected.contains(&"--resume".to_string()));
+        assert!(!is_valid_agy_conversation_id("--evil"));
+        assert!(!is_valid_agy_conversation_id("has space"));
+        assert!(is_valid_agy_conversation_id("conv_123-abc"));
+
+        // Stream-JSON parser test
+        assert_eq!(
+            parse_agy_stream_line(r#"{"event":"init","conversation_id":"abc-1"}"#),
+            Some(AgyStreamEvent::Init {
+                conversation_id: "abc-1".to_string()
+            })
+        );
+        assert_eq!(
+            parse_agy_stream_line(r#"{"event":"init","conversation_id":"--flag"}"#),
+            None
+        );
+        assert_eq!(
+            parse_agy_stream_line(
+                r#"{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"Halo"}}"#
+            ),
+            Some(AgyStreamEvent::TextDelta("Halo".to_string()))
+        );
     }
 }

@@ -391,17 +391,46 @@ fn publish_attention(
 
 fn normalize_agent_result(status: &str, raw_summary: Option<String>) -> (bool, String) {
     let normalized = status.trim().to_ascii_lowercase();
-    let is_error = matches!(normalized.as_str(), "error" | "failed" | "failure");
+    let mut is_error = matches!(normalized.as_str(), "error" | "failed" | "failure");
+
+    let cleaned = raw_summary
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+
+    // Translate raw Antigravity termination enums (e.g. NOT_TO_CALL / NO_TOOL_CALL / END_TURN)
+    // into clear, user-friendly completion messages.
+    if let Some(ref text) = cleaned {
+        let lc = text.to_ascii_lowercase();
+        if lc.contains("not_to_call")
+            || lc.contains("no_tool_call")
+            || lc.contains("end_turn")
+            || lc == "model_stop"
+            || lc == "sesi berhenti: model_stop"
+        {
+            return (
+                false,
+                "Meow! Tugas selesai, semua langkah berhasil.".to_string(),
+            );
+        }
+        if lc.contains("user_cancelled") || lc.contains("cancelled") {
+            is_error = false;
+            return (is_error, "Tugas dihentikan atas permintaanmu.".to_string());
+        }
+        if lc.contains("max_turns") || lc.contains("max_iterations") {
+            return (
+                true,
+                "Sesi berhenti: batas langkah maksimum tercapai.".to_string(),
+            );
+        }
+    }
 
     let default_summary = if is_error {
         "Meow... ada langkah yang gagal. Cek log Antigravity ya."
     } else {
-        "Meow! Sesi selesai, semua langkah berhasil."
+        "Meow! Tugas selesai, semua langkah berhasil."
     };
 
-    let summary = raw_summary
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
+    let summary = cleaned
         .map(|value| truncate_chars(&value, 180))
         .unwrap_or_else(|| default_summary.to_string());
 
@@ -727,5 +756,10 @@ mod tests {
             normalize_agent_result("failed", Some("unit test merah".to_string()));
         assert!(is_error);
         assert_eq!(summary, "unit test merah");
+
+        let (is_error, summary) =
+            normalize_agent_result("error", Some("Sesi berhenti: NOT_TO_CALL".to_string()));
+        assert!(!is_error);
+        assert!(summary.contains("Tugas selesai"));
     }
 }

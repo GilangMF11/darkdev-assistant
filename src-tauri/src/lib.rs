@@ -144,8 +144,9 @@ fn agent_respond_approval(
     approvals: State<'_, SharedApprovalHub>,
     id: String,
     approved: bool,
+    allow_all_session: Option<bool>,
 ) -> bool {
-    approvals.respond(&id, approved)
+    approvals.respond_with_session(&id, approved, allow_all_session.unwrap_or(false))
 }
 
 #[tauri::command]
@@ -1399,12 +1400,12 @@ fn workspace_get_recent(app: AppHandle) -> Vec<String> {
 
 #[tauri::command]
 fn workspace_switch_to(app: AppHandle, path: String) -> Result<platform::AiConfig, String> {
-    let trimmed = path.trim();
-    if trimmed.is_empty() || !PathBuf::from(trimmed).is_dir() {
-        return Err(format!("Folder workspace tidak ditemukan: '{trimmed}'"));
+    let expanded = platform::expand_tilde_path(&path);
+    if expanded.is_empty() || !PathBuf::from(&expanded).is_dir() {
+        return Err(format!("Folder workspace tidak ditemukan: '{expanded}'"));
     }
     let mut cfg = platform::read_ai_config();
-    cfg.workspace_root = trimmed.to_string();
+    cfg.workspace_root = expanded;
     let saved = platform::save_ai_config(&app, &cfg)?;
     let _ = app.emit(EVENT_AI_CONFIG_CHANGED, saved.clone());
     Ok(saved)
@@ -1528,13 +1529,19 @@ async fn studio_ai_chat_stream(
             active_app.as_ref(),
             None,
             provider_override,
+            Some(&stream_id),
         )
         .await?;
+        let final_chunk = if res.streamed {
+            String::new()
+        } else {
+            res.answer.clone()
+        };
         let _ = app.emit(
             EVENT_CHAT_STREAM,
             ChatStreamPayload {
                 stream_id: stream_id.clone(),
-                chunk: res.answer.clone(),
+                chunk: final_chunk,
                 done: true,
                 error: None,
             },

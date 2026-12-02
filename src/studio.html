@@ -774,6 +774,15 @@
               </div>
             </div>
 
+            <!-- Live Agent Step Progress Banner -->
+            <div
+              id="chat-live-status"
+              class="hidden items-center gap-2 border-t border-fuchsia-500/30 bg-fuchsia-950/30 px-3 py-1 font-mono text-[11px] text-fuchsia-200"
+            >
+              <span class="inline-block h-2 w-2 animate-pulse rounded-full bg-fuchsia-400"></span>
+              <span id="chat-live-status-text" class="truncate">Agent sedang bekerja...</span>
+            </div>
+
             <!-- Slash Commands & Prompt Library Bar -->
             <div
               id="chat-slash-bar"
@@ -1094,13 +1103,20 @@
           autocomplete="off"
           class="hidden w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-slate-100 outline-none focus:border-cyan-400"
         />
-        <div class="flex items-center justify-end gap-2 pt-1">
+        <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
           <button
             id="studio-modal-cancel"
             type="button"
             class="btn-neutral rounded-lg px-3 py-1 text-xs"
           >
             Batal
+          </button>
+          <button
+            id="studio-modal-allow-all"
+            type="button"
+            class="btn-success hidden rounded-lg px-3 py-1 text-xs"
+          >
+            Izinkan Semua Sesi Ini
           </button>
           <button
             id="studio-modal-ok"

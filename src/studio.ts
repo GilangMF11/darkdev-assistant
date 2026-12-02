@@ -3,12 +3,14 @@ import { listen } from "@tauri-apps/api/event";
 import { renderMarkdownToHtml } from "./markdownPreview";
 import { detectLanguage, highlightCode } from "./syntaxHighlight";
 import {
+  ActivityChangedPayload,
   AgentLogEntry,
   AiConfig,
   ApprovalRequestPayload,
   ChatStreamPayload,
   ClipboardEntry,
   CustomMacro,
+  EVENT_ACTIVITY_CHANGED,
   EVENT_AGENT_APPROVAL,
   EVENT_AGENT_LOG,
   EVENT_AI_CONFIG_CHANGED,
@@ -42,6 +44,8 @@ let gitStatusMap = new Map<string, string>();
 let macrosList: CustomMacro[] = [];
 let aiConfig: AiConfig | null = null;
 let activeWorkspaceRoot = "";
+let renderTreeSeq = 0;
+let workspaceSwitchInFlight = "";
 let termHistory: string[] = [];
 let termHistoryIdx = -1;
 let wordWrapEnabled = false;
@@ -179,6 +183,85 @@ function openPromptModal(
   });
 }
 
+function openApprovalModal(
+  title: string,
+  desc: string
+): Promise<{ approved: boolean; allowAllSession: boolean }> {
+  if (activeModalCancel) {
+    activeModalCancel();
+  }
+
+  return new Promise((resolve) => {
+    const modal = document.getElementById("studio-modal");
+    const form = document.getElementById("studio-modal-form");
+    const titleEl = document.getElementById("studio-modal-title");
+    const descEl = document.getElementById("studio-modal-desc");
+    const inputEl = document.getElementById("studio-modal-input");
+    const cancelBtn = document.getElementById("studio-modal-cancel");
+    const allowAllBtn = document.getElementById("studio-modal-allow-all");
+    const okBtn = document.getElementById("studio-modal-ok");
+
+    if (!modal || !form || !titleEl || !descEl || !inputEl || !cancelBtn || !okBtn) {
+      resolve({ approved: false, allowAllSession: false });
+      return;
+    }
+
+    titleEl.textContent = title;
+    descEl.textContent = desc;
+    inputEl.classList.add("hidden");
+    okBtn.textContent = "Izinkan";
+    allowAllBtn?.classList.remove("hidden");
+    modal.style.display = "flex";
+
+    let closed = false;
+    const cleanup = (result: { approved: boolean; allowAllSession: boolean }) => {
+      if (closed) return;
+      closed = true;
+      activeModalCancel = null;
+      modal.style.display = "none";
+      allowAllBtn?.classList.add("hidden");
+      form.removeEventListener("submit", onSubmit);
+      cancelBtn.removeEventListener("click", onCancel);
+      allowAllBtn?.removeEventListener("click", onAllowAll);
+      modal.removeEventListener("click", onBackdropClick);
+      window.removeEventListener("keydown", onKey, true);
+      restoreStudioViewportAfterModal();
+      resolve(result);
+    };
+
+    const onSubmit = (e: Event) => {
+      e.preventDefault();
+      cleanup({ approved: true, allowAllSession: false });
+    };
+    const onAllowAll = (e: Event) => {
+      e.preventDefault();
+      cleanup({ approved: true, allowAllSession: true });
+    };
+    const onCancel = (e?: Event) => {
+      e?.preventDefault();
+      cleanup({ approved: false, allowAllSession: false });
+    };
+    const onBackdropClick = (e: MouseEvent) => {
+      if (e.target === modal) cleanup({ approved: false, allowAllSession: false });
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        cleanup({ approved: false, allowAllSession: false });
+      }
+    };
+
+    activeModalCancel = () => cleanup({ approved: false, allowAllSession: false });
+    form.addEventListener("submit", onSubmit);
+    cancelBtn.addEventListener("click", onCancel);
+    allowAllBtn?.addEventListener("click", onAllowAll);
+    modal.addEventListener("click", onBackdropClick);
+    window.addEventListener("keydown", onKey, true);
+    okBtn.focus({ preventScroll: true });
+  });
+}
+
 function openConfirmModal(
   title: string,
   desc: string,
@@ -272,10 +355,80 @@ function switchTab(tabName: string): void {
 // 1. Workspace File Explorer, Multi-Tab Editor, Syntax Highlighting & Git Diff
 // ============================================================================
 
+function normalizeWorkspacePath(raw: string): string {
+  const trimmed = (raw ?? "").trim();
+  if (trimmed === "/" || trimmed === "\\") return trimmed;
+  return trimmed.replace(/[\\/]+$/, "");
+}
+
+async function applyWorkspaceSwitch(nextCfg: AiConfig, notify = true): Promise<void> {
+  applyAiConfigToUi(nextCfg);
+
+  const normalizedNext = normalizeWorkspacePath(nextCfg.workspaceRoot ?? "");
+  // Deduplicate if both direct invoke() and EVENT_AI_CONFIG_CHANGED fire for the same target
+  if (normalizedNext === activeWorkspaceRoot || normalizedNext === workspaceSwitchInFlight) {
+    return;
+  }
+
+  workspaceSwitchInFlight = normalizedNext;
+  try {
+    activeWorkspaceRoot = normalizedNext;
+    openTabs.clear();
+    expandedDirs.clear();
+    explorerFilterQuery = "";
+
+    const filterInput = document.getElementById("explorer-filter") as HTMLInputElement | null;
+    if (filterInput) filterInput.value = "";
+
+    // Reset side pane (Split View / Markdown Preview) and Find bar from previous workspace
+    sidePaneMode = "none";
+    splitPinnedPath = null;
+    splitPinnedContent = "";
+    renderEditorSidePane();
+    closeFindBar();
+
+    // Clear stale Search & Diff panels from previous workspace
+    const searchResultsEl = document.getElementById("global-search-results");
+    if (searchResultsEl) {
+      searchResultsEl.innerHTML = `<div class="p-3 text-slate-500">Masukkan kata kunci untuk mencari di seluruh workspace.</div>`;
+    }
+    const diffViewerEl = document.getElementById("diff-viewer");
+    if (diffViewerEl) diffViewerEl.innerHTML = "";
+    const diffTitleEl = document.getElementById("diff-title");
+    if (diffTitleEl) diffTitleEl.textContent = "Git Diff (Seluruh Workspace)";
+    const gitReviewBox = document.getElementById("git-review-box");
+    if (gitReviewBox) gitReviewBox.classList.add("hidden");
+
+    // Clear active editor without firing an unawaited concurrent renderFileTree()
+    activateEditorTab(null, true);
+
+    await refreshWorkspace();
+    await loadStudioChatHistory();
+
+    try {
+      const st = await invoke<TerminalStatus>("terminal_start", {
+        cwd: nextCfg.workspaceRoot || null,
+      });
+      updateTerminalBadge(st);
+    } catch {
+      // ignore if workspace path is invalid
+    }
+
+    restoreStudioViewportAfterModal();
+    if (notify) {
+      showToast(`Workspace diperbarui: ${activeWorkspaceRoot || "(Default)"}`);
+    }
+  } finally {
+    if (workspaceSwitchInFlight === normalizedNext) {
+      workspaceSwitchInFlight = "";
+    }
+  }
+}
+
 async function refreshWorkspace(): Promise<void> {
   try {
     const info = await invoke<WorkspaceInfo>("workspace_get_info");
-    activeWorkspaceRoot = info.root.replace(/\/+$/, "");
+    activeWorkspaceRoot = normalizeWorkspacePath(info.root);
     const rootEl = document.getElementById("ws-root-label");
     const branchEl = document.getElementById("ws-branch-badge");
     if (rootEl) rootEl.textContent = info.root || "(Workspace belum diatur)";
@@ -520,6 +673,9 @@ async function refreshGitStatus(): Promise<void> {
       }
     }
   } catch {
+    if (branchSelect) {
+      branchSelect.innerHTML = `<option value="">(Bukan Git)</option>`;
+    }
     if (listEl) {
       listEl.innerHTML = `<div class="px-2 py-1 text-[10px] text-slate-500">Bukan repo Git</div>`;
     }
@@ -532,25 +688,33 @@ async function refreshGitStatus(): Promise<void> {
 async function renderFileTree(): Promise<void> {
   const treeEl = document.getElementById("file-tree");
   if (!treeEl) return;
+  const seq = ++renderTreeSeq;
+  const fragment = document.createDocumentFragment();
+  await appendDirEntries(fragment, ".", 0, seq);
+  if (seq !== renderTreeSeq) return;
   treeEl.innerHTML = "";
-  await appendDirEntries(treeEl, ".", 0);
+  treeEl.appendChild(fragment);
 }
 
 async function appendDirEntries(
-  container: HTMLElement,
+  container: HTMLElement | DocumentFragment,
   relPath: string,
-  depth: number
+  depth: number,
+  seq: number
 ): Promise<void> {
   let entries: WorkspaceEntry[] = [];
   try {
     entries = await invoke<WorkspaceEntry[]>("workspace_list_tree", { relPath });
   } catch (err) {
+    if (seq !== renderTreeSeq) return;
     const errDiv = document.createElement("div");
     errDiv.className = "px-2 py-1 text-rose-400";
     errDiv.textContent = String(err);
     container.appendChild(errDiv);
     return;
   }
+
+  if (seq !== renderTreeSeq) return;
 
   const filterLc = explorerFilterQuery.trim().toLowerCase();
 
@@ -599,7 +763,7 @@ async function appendDirEntries(
     container.appendChild(row);
 
     if (entry.isDir && isExpanded) {
-      await appendDirEntries(container, entry.path, depth + 1);
+      await appendDirEntries(container, entry.path, depth + 1, seq);
     }
   }
 }
@@ -754,7 +918,7 @@ function updateCursorStatus(): void {
   cursorEl.textContent = `Ln ${ln}, Col ${col}`;
 }
 
-function activateEditorTab(relPath: string | null): void {
+function activateEditorTab(relPath: string | null, skipTreeRender = false): void {
   const textarea = document.getElementById("editor-textarea");
   const pathLabel = document.getElementById("editor-file-path");
 
@@ -768,7 +932,9 @@ function activateEditorTab(relPath: string | null): void {
     if (pathLabel) pathLabel.textContent = "Pilih file dari sidebar untuk mulai mengedit";
     setEditorToolbarEnabled(false);
     syncEditorVisuals();
-    void renderFileTree();
+    if (!skipTreeRender) {
+      void renderFileTree();
+    }
     return;
   }
 
@@ -781,7 +947,9 @@ function activateEditorTab(relPath: string | null): void {
   setEditorToolbarEnabled(true);
   syncEditorVisuals();
   switchTab("editor");
-  void renderFileTree();
+  if (!skipTreeRender) {
+    void renderFileTree();
+  }
 }
 
 async function openFileInEditor(relPath: string, forceReload = false): Promise<void> {
@@ -1700,8 +1868,9 @@ async function bootstrap(): Promise<void> {
     const targetDir = recentSelect.value;
     if (!targetDir) return;
     try {
-      await invoke<AiConfig>("workspace_switch_to", { path: targetDir });
+      const saved = await invoke<AiConfig>("workspace_switch_to", { path: targetDir });
       recentSelect.value = "";
+      await applyWorkspaceSwitch(saved);
     } catch (err) {
       showToast(String(err), true);
       recentSelect.value = "";
@@ -1947,7 +2116,7 @@ async function bootstrap(): Promise<void> {
     try {
       const saved = await invoke<AiConfig | null>("workspace_pick_folder");
       if (!saved) return;
-      showToast(`Workspace diubah ke: ${saved.workspaceRoot}`);
+      await applyWorkspaceSwitch(saved);
     } catch {
       // Fallback to in-page path modal on non-macOS or if native dialog unavailable
       const currentRoot = aiConfig?.workspaceRoot ?? "";
@@ -1961,9 +2130,10 @@ async function bootstrap(): Promise<void> {
       if (!aiConfig) await loadAiProviderConfig();
       if (!aiConfig) return;
       try {
-        await invoke<AiConfig>("save_ai_config", {
+        const saved = await invoke<AiConfig>("save_ai_config", {
           config: { ...aiConfig, workspaceRoot: nextRoot },
         });
+        await applyWorkspaceSwitch(saved);
       } catch (err) {
         showToast(String(err), true);
       }
@@ -2380,7 +2550,7 @@ async function bootstrap(): Promise<void> {
           workspaceRoot: wsInput.value.trim(),
         },
       });
-      applyAiConfigToUi(saved);
+      await applyWorkspaceSwitch(saved, false);
       showToast(`Konfigurasi AI & Settings disinkronkan (${saved.llmProvider})`);
     } catch (err) {
       showToast(String(err), true);
@@ -2389,43 +2559,37 @@ async function bootstrap(): Promise<void> {
 
   // Live sync when Settings are saved from the main Pet Settings modal or Studio
   await listen<AiConfig>(EVENT_AI_CONFIG_CHANGED, async (event) => {
-    const nextCfg = event.payload;
-    applyAiConfigToUi(nextCfg);
-
-    const normalizedNext = (nextCfg.workspaceRoot ?? "").trim().replace(/\/+$/, "");
-    if (normalizedNext && normalizedNext !== activeWorkspaceRoot) {
-      activeWorkspaceRoot = normalizedNext;
-      openTabs.clear();
-      expandedDirs.clear();
-      activateEditorTab(null);
-      await refreshWorkspace();
-      await loadStudioChatHistory();
-      try {
-        const st = await invoke<TerminalStatus>("terminal_start", { cwd: nextCfg.workspaceRoot });
-        updateTerminalBadge(st);
-      } catch {
-        // ignore if workspace path is invalid
-      }
-      showToast(`Workspace diperbarui: ${nextCfg.workspaceRoot}`);
-    }
+    await applyWorkspaceSwitch(event.payload);
   });
 
   // Allow approving/denying Native Agent mutating tools directly inside Studio
+  // (with "Izinkan Semua Sesi Ini" option for multi-file refactors)
   await listen<ApprovalRequestPayload>(EVENT_AGENT_APPROVAL, async (event) => {
     const req = event.payload;
     if (req.targetWindow && req.targetWindow !== "studio") {
       return;
     }
-    const approved = await openConfirmModal(
-      `Izin Native Agent (${req.tool})`,
-      `${req.summary}\n\n${req.detail}`,
-      "Izinkan"
+    const { approved, allowAllSession } = await openApprovalModal(
+      `Izin Agent (${req.tool})`,
+      `${req.summary}\n\n${req.detail}`
     );
     try {
-      await invoke("agent_respond_approval", { id: req.id, approved });
+      await invoke("agent_respond_approval", { id: req.id, approved, allowAllSession });
     } catch {
-      // already handled by main pet window
+      // already handled
     }
+  });
+
+  // Live agent progress banner inside Studio AI Chat
+  const liveStatusBox = document.getElementById("chat-live-status");
+  const liveStatusText = document.getElementById("chat-live-status-text");
+  let isStudioAgentRunning = false;
+
+  await listen<ActivityChangedPayload>(EVENT_ACTIVITY_CHANGED, (event) => {
+    if (!isStudioAgentRunning || !liveStatusBox || !liveStatusText) return;
+    liveStatusText.textContent = event.payload.activity;
+    liveStatusBox.classList.remove("hidden");
+    liveStatusBox.classList.add("flex");
   });
 
   const chatForm = document.getElementById("chat-form");
@@ -2550,7 +2714,16 @@ async function bootstrap(): Promise<void> {
       chatSendBtn.textContent = useAgent ? "Agent..." : "Streaming...";
     }
     if (useAgent) {
+      isStudioAgentRunning = true;
       agentStopBtn?.classList.remove("hidden");
+      if (liveStatusBox && liveStatusText) {
+        liveStatusText.textContent =
+          provider === "antigravity"
+            ? "Antigravity Agent (agy) memulai sesi..."
+            : "Native Agent sedang menganalisis...";
+        liveStatusBox.classList.remove("hidden");
+        liveStatusBox.classList.add("flex");
+      }
     }
 
     try {
@@ -2581,8 +2754,11 @@ async function bootstrap(): Promise<void> {
         appendChatMessage("error", String(err));
       }
     } finally {
+      isStudioAgentRunning = false;
       activeStreams.delete(streamId);
       agentStopBtn?.classList.add("hidden");
+      liveStatusBox?.classList.add("hidden");
+      liveStatusBox?.classList.remove("flex");
       if (chatSendBtn) {
         chatSendBtn.disabled = false;
         chatSendBtn.textContent = "Kirim";
