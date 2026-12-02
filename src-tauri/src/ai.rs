@@ -7,6 +7,7 @@ pub enum LlmProvider {
     OpenAi,
     Anthropic,
     Ollama,
+    Antigravity,
 }
 
 impl LlmProvider {
@@ -23,6 +24,7 @@ impl LlmProvider {
             "openai" => Self::OpenAi,
             "anthropic" | "claude" => Self::Anthropic,
             "ollama" | "local" => Self::Ollama,
+            "antigravity" | "agy" => Self::Antigravity,
             _ => Self::Gemini,
         }
     }
@@ -33,8 +35,35 @@ impl LlmProvider {
             Self::OpenAi => "openai",
             Self::Anthropic => "anthropic",
             Self::Ollama => "ollama",
+            Self::Antigravity => "antigravity",
         }
     }
+}
+
+/// Resolves the local Antigravity CLI (`agy`) binary path, including `~/.local/bin/agy`
+/// which may not be on `$PATH` when launched from a macOS `.app` bundle.
+pub fn resolve_agy_binary() -> String {
+    if let Ok(custom) = std::env::var("DARKDEV_AGY_BIN") {
+        let trimmed = custom.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+
+    if let Ok(home) = std::env::var("HOME") {
+        let candidate = std::path::PathBuf::from(home).join(".local/bin/agy");
+        if candidate.is_file() {
+            return candidate.to_string_lossy().to_string();
+        }
+    }
+
+    for path in ["/usr/local/bin/agy", "/opt/homebrew/bin/agy"] {
+        if std::path::Path::new(path).is_file() {
+            return path.to_string();
+        }
+    }
+
+    "agy".to_string()
 }
 
 /// Unified multi-provider chat entrypoint (Gemini, OpenAI, Anthropic, Ollama).
@@ -63,6 +92,9 @@ pub async fn ask_llm(
         }
         LlmProvider::Ollama => {
             ask_ollama(prompt, history, &system_text, image_jpeg_b64).await
+        }
+        LlmProvider::Antigravity => {
+            ask_antigravity(prompt, history, &system_text).await
         }
     }
 }
@@ -97,6 +129,9 @@ where
         }
         LlmProvider::Ollama => {
             stream_ollama(prompt, history, &system_text, image_jpeg_b64, &mut on_chunk).await
+        }
+        LlmProvider::Antigravity => {
+            stream_antigravity(prompt, history, &system_text, &mut on_chunk).await
         }
     }
 }
@@ -581,6 +616,7 @@ pub fn extract_stream_delta(provider: LlmProvider, raw_line: &str) -> Option<Str
             }
         }
         LlmProvider::Ollama => val.pointer("/message/content").and_then(|v| v.as_str()),
+        LlmProvider::Antigravity => None,
     };
 
     delta.filter(|s| !s.is_empty()).map(String::from)
@@ -807,6 +843,101 @@ where
     consume_response_stream(res, LlmProvider::Ollama, on_chunk).await
 }
 
+fn build_antigravity_prompt(prompt: &str, history: &[ChatTurn], system_text: &str) -> String {
+    let mut combined = String::new();
+    if !system_text.trim().is_empty() {
+        combined.push_str(system_text.trim());
+        combined.push_str("\n\n");
+    }
+    if !history.is_empty() {
+        combined.push_str("=== RIWAYAT PERCAKAPAN TERAKHIR ===\n");
+        for turn in history.iter().rev().take(6).rev() {
+            let role = match turn.role {
+                ChatRole::User => "User",
+                ChatRole::Model => "Assistant",
+            };
+            combined.push_str(&format!("{role}: {}\n", turn.text));
+        }
+        combined.push('\n');
+    }
+    combined.push_str("Permintaan user:\n");
+    combined.push_str(prompt.trim());
+    combined
+}
+
+async fn ask_antigravity(
+    prompt: &str,
+    history: &[ChatTurn],
+    system_text: &str,
+) -> Result<String, String> {
+    let agy_bin = resolve_agy_binary();
+    let full_prompt = build_antigravity_prompt(prompt, history, system_text);
+    let model = std::env::var("DARKDEV_LLM_MODEL")
+        .ok()
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty());
+
+    let mut cmd = tokio::process::Command::new(&agy_bin);
+    cmd.arg("--print")
+        .arg("--disable-slash-commands")
+        .arg("--output-format")
+        .arg("text");
+
+    if let Some(m) = model {
+        cmd.arg("--model").arg(m);
+    }
+
+    let ws = crate::platform::default_workspace_root();
+    if !ws.is_empty() && std::path::Path::new(&ws).is_dir() {
+        cmd.current_dir(&ws);
+    }
+
+    cmd.arg(&full_prompt);
+
+    let output = tokio::time::timeout(std::time::Duration::from_secs(120), cmd.output())
+        .await
+        .map_err(|_| "Antigravity CLI (agy) timeout setelah 120 detik.".to_string())?
+        .map_err(|err| {
+            format!(
+                "Gagal menjalankan Antigravity CLI ('{agy_bin}'): {err}. Pastikan 'agy' terpasang dan sudah login."
+            )
+        })?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let detail = if !stderr.is_empty() {
+            stderr
+        } else if !stdout.is_empty() {
+            stdout
+        } else {
+            format!("exit code {:?}", output.status.code())
+        };
+        return Err(format!("Antigravity CLI error: {detail}"));
+    }
+
+    let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if text.is_empty() {
+        Err("Respon Antigravity CLI kosong.".to_string())
+    } else {
+        Ok(text)
+    }
+}
+
+async fn stream_antigravity<F>(
+    prompt: &str,
+    history: &[ChatTurn],
+    system_text: &str,
+    on_chunk: &mut F,
+) -> Result<String, String>
+where
+    F: FnMut(&str),
+{
+    let full = ask_antigravity(prompt, history, system_text).await?;
+    on_chunk(&full);
+    Ok(full)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -914,5 +1045,8 @@ mod tests {
             ),
             Some("lokal".to_string())
         );
+        assert_eq!(LlmProvider::parse("antigravity"), LlmProvider::Antigravity);
+        assert_eq!(LlmProvider::parse("agy"), LlmProvider::Antigravity);
+        assert_eq!(LlmProvider::Antigravity.as_str(), "antigravity");
     }
 }

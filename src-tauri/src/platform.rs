@@ -116,7 +116,12 @@ pub fn read_ai_config() -> AiConfig {
     let llm_provider = std::env::var("DARKDEV_LLM_PROVIDER")
         .ok()
         .map(|v| v.trim().to_ascii_lowercase())
-        .filter(|v| matches!(v.as_str(), "gemini" | "openai" | "anthropic" | "ollama"))
+        .filter(|v| {
+            matches!(
+                v.as_str(),
+                "gemini" | "openai" | "anthropic" | "ollama" | "antigravity"
+            )
+        })
         .unwrap_or_else(default_llm_provider);
     let anthropic_api_key = std::env::var("ANTHROPIC_API_KEY")
         .ok()
@@ -165,6 +170,7 @@ pub fn save_ai_config(app: &AppHandle, config: &AiConfig) -> Result<AiConfig, St
         "openai" => "openai".to_string(),
         "anthropic" => "anthropic".to_string(),
         "ollama" => "ollama".to_string(),
+        "antigravity" | "agy" => "antigravity".to_string(),
         _ => "gemini".to_string(),
     };
     let ollama_base_url = if config.ollama_base_url.trim().is_empty() {

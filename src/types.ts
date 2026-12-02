@@ -25,6 +25,7 @@ export interface ApprovalRequestPayload {
   tool: string;
   summary: string;
   detail: string;
+  targetWindow?: "main" | "studio" | string;
 }
 
 export type AppCategory =

@@ -953,6 +953,9 @@ async function bootstrap(): Promise<void> {
   });
 
   await listen<ApprovalRequestPayload>(EVENT_AGENT_APPROVAL, (event) => {
+    if (event.payload.targetWindow && event.payload.targetWindow !== "main") {
+      return;
+    }
     showApproval(event.payload);
   });
 

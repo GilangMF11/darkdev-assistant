@@ -1117,6 +1117,10 @@ function applyAiConfigToUi(cfg: AiConfig): void {
   if (sel) sel.value = provider;
   if (modelInput) {
     modelInput.value = provider === "gemini" ? cfg.geminiModel || "" : cfg.llmModel || "";
+    modelInput.placeholder =
+      provider === "antigravity"
+        ? "Kosongkan = model default Antigravity (agy)"
+        : "Model (opsional, mis. gpt-4o-mini / llama3.2)";
   }
   if (gemKey) gemKey.value = cfg.geminiApiKey || "";
   if (antKey) antKey.value = cfg.anthropicApiKey || "";
@@ -1405,14 +1409,40 @@ async function loadAppearanceSettings(): Promise<void> {
 }
 
 let clipboardEntries: ClipboardEntry[] = [];
+let sendChatPromptFn: ((rawPrompt: string) => Promise<void>) | null = null;
 
 function triggerChatPromptImmediately(promptText: string): void {
   switchTab("chat");
+  if (sendChatPromptFn) {
+    void sendChatPromptFn(promptText);
+    return;
+  }
   const chatInput = document.getElementById("chat-input") as HTMLInputElement | null;
   const chatForm = document.getElementById("chat-form") as HTMLFormElement | null;
   if (!chatInput || !chatForm) return;
   chatInput.value = promptText;
   chatForm.requestSubmit();
+}
+
+async function reloadOpenTabsFromDisk(): Promise<void> {
+  for (const [path, tab] of openTabs.entries()) {
+    // Only reload tabs without unsaved manual edits so we never clobber user work
+    if (tab.content !== tab.savedContent) continue;
+    try {
+      const fresh = await invoke<string>("workspace_read_file", { relPath: path });
+      tab.content = fresh;
+      tab.savedContent = fresh;
+      if (path === activeFilePath) {
+        const textarea = document.getElementById("editor-textarea");
+        if (textarea instanceof HTMLTextAreaElement) {
+          textarea.value = fresh;
+        }
+      }
+    } catch {
+      // File may have been deleted or moved by the agent
+    }
+  }
+  syncEditorVisuals();
 }
 
 function renderClipboardEntries(): void {
@@ -2316,6 +2346,10 @@ async function bootstrap(): Promise<void> {
     if (!sel || !modelInput || !aiConfig) return;
     modelInput.value =
       sel.value === "gemini" ? aiConfig.geminiModel || "" : aiConfig.llmModel || "";
+    modelInput.placeholder =
+      sel.value === "antigravity"
+        ? "Kosongkan = model default Antigravity (agy)"
+        : "Model (opsional, mis. gpt-4o-mini / llama3.2)";
   });
 
   document.getElementById("save-llm-btn")?.addEventListener("click", async () => {
@@ -2379,6 +2413,9 @@ async function bootstrap(): Promise<void> {
   // Allow approving/denying Native Agent mutating tools directly inside Studio
   await listen<ApprovalRequestPayload>(EVENT_AGENT_APPROVAL, async (event) => {
     const req = event.payload;
+    if (req.targetWindow && req.targetWindow !== "studio") {
+      return;
+    }
     const approved = await openConfirmModal(
       `Izin Native Agent (${req.tool})`,
       `${req.summary}\n\n${req.detail}`,
@@ -2484,12 +2521,10 @@ async function bootstrap(): Promise<void> {
     showToast("Agent Log dibersihkan.");
   });
 
-  chatForm?.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    if (!(chatInput instanceof HTMLInputElement)) return;
-    const rawPrompt = chatInput.value.trim();
-    if (!rawPrompt) return;
-    const prompt = expandSlashCommand(rawPrompt);
+  const executeChatPrompt = async (rawPrompt: string): Promise<void> => {
+    const trimmedRaw = rawPrompt.trim();
+    if (!trimmedRaw) return;
+    const prompt = expandSlashCommand(trimmedRaw);
 
     const includeWorkspaceContext =
       (document.getElementById("include-ws-ctx") as HTMLInputElement)?.checked ?? true;
@@ -2498,7 +2533,6 @@ async function bootstrap(): Promise<void> {
     const provider =
       (document.getElementById("llm-provider-select") as HTMLSelectElement)?.value ?? "gemini";
 
-    chatInput.value = "";
     appendChatMessage("user", prompt);
 
     const streamId = `s-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -2535,6 +2569,7 @@ async function bootstrap(): Promise<void> {
       }
       if (useAgent) {
         await refreshWorkspace();
+        await reloadOpenTabsFromDisk();
       }
     } catch (err) {
       activeStreams.delete(streamId);
@@ -2553,6 +2588,17 @@ async function bootstrap(): Promise<void> {
         chatSendBtn.textContent = "Kirim";
       }
     }
+  };
+
+  sendChatPromptFn = executeChatPrompt;
+
+  chatForm?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!(chatInput instanceof HTMLInputElement)) return;
+    const rawPrompt = chatInput.value.trim();
+    if (!rawPrompt) return;
+    chatInput.value = "";
+    await executeChatPrompt(rawPrompt);
   });
 
   // Macros form events

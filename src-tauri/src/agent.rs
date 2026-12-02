@@ -37,6 +37,7 @@ pub struct ApprovalRequestPayload {
     pub tool: String,
     pub summary: String,
     pub detail: String,
+    pub target_window: String,
 }
 
 #[derive(Debug)]
@@ -180,13 +181,6 @@ impl AgentApprovalHub {
             return false;
         }
 
-        let payload = ApprovalRequestPayload {
-            id: id.clone(),
-            tool: tool.to_string(),
-            summary,
-            detail,
-        };
-
         // Target only one window so the approval modal never appears twice:
         // prefer Studio when it is open and visible; otherwise show on the main pet window.
         let target_label = if app
@@ -198,6 +192,15 @@ impl AgentApprovalHub {
         } else {
             "main"
         };
+
+        let payload = ApprovalRequestPayload {
+            id: id.clone(),
+            tool: tool.to_string(),
+            summary,
+            detail,
+            target_window: target_label.to_string(),
+        };
+
         let _ = app.emit_to(target_label, EVENT_AGENT_APPROVAL, payload);
 
         match tokio::time::timeout(Duration::from_secs(APPROVAL_TIMEOUT_SECS), rx).await {
@@ -460,14 +463,20 @@ pub fn tool_edit_file(
     if target_text.is_empty() {
         return Err("Parameter 'target' tidak boleh kosong.".to_string());
     }
-    if !existing.contains(target_text) {
-        return Err(format!(
-            "Teks target tidak ditemukan di '{}'. Pastikan spasi/baris cocok persis.",
-            rel_path
-        ));
-    }
-
-    let updated = existing.replacen(target_text, replacement, 1);
+    let updated = if existing.contains(target_text) {
+        existing.replacen(target_text, replacement, 1)
+    } else {
+        let norm_existing = existing.replace("\r\n", "\n");
+        let norm_target = target_text.replace("\r\n", "\n");
+        if norm_existing.contains(&norm_target) {
+            norm_existing.replacen(&norm_target, &replacement.replace("\r\n", "\n"), 1)
+        } else {
+            return Err(format!(
+                "Teks target tidak ditemukan di '{}'. Pastikan spasi/baris cocok persis.",
+                rel_path
+            ));
+        }
+    };
     std::fs::write(&target, updated)
         .map_err(|err| format!("Gagal menyimpan perubahan '{}': {err}", rel_path))?;
     Ok(format!("Berhasil mengedit '{}'.", rel_path))
@@ -824,6 +833,9 @@ pub async fn run_agent_turn_with_provider(
                 image_jpeg_b64,
             )
             .await
+        }
+        LlmProvider::Antigravity => {
+            run_antigravity_agent_turn(app, approval_hub, workspace_root, prompt, history).await
         }
     }
 }
@@ -1474,6 +1486,117 @@ async fn run_ollama_agent_turn(
     Ok(AgentTurnResult {
         answer: "Meow! Batas langkah agent tercapai. Lanjutkan dengan instruksi berikutnya ya.".to_string(),
         used_tools,
+    })
+}
+
+async fn run_antigravity_agent_turn(
+    app: &AppHandle,
+    approval_hub: &SharedApprovalHub,
+    workspace_root: &Path,
+    prompt: &str,
+    history: &[ChatTurn],
+) -> Result<AgentTurnResult, String> {
+    approval_hub.reset_cancel();
+    emit_activity(app, "Menunggu izin menjalankan Antigravity Agent...");
+
+    let approved = approval_hub
+        .request_approval(
+            app,
+            "antigravity_agent",
+            format!("Jalankan Antigravity CLI (agy) di {}", workspace_root.display()),
+            truncate_bytes(prompt.to_string(), 350),
+        )
+        .await;
+
+    if !approved {
+        let msg = "DENIED: User menolak menjalankan Antigravity Agent.".to_string();
+        record_tool_log(
+            app,
+            "antigravity",
+            "antigravity_agent",
+            &json!({ "workspace": workspace_root.display().to_string() }),
+            &msg,
+        );
+        return Ok(AgentTurnResult {
+            answer: "Meow! Eksekusi Antigravity Agent dibatalkan.".to_string(),
+            used_tools: 0,
+        });
+    }
+
+    let agy_bin = crate::ai::resolve_agy_binary();
+    let model = std::env::var("DARKDEV_LLM_MODEL")
+        .ok()
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty());
+
+    let mut full_prompt = String::new();
+    if !history.is_empty() {
+        full_prompt.push_str("=== RIWAYAT TERAKHIR ===\n");
+        for turn in history.iter().rev().take(4).rev() {
+            let role = match turn.role {
+                ChatRole::User => "User",
+                ChatRole::Model => "Assistant",
+            };
+            full_prompt.push_str(&format!("{role}: {}\n", turn.text));
+        }
+        full_prompt.push('\n');
+    }
+    full_prompt.push_str(prompt.trim());
+
+    emit_activity(app, "Antigravity Agent sedang bekerja...");
+
+    let mut cmd = tokio::process::Command::new(&agy_bin);
+    cmd.arg("--print")
+        .arg("--disable-slash-commands")
+        .arg("--mode")
+        .arg("accept-edits")
+        .arg("--output-format")
+        .arg("text")
+        .current_dir(workspace_root);
+
+    if let Some(m) = model {
+        cmd.arg("--model").arg(m);
+    }
+    cmd.arg(&full_prompt);
+
+    let output = tokio::time::timeout(Duration::from_secs(180), cmd.output())
+        .await
+        .map_err(|_| "Antigravity Agent (agy) timeout setelah 180 detik.".to_string())?
+        .map_err(|err| format!("Gagal menjalankan Antigravity CLI ('{agy_bin}'): {err}"))?;
+
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+
+    if !output.status.success() {
+        let detail = if !stderr.is_empty() { stderr } else { stdout };
+        let err_text = format!("ERROR: Antigravity Agent gagal: {detail}");
+        record_tool_log(
+            app,
+            "antigravity",
+            "antigravity_agent",
+            &json!({ "workspace": workspace_root.display().to_string() }),
+            &err_text,
+        );
+        return Err(err_text);
+    }
+
+    let answer = if stdout.is_empty() {
+        "Antigravity Agent selesai menjalankan tugas.".to_string()
+    } else {
+        stdout
+    };
+
+    record_tool_log(
+        app,
+        "antigravity",
+        "antigravity_agent",
+        &json!({ "workspace": workspace_root.display().to_string() }),
+        &answer,
+    );
+
+    Ok(AgentTurnResult {
+        answer,
+        used_tools: 1,
     })
 }
 
