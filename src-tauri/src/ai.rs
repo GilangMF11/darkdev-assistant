@@ -865,6 +865,41 @@ fn build_antigravity_prompt(prompt: &str, history: &[ChatTurn], system_text: &st
     combined
 }
 
+/// Builds the exact `agy` CLI argument list (`--print` takes the prompt value directly).
+pub fn build_agy_cli_args(
+    full_prompt: &str,
+    model: Option<&str>,
+    accept_edits_mode: bool,
+) -> Vec<String> {
+    let mut args = vec![
+        "--disable-slash-commands".to_string(),
+        "--output-format".to_string(),
+        "text".to_string(),
+    ];
+    if accept_edits_mode {
+        args.push("--mode".to_string());
+        args.push("accept-edits".to_string());
+    }
+    if let Some(m) = model.map(str::trim).filter(|m| !m.is_empty()) {
+        // Ignore leftover OpenAI/Ollama model names when switching to Antigravity
+        let lc = m.to_ascii_lowercase();
+        let looks_foreign = lc.starts_with("gpt-")
+            || lc.starts_with("o1")
+            || lc.starts_with("o3")
+            || lc.starts_with("llama")
+            || lc.starts_with("qwen")
+            || lc.starts_with("mistral")
+            || lc.starts_with("deepseek");
+        if !looks_foreign {
+            args.push("--model".to_string());
+            args.push(m.to_string());
+        }
+    }
+    args.push("--print".to_string());
+    args.push(full_prompt.to_string());
+    args
+}
+
 async fn ask_antigravity(
     prompt: &str,
     history: &[ChatTurn],
@@ -877,22 +912,15 @@ async fn ask_antigravity(
         .map(|m| m.trim().to_string())
         .filter(|m| !m.is_empty());
 
-    let mut cmd = tokio::process::Command::new(&agy_bin);
-    cmd.arg("--print")
-        .arg("--disable-slash-commands")
-        .arg("--output-format")
-        .arg("text");
+    let args = build_agy_cli_args(&full_prompt, model.as_deref(), false);
 
-    if let Some(m) = model {
-        cmd.arg("--model").arg(m);
-    }
+    let mut cmd = tokio::process::Command::new(&agy_bin);
+    cmd.args(&args);
 
     let ws = crate::platform::default_workspace_root();
     if !ws.is_empty() && std::path::Path::new(&ws).is_dir() {
         cmd.current_dir(&ws);
     }
-
-    cmd.arg(&full_prompt);
 
     let output = tokio::time::timeout(std::time::Duration::from_secs(120), cmd.output())
         .await
@@ -1048,5 +1076,15 @@ mod tests {
         assert_eq!(LlmProvider::parse("antigravity"), LlmProvider::Antigravity);
         assert_eq!(LlmProvider::parse("agy"), LlmProvider::Antigravity);
         assert_eq!(LlmProvider::Antigravity.as_str(), "antigravity");
+
+        let args = build_agy_cli_args("halo", Some("gemini-4-neon-medium"), true);
+        let print_idx = args.iter().position(|a| a == "--print").expect("--print flag");
+        assert_eq!(args.get(print_idx + 1).map(String::as_str), Some("halo"));
+        assert!(args.contains(&"accept-edits".to_string()));
+        assert!(args.contains(&"gemini-4-neon-medium".to_string()));
+
+        // Foreign OpenAI/Ollama model names are skipped cleanly
+        let skipped = build_agy_cli_args("halo", Some("gpt-4o-mini"), false);
+        assert!(!skipped.contains(&"--model".to_string()));
     }
 }

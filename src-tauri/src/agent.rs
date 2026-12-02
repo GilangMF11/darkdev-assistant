@@ -1545,19 +1545,9 @@ async fn run_antigravity_agent_turn(
 
     emit_activity(app, "Antigravity Agent sedang bekerja...");
 
+    let args = crate::ai::build_agy_cli_args(&full_prompt, model.as_deref(), true);
     let mut cmd = tokio::process::Command::new(&agy_bin);
-    cmd.arg("--print")
-        .arg("--disable-slash-commands")
-        .arg("--mode")
-        .arg("accept-edits")
-        .arg("--output-format")
-        .arg("text")
-        .current_dir(workspace_root);
-
-    if let Some(m) = model {
-        cmd.arg("--model").arg(m);
-    }
-    cmd.arg(&full_prompt);
+    cmd.args(&args).current_dir(workspace_root);
 
     let output = tokio::time::timeout(Duration::from_secs(180), cmd.output())
         .await
