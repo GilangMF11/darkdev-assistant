@@ -658,6 +658,9 @@ pub fn build_workspace_context(workspace: &Path, active_file: Option<&str>) -> S
                 }
                 walk(&path, root, depth + 1, files, symbols);
             } else {
+                if is_ignored_context_file(&name, &path) {
+                    continue;
+                }
                 let rel = path
                     .strip_prefix(root)
                     .unwrap_or(&path)
@@ -679,7 +682,24 @@ pub fn build_workspace_context(workspace: &Path, active_file: Option<&str>) -> S
 
     walk(&canonical_root, &canonical_root, 0, &mut files, &mut symbols);
 
-    let mut ctx = format!(
+    // Reserve guaranteed space for the active file so file lists/symbols never truncate it.
+    let active_section = active_file
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|rel| {
+            read_workspace_file(workspace, rel).ok().map(|content| {
+                let snippet: String = content.chars().take(4_500).collect();
+                let suffix = if content.chars().count() > 4_500 {
+                    "\n... [file dipotong]"
+                } else {
+                    ""
+                };
+                format!("\nFile yang sedang dibuka ({rel}):\n```\n{snippet}{suffix}\n```\n")
+            })
+        })
+        .unwrap_or_default();
+
+    let mut header = format!(
         "Workspace root: {}\nDaftar file ({}):\n{}\n",
         canonical_root.display(),
         files.len(),
@@ -687,24 +707,32 @@ pub fn build_workspace_context(workspace: &Path, active_file: Option<&str>) -> S
     );
 
     if !symbols.is_empty() {
-        ctx.push_str("\nRingkasan simbol kode utama:\n");
-        ctx.push_str(&symbols.join("\n"));
-        ctx.push('\n');
+        header.push_str("\nRingkasan simbol kode utama:\n");
+        header.push_str(&symbols.join("\n"));
+        header.push('\n');
     }
 
-    if let Some(rel) = active_file.map(str::trim).filter(|s| !s.is_empty()) {
-        if let Ok(content) = read_workspace_file(workspace, rel) {
-            let snippet: String = content.chars().take(4000).collect();
-            ctx.push_str(&format!("\nFile yang sedang dibuka ({rel}):\n```\n{snippet}\n```\n"));
-        }
-    }
-
-    if ctx.chars().count() > MAX_CONTEXT_CHARS {
-        let truncated: String = ctx.chars().take(MAX_CONTEXT_CHARS).collect();
-        format!("{truncated}\n... [konteks dipotong]")
+    let active_len = active_section.chars().count();
+    let header_budget = MAX_CONTEXT_CHARS.saturating_sub(active_len);
+    if header.chars().count() > header_budget {
+        let truncated: String = header.chars().take(header_budget).collect();
+        format!("{truncated}\n... [daftar dipotong]{active_section}")
     } else {
-        ctx
+        format!("{header}{active_section}")
     }
+}
+
+fn is_ignored_context_file(name: &str, path: &Path) -> bool {
+    if matches!(name, ".DS_Store" | "Cargo.lock" | "package-lock.json") {
+        return true;
+    }
+    matches!(
+        path.extension()
+            .and_then(|e| e.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .as_deref(),
+        Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "ico" | "icns" | "wav" | "mp3" | "ogg")
+    )
 }
 
 fn is_code_file(path: &Path) -> bool {

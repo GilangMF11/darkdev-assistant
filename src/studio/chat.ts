@@ -112,9 +112,20 @@ export function appendChatMessage(
     bubble.textContent = text;
   } else {
     bubble.className =
-      "max-w-[90%] rounded-lg border border-cyan-500/30 bg-slate-900/90 p-2.5 text-xs leading-relaxed text-cyan-50";
+      "group relative max-w-[90%] rounded-lg border border-cyan-500/30 bg-slate-900/90 p-2.5 text-xs leading-relaxed text-cyan-50";
     bubble.dataset.rawMarkdown = text;
-    bubble.innerHTML = renderMarkdownToHtml(text);
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.dataset.copyMsg = "1";
+    copyBtn.title = "Salin jawaban";
+    copyBtn.textContent = "Salin";
+    copyBtn.className =
+      "btn-neutral float-right ml-2 mb-1 rounded px-1.5 py-0.5 text-[10px] opacity-60 transition group-hover:opacity-100";
+    const body = document.createElement("div");
+    body.className = "chat-md-body";
+    body.innerHTML = renderMarkdownToHtml(text);
+    bubble.appendChild(copyBtn);
+    bubble.appendChild(body);
   }
   if (timestamp) {
     bubble.title = timestamp;
@@ -122,6 +133,16 @@ export function appendChatMessage(
   container.appendChild(bubble);
   container.scrollTop = container.scrollHeight;
   return bubble;
+}
+
+function setAssistantBubbleMarkdown(bubble: HTMLDivElement, markdown: string): void {
+  bubble.dataset.rawMarkdown = markdown;
+  const body = bubble.querySelector(".chat-md-body");
+  if (body) {
+    body.innerHTML = renderMarkdownToHtml(markdown);
+  } else {
+    bubble.innerHTML = renderMarkdownToHtml(markdown);
+  }
 }
 
 function loadSlashPrompts(): SlashPromptTemplate[] {
@@ -146,6 +167,17 @@ function saveCustomSlashPrompt(item: SlashPromptTemplate): void {
   }
 }
 
+function deleteCustomSlashPrompt(command: string): void {
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_PROMPTS_STORAGE_KEY);
+    const existing: SlashPromptTemplate[] = raw ? JSON.parse(raw) : [];
+    const filtered = existing.filter((p) => p.command !== command);
+    window.localStorage.setItem(CUSTOM_PROMPTS_STORAGE_KEY, JSON.stringify(filtered));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function expandSlashCommand(rawPrompt: string): string {
   const trimmed = rawPrompt.trim();
   if (!trimmed.startsWith("/")) return trimmed;
@@ -162,22 +194,47 @@ function expandSlashCommand(rawPrompt: string): string {
 
 export function renderSlashPromptBar(): void {
   const bar = document.getElementById("chat-slash-bar");
-  const chatInput = document.getElementById("chat-input") as HTMLInputElement | null;
+  const chatInput = document.getElementById("chat-input") as HTMLTextAreaElement | null;
   if (!bar) return;
   bar.innerHTML = "";
 
+  const defaultCmds = new Set(DEFAULT_SLASH_PROMPTS.map((p) => p.command));
   for (const item of loadSlashPrompts()) {
+    const isCustom = !defaultCmds.has(item.command);
+    const wrap = document.createElement("span");
+    wrap.className = "inline-flex items-center";
+
     const chip = document.createElement("button");
     chip.type = "button";
     chip.title = item.template;
     chip.textContent = item.label;
-    chip.className = "btn-neutral rounded-full px-2.5 py-0.5 font-mono text-[10px]";
+    chip.className = isCustom
+      ? "btn-neutral rounded-l-full px-2.5 py-0.5 font-mono text-[10px]"
+      : "btn-neutral rounded-full px-2.5 py-0.5 font-mono text-[10px]";
     chip.addEventListener("click", () => {
       if (!chatInput) return;
       chatInput.value = `${item.command} `;
+      chatInput.dispatchEvent(new Event("input"));
       chatInput.focus();
     });
-    bar.appendChild(chip);
+    wrap.appendChild(chip);
+
+    if (isCustom) {
+      const del = document.createElement("button");
+      del.type = "button";
+      del.title = `Hapus prompt kustom ${item.command}`;
+      del.textContent = "×";
+      del.className =
+        "btn-neutral rounded-r-full border-l border-slate-700 px-1.5 py-0.5 font-mono text-[10px] text-slate-400 hover:text-rose-300";
+      del.addEventListener("click", () => {
+        deleteCustomSlashPrompt(item.command);
+        renderSlashPromptBar();
+        showToast(`Slash prompt ${item.command} dihapus.`);
+      });
+      wrap.appendChild(del);
+    }
+
+    bar.appendChild(wrap);
   }
 
   const addBtn = document.createElement("button");
@@ -332,26 +389,39 @@ export async function setupChatEvents(): Promise<void> {
   });
 
   // Allow approving/denying Native Agent mutating tools directly inside Studio
-  await listen<ApprovalRequestPayload>(EVENT_AGENT_APPROVAL, async (event) => {
+  // ponytail: serial FIFO promise chain so concurrent approval events never auto-cancel each other
+  let approvalQueue: Promise<void> = Promise.resolve();
+  await listen<ApprovalRequestPayload>(EVENT_AGENT_APPROVAL, (event) => {
     const req = event.payload;
     if (req.targetWindow && req.targetWindow !== "studio") {
       return;
     }
-    const { approved, allowAllSession } = await openApprovalModal(
-      `Izin Agent (${req.tool})`,
-      `${req.summary}\n\n${req.detail}`
-    );
-    try {
-      await invoke("agent_respond_approval", { id: req.id, approved, allowAllSession });
-    } catch {
-      // already handled
-    }
+    approvalQueue = approvalQueue.then(async () => {
+      const isDiff = req.tool === "edit_file" || req.tool === "write_file";
+      const isHighRisk = req.tool === "run_command" || req.tool === "browser_run_js";
+      const { approved, allowAllSession } = await openApprovalModal(
+        `Izin Agent (${req.tool})`,
+        req.detail,
+        { summary: req.summary, isDiff, isHighRisk }
+      );
+      try {
+        await invoke("agent_respond_approval", { id: req.id, approved, allowAllSession });
+      } catch {
+        // already handled
+      }
+    });
   });
 
-  // Live agent progress banner inside Studio AI Chat
+  // Live agent progress banner & inline tool-steps inside Studio AI Chat
   const liveStatusBox = document.getElementById("chat-live-status");
   const liveStatusText = document.getElementById("chat-live-status-text");
   let isStudioAgentRunning = false;
+  let activeAgentStepsDetails: HTMLDetailsElement | null = null;
+  let activeAgentStepsList: HTMLDivElement | null = null;
+  let activeAgentStepsSummary: HTMLElement | null = null;
+  let activeAgentStepCount = 0;
+  let activeAgentOkCount = 0;
+  let activeAgentIssueCount = 0;
 
   await listen<ActivityChangedPayload>(EVENT_ACTIVITY_CHANGED, (event) => {
     if (!isStudioAgentRunning || !liveStatusBox || !liveStatusText) return;
@@ -386,8 +456,7 @@ export async function setupChatEvents(): Promise<void> {
         bubble.dataset.placeholder = "0";
       }
       const nextRaw = (bubble.dataset.rawMarkdown ?? "") + chunk;
-      bubble.dataset.rawMarkdown = nextRaw;
-      bubble.innerHTML = renderMarkdownToHtml(nextRaw);
+      setAssistantBubbleMarkdown(bubble, nextRaw);
       if (container) container.scrollTop = container.scrollHeight;
     }
 
@@ -397,9 +466,31 @@ export async function setupChatEvents(): Promise<void> {
   });
 
   await listen<AgentLogEntry>(EVENT_AGENT_LOG, (event) => {
-    studioState.agentLogs.push(event.payload);
+    const entry = event.payload;
+    studioState.agentLogs.push(entry);
     if (studioState.agentLogs.length > 100) studioState.agentLogs.shift();
     renderAgentLogs();
+
+    if (isStudioAgentRunning && activeAgentStepsList && activeAgentStepsSummary) {
+      activeAgentStepCount += 1;
+      if (entry.status === "ok") activeAgentOkCount += 1;
+      else activeAgentIssueCount += 1;
+      const issueNote = activeAgentIssueCount > 0 ? ` · ${activeAgentIssueCount} gagal/ditolak` : "";
+      activeAgentStepsSummary.textContent = `Langkah Agent (${activeAgentStepCount} tool · ${activeAgentOkCount} ok${issueNote})`;
+      const badgeCls =
+        entry.status === "ok"
+          ? "text-emerald-300"
+          : entry.status === "denied"
+            ? "text-amber-300"
+            : "text-rose-300";
+      // ponytail: nested native <details> per tool step for zero-JS expandable output preview
+      const stepEl = document.createElement("details");
+      stepEl.className = "rounded bg-slate-950/50 px-1.5 py-0.5 font-mono text-[10px]";
+      stepEl.innerHTML = `<summary class="flex cursor-pointer list-none items-center gap-1.5 truncate"><span class="${badgeCls} uppercase">[${escapeHtml(entry.status)}]</span> <span class="text-cyan-300">${escapeHtml(entry.tool)}</span> <span class="truncate text-slate-400">${escapeHtml(entry.argsSummary)}</span></summary><pre class="mt-1 max-h-28 overflow-auto whitespace-pre-wrap border-t border-slate-800/80 pt-1 text-[10px] text-slate-300">${escapeHtml(entry.outputPreview || "(tanpa output)")}</pre>`;
+      activeAgentStepsList.appendChild(stepEl);
+      const container = document.getElementById("chat-messages");
+      if (container) container.scrollTop = container.scrollHeight;
+    }
   });
 
   agentStopBtn?.addEventListener("click", async () => {
@@ -467,6 +558,28 @@ export async function setupChatEvents(): Promise<void> {
     }
     if (useAgent) {
       isStudioAgentRunning = true;
+      activeAgentStepCount = 0;
+      activeAgentOkCount = 0;
+      activeAgentIssueCount = 0;
+      const chatContainer = document.getElementById("chat-messages");
+      if (chatContainer && bubble) {
+        // ponytail: native <details> for zero-JS collapsible inline agent tool steps
+        const details = document.createElement("details");
+        details.open = true;
+        details.className =
+          "max-w-[90%] rounded-lg border border-fuchsia-500/30 bg-fuchsia-950/20 px-2.5 py-1.5 text-[11px] text-fuchsia-200";
+        const summary = document.createElement("summary");
+        summary.className = "cursor-pointer select-none font-mono text-[10px] font-semibold text-fuchsia-300";
+        summary.textContent = "Langkah Agent (0 tool)";
+        const list = document.createElement("div");
+        list.className = "mt-1 space-y-1";
+        details.appendChild(summary);
+        details.appendChild(list);
+        chatContainer.insertBefore(details, bubble);
+        activeAgentStepsDetails = details;
+        activeAgentStepsSummary = summary;
+        activeAgentStepsList = list;
+      }
       agentStopBtn?.classList.remove("hidden");
       if (liveStatusBox && liveStatusText) {
         liveStatusText.textContent =
@@ -492,8 +605,7 @@ export async function setupChatEvents(): Promise<void> {
         (bubble.dataset.placeholder === "1" || !(bubble.dataset.rawMarkdown ?? "").trim())
       ) {
         bubble.dataset.placeholder = "0";
-        bubble.dataset.rawMarkdown = answer;
-        bubble.innerHTML = renderMarkdownToHtml(answer);
+        setAssistantBubbleMarkdown(bubble, answer);
       }
       if (useAgent) {
         await refreshWorkspace();
@@ -510,6 +622,14 @@ export async function setupChatEvents(): Promise<void> {
       }
     } finally {
       isStudioAgentRunning = false;
+      if (activeAgentStepsDetails && activeAgentStepCount === 0) {
+        activeAgentStepsDetails.remove();
+      } else if (activeAgentStepsDetails && activeAgentIssueCount === 0) {
+        activeAgentStepsDetails.open = false;
+      }
+      activeAgentStepsDetails = null;
+      activeAgentStepsList = null;
+      activeAgentStepsSummary = null;
       activeStreams.delete(streamId);
       agentStopBtn?.classList.add("hidden");
       liveStatusBox?.classList.add("hidden");
@@ -523,12 +643,48 @@ export async function setupChatEvents(): Promise<void> {
 
   studioState.sendChatPromptFn = executeChatPrompt;
 
+  // Delegated copy handler for assistant chat bubbles
+  document.getElementById("chat-messages")?.addEventListener("click", async (event) => {
+    const btn = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-copy-msg]");
+    if (!btn) return;
+    const bubble = btn.closest<HTMLDivElement>("[data-raw-markdown]");
+    const raw = bubble?.dataset.rawMarkdown ?? "";
+    if (!raw) return;
+    try {
+      await navigator.clipboard.writeText(raw);
+      btn.textContent = "Tersalin";
+      window.setTimeout(() => {
+        btn.textContent = "Salin";
+      }, 1400);
+    } catch {
+      showToast("Gagal menyalin ke clipboard.", true);
+    }
+  });
+
+  const resizeChatInput = () => {
+    if (!(chatInput instanceof HTMLTextAreaElement)) return;
+    chatInput.style.height = "auto";
+    chatInput.style.height = `${Math.min(chatInput.scrollHeight, 128)}px`;
+  };
+
+  if (chatInput instanceof HTMLTextAreaElement) {
+    chatInput.addEventListener("input", resizeChatInput);
+    chatInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        chatForm?.dispatchEvent(new Event("submit", { cancelable: true }));
+      }
+    });
+  }
+
   chatForm?.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (!(chatInput instanceof HTMLInputElement)) return;
+    if (chatSendBtn?.disabled) return;
+    if (!(chatInput instanceof HTMLTextAreaElement)) return;
     const rawPrompt = chatInput.value.trim();
     if (!rawPrompt) return;
     chatInput.value = "";
+    resizeChatInput();
     await executeChatPrompt(rawPrompt);
   });
 }

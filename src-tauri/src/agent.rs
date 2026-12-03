@@ -1879,13 +1879,46 @@ async fn execute_tool_call_inner(
         "write_file" => {
             let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
             let content = args.get("content").and_then(|v| v.as_str()).unwrap_or("");
+            let resolved = match resolve_workspace_path(workspace, path) {
+                Ok(p) => p,
+                Err(e) => return format!("ERROR: {e}"),
+            };
+            if resolved.is_dir() {
+                return format!("ERROR: '{path}' adalah direktori, bukan file.");
+            }
             emit_activity(app, format!("Menunggu izin tulis {path}..."));
+            let new_lines = content.lines().count();
+            let header = if resolved.is_file() {
+                // ponytail: hindari read_to_string penuh jika file > 256KB atau biner
+                match std::fs::metadata(&resolved)
+                    .ok()
+                    .filter(|m| m.len() <= 262_144)
+                    .and_then(|_| std::fs::read_to_string(&resolved).ok())
+                {
+                    Some(old) => format!(
+                        "@@ Timpa file ({} baris -> {new_lines} baris) @@\n",
+                        old.lines().count()
+                    ),
+                    None => format!("@@ Timpa file (-> {new_lines} baris) @@\n"),
+                }
+            } else {
+                format!("@@ File baru ({new_lines} baris) @@\n")
+            };
+            let mut preview = header;
+            for line in content.lines().take(60) {
+                preview.push_str("+ ");
+                preview.push_str(line);
+                preview.push('\n');
+            }
+            if new_lines > 60 {
+                preview.push_str(&format!("... (+{} baris lagi)\n", new_lines - 60));
+            }
             let approved = approval_hub
                 .request_approval(
                     app,
                     "write_file",
                     format!("Tulis file: {path}"),
-                    truncate_bytes(content.to_string(), 400),
+                    truncate_bytes(preview, 2_400),
                 )
                 .await;
             if !approved {
@@ -1901,13 +1934,42 @@ async fn execute_tool_call_inner(
                 .get("replacement")
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
+            if let Err(e) = resolve_workspace_path(workspace, path) {
+                return format!("ERROR: {e}");
+            }
             emit_activity(app, format!("Menunggu izin edit {path}..."));
+            // ponytail: simple line-prefixed diff preview capped per side (lines + bytes) so '+' stays visible
+            let target_count = target.lines().count();
+            let replacement_count = replacement.lines().count();
+            let mut target_block = String::new();
+            for line in target.lines().take(25) {
+                target_block.push_str("- ");
+                target_block.push_str(line);
+                target_block.push('\n');
+            }
+            if target_count > 25 {
+                target_block.push_str(&format!("... (-{} baris lagi)\n", target_count - 25));
+            }
+            let mut replacement_block = String::new();
+            for line in replacement.lines().take(25) {
+                replacement_block.push_str("+ ");
+                replacement_block.push_str(line);
+                replacement_block.push('\n');
+            }
+            if replacement_count > 25 {
+                replacement_block.push_str(&format!("... (+{} baris lagi)\n", replacement_count - 25));
+            }
+            let diff_preview = format!(
+                "@@ -{target_count} baris / +{replacement_count} baris @@\n{}\n{}",
+                truncate_bytes(target_block, 1_100).trim_end(),
+                truncate_bytes(replacement_block, 1_100).trim_end(),
+            );
             let approved = approval_hub
                 .request_approval(
                     app,
                     "edit_file",
                     format!("Edit file: {path}"),
-                    truncate_bytes(format!("- {target}\n+ {replacement}"), 400),
+                    truncate_bytes(diff_preview, 2_400),
                 )
                 .await;
             if !approved {

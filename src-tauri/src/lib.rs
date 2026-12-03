@@ -1542,22 +1542,20 @@ async fn studio_ai_chat_stream(
     let ws = PathBuf::from(&ws_root_str);
     let active_app = shared.lock().ok().and_then(|g| g.active_app());
 
-    // Build history from persisted per-workspace Studio chat (last 10 turns)
+    // Build compacted history from persisted per-workspace Studio chat
     let persisted = platform::load_studio_chat_history(&app, &ws_root_str);
-    let history: Vec<memory::ChatTurn> = persisted
-        .iter()
-        .rev()
-        .take(10)
-        .rev()
+    let raw_turns: Vec<memory::ChatTurn> = persisted
+        .into_iter()
         .map(|m| memory::ChatTurn {
             role: if m.role == "user" {
                 memory::ChatRole::User
             } else {
                 memory::ChatRole::Model
             },
-            text: m.text.clone(),
+            text: m.text,
         })
         .collect();
+    let history = memory::build_compacted_history(&raw_turns, 10, 1_800, 8_000);
 
     let provider_override = provider
         .as_deref()
@@ -1670,7 +1668,13 @@ fn studio_chat_history(app: AppHandle) -> Vec<StudioChatMessage> {
 }
 
 #[tauri::command]
-fn studio_chat_clear(app: AppHandle) -> Result<(), String> {
+fn studio_chat_clear(
+    app: AppHandle,
+    memory: State<'_, SharedChatMemory>,
+) -> Result<(), String> {
+    if let Ok(mut guard) = memory.lock() {
+        guard.clear();
+    }
     let ws_root = platform::default_workspace_root();
     platform::clear_studio_chat_history(&app, &ws_root)
 }
