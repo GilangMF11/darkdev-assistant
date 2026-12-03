@@ -412,17 +412,8 @@ fn touch_activity(app: AppHandle, shared: State<'_, SharedAppState>) -> Result<P
     Ok(current)
 }
 
-fn try_handle_local_action(
-    app: &AppHandle,
-    shared: &SharedAppState,
-    audio: &SharedAudioEngine,
-    text: &str,
-) -> bool {
-    let Some(action) = actions::parse_local_action(text) else {
-        return false;
-    };
-
-    let (message, sfx) = match action {
+fn execute_local_action(shared: &SharedAppState, action: actions::LocalAction) -> (String, CatSfx) {
+    match action {
         actions::LocalAction::OpenUrl { display, url } => match actions::open_url(&url) {
             Ok(()) => (format!("Meow! Membuka {display}..."), CatSfx::Mew),
             Err(err) => (format!("Meow? {err}"), CatSfx::Purr),
@@ -462,7 +453,19 @@ fn try_handle_local_action(
             };
             (message, CatSfx::Purr)
         }
+    }
+}
+
+fn try_handle_local_action(
+    app: &AppHandle,
+    shared: &SharedAppState,
+    audio: &SharedAudioEngine,
+    text: &str,
+) -> bool {
+    let Some(action) = actions::parse_local_action(text) else {
+        return false;
     };
+    let (message, sfx) = execute_local_action(shared, action);
 
     let _ = app.emit(
         EVENT_CHAT_RESPONSE,
@@ -1493,6 +1496,49 @@ async fn studio_ai_chat_stream(
     }
 
     let ws_root_str = platform::default_workspace_root();
+
+    // ponytail: guard ringan agar prompt coding panjang/multi-baris, web-search (`cari`),
+    // path file (`buka src/lib.rs`), kalimat panjang (`tutup modal ...`), dan `Suggest` tetap
+    // diteruskan ke LLM di Studio Chat (tidak membajak prompt atau membocorkan snippet ke Google).
+    let studio_local_action = if !trimmed.contains('\n') && trimmed.len() <= 80 {
+        actions::parse_local_action(trimmed).filter(|act| match act {
+            actions::LocalAction::Suggest { .. } => false,
+            actions::LocalAction::OpenUrl { url, .. } => {
+                !url.starts_with("https://www.google.com/search?q=")
+            }
+            actions::LocalAction::OpenApp(name) => {
+                name.split_whitespace().count() <= 2 && !name.contains('/') && !name.contains('.')
+            }
+            actions::LocalAction::CloseApp(name) => name.split_whitespace().count() <= 2,
+            actions::LocalAction::Media(_) | actions::LocalAction::Browser(_) => true,
+        })
+    } else {
+        None
+    };
+
+    if let Some(action) = studio_local_action {
+        let shared_clone = shared.inner().clone();
+        // ponytail: Studio Chat sengaja hening (_sfx diabaikan); jalankan di spawn_blocking agar osascript tidak memblokir Tokio
+        let local_reply = tokio::task::spawn_blocking(move || {
+            let (reply, _sfx) = execute_local_action(&shared_clone, action);
+            reply
+        })
+        .await
+        .map_err(|err| format!("Gagal menjalankan aksi lokal: {err}"))?;
+
+        let _ = app.emit(
+            EVENT_CHAT_STREAM,
+            ChatStreamPayload {
+                stream_id: stream_id.clone(),
+                chunk: local_reply.clone(),
+                done: true,
+                error: None,
+            },
+        );
+        let _ = platform::append_studio_chat_exchange(&app, &ws_root_str, trimmed, &local_reply);
+        return Ok(local_reply);
+    }
+
     let ws = PathBuf::from(&ws_root_str);
     let active_app = shared.lock().ok().and_then(|g| g.active_app());
 
