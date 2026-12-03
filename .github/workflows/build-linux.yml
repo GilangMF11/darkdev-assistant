@@ -52,7 +52,7 @@ jobs:
         run: npm ci
 
       - name: Build Tauri (Linux installers)
-        run: npm run tauri build
+        run: npm run tauri -- build --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
       - name: List bundle output
         if: always()

@@ -145,6 +145,76 @@ pub fn list_entries(workspace: &Path, rel_path: &str) -> Result<Vec<WorkspaceEnt
     Ok(entries)
 }
 
+/// Lists all workspace files and folders recursively (ignoring build/VCS dirs) for `@mention` autocomplete.
+pub fn list_all_paths(workspace: &Path, max_entries: usize) -> Result<Vec<WorkspaceEntry>, String> {
+    let canonical_root = workspace
+        .canonicalize()
+        .map_err(|err| format!("Workspace tidak valid: {err}"))?;
+    let limit = max_entries.clamp(1, 2000);
+    let mut out: Vec<WorkspaceEntry> = Vec::new();
+
+    fn walk(
+        dir: &Path,
+        root: &Path,
+        depth: usize,
+        limit: usize,
+        out: &mut Vec<WorkspaceEntry>,
+    ) {
+        if depth > 6 || out.len() >= limit {
+            return;
+        }
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut entries: Vec<_> = rd.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+
+        for entry in entries {
+            if out.len() >= limit {
+                break;
+            }
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name == ".DS_Store" || name == ".git" {
+                continue;
+            }
+            let path = entry.path();
+            let meta = entry.metadata().ok();
+            let is_dir = meta.as_ref().map(|m| m.is_dir()).unwrap_or(false);
+            if is_dir && IGNORED_DIRS.contains(&name.as_str()) {
+                continue;
+            }
+            let size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+            let extension = if is_dir {
+                None
+            } else {
+                path.extension()
+                    .and_then(|e| e.to_str())
+                    .map(|s| s.to_ascii_lowercase())
+            };
+            let rel = path
+                .strip_prefix(root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+
+            out.push(WorkspaceEntry {
+                name,
+                path: rel,
+                is_dir,
+                size,
+                extension,
+            });
+
+            if is_dir {
+                walk(&path, root, depth + 1, limit, out);
+            }
+        }
+    }
+
+    walk(&canonical_root, &canonical_root, 0, limit, &mut out);
+    Ok(out)
+}
+
 pub fn read_workspace_file(workspace: &Path, rel_path: &str) -> Result<String, String> {
     let target = resolve_workspace_path(workspace, rel_path)?;
     if !target.is_file() {
@@ -793,6 +863,186 @@ pub fn build_workspace_context(workspace: &Path, active_file: Option<&str>) -> S
     }
 }
 
+/// Extracts unique `@path` mentions from a chat prompt (ignoring email-like `a@b` tokens).
+pub fn extract_mentions(prompt: &str) -> Vec<String> {
+    const MAX_MENTIONS: usize = 8;
+    let bytes = prompt.as_bytes();
+    let mut mentions = Vec::new();
+    let mut i = 0;
+
+    while i < bytes.len() && mentions.len() < MAX_MENTIONS {
+        if bytes[i] == b'@' {
+            let valid_boundary = i == 0
+                || matches!(
+                    bytes[i - 1],
+                    b' ' | b'\t' | b'\n' | b'\r' | b'(' | b'[' | b'"' | b'\''
+                );
+            if valid_boundary {
+                let start = i + 1;
+                let mut end = start;
+                while end < bytes.len() {
+                    let b = bytes[end];
+                    if b.is_ascii_whitespace()
+                        || matches!(b, b',' | b';' | b')' | b']' | b'}' | b'"' | b'\'' | b'`')
+                    {
+                        break;
+                    }
+                    end += 1;
+                }
+                let raw = &prompt[start..end];
+                let cleaned = raw
+                    .trim_end_matches(['.', ':', '?', '!'])
+                    .trim_end_matches('/');
+                if !cleaned.is_empty() && !mentions.iter().any(|m| m == cleaned) {
+                    mentions.push(cleaned.to_string());
+                }
+                i = end;
+                continue;
+            }
+        }
+        i += 1;
+    }
+
+    mentions
+}
+
+/// Resolves `@file` / `@folder` mentions in a prompt into a bounded context block for the LLM.
+// ponytail: reuse resolve_workspace_path + extract_top_symbols without extra indexing infrastructure
+pub fn build_mentioned_context(workspace: &Path, prompt: &str) -> Option<String> {
+    let mentions = extract_mentions(prompt);
+    if mentions.is_empty() {
+        return None;
+    }
+
+    const MAX_MENTION_TOTAL_CHARS: usize = 12_000;
+    const MAX_MENTION_FILE_CHARS: usize = 4_500;
+
+    let canonical_root = workspace.canonicalize().ok()?;
+    let mut sections: Vec<String> = Vec::new();
+    let mut used_chars = 0usize;
+
+    for rel in mentions {
+        if used_chars >= MAX_MENTION_TOTAL_CHARS {
+            break;
+        }
+        let Ok(target) = resolve_workspace_path(workspace, &rel) else {
+            continue;
+        };
+        if !target.exists() {
+            continue;
+        }
+
+        let norm_rel = target
+            .strip_prefix(&canonical_root)
+            .unwrap_or(&target)
+            .to_string_lossy()
+            .replace('\\', "/");
+
+        if target.is_file() {
+            let Ok(content) = read_workspace_file(workspace, &rel) else {
+                continue;
+            };
+            let remaining = MAX_MENTION_TOTAL_CHARS.saturating_sub(used_chars);
+            let cap = remaining.min(MAX_MENTION_FILE_CHARS);
+            let snippet: String = content.chars().take(cap).collect();
+            let suffix = if content.chars().count() > cap {
+                "\n... [file dipotong]"
+            } else {
+                ""
+            };
+            let block = format!(
+                "\nFile yang di-tag (@{norm_rel}):\n```\n{snippet}{suffix}\n```\n"
+            );
+            used_chars += block.chars().count();
+            sections.push(block);
+        } else if target.is_dir() {
+            let mut dir_files = Vec::new();
+            let mut dir_symbols = Vec::new();
+
+            fn walk_dir_mention(
+                dir: &Path,
+                root: &Path,
+                depth: usize,
+                files: &mut Vec<String>,
+                symbols: &mut Vec<String>,
+            ) {
+                if depth > 2 || files.len() >= 60 {
+                    return;
+                }
+                let Ok(rd) = std::fs::read_dir(dir) else {
+                    return;
+                };
+                let mut entries: Vec<_> = rd.flatten().collect();
+                entries.sort_by_key(|e| e.file_name());
+                for entry in entries {
+                    if files.len() >= 60 {
+                        break;
+                    }
+                    let name = entry.file_name().to_string_lossy().to_string();
+                    if name == ".DS_Store" || name == ".git" {
+                        continue;
+                    }
+                    let path = entry.path();
+                    if path.is_dir() {
+                        if IGNORED_DIRS.contains(&name.as_str()) {
+                            continue;
+                        }
+                        let sub_rel = path
+                            .strip_prefix(root)
+                            .unwrap_or(&path)
+                            .to_string_lossy()
+                            .replace('\\', "/");
+                        files.push(format!("{sub_rel}/"));
+                        walk_dir_mention(&path, root, depth + 1, files, symbols);
+                    } else {
+                        if is_ignored_context_file(&name, &path) {
+                            continue;
+                        }
+                        let file_rel = path
+                            .strip_prefix(root)
+                            .unwrap_or(&path)
+                            .to_string_lossy()
+                            .replace('\\', "/");
+                        files.push(file_rel.clone());
+                        if symbols.len() < 15 && is_code_file(&path) {
+                            if let Ok(text) = std::fs::read_to_string(&path) {
+                                let extracted = extract_top_symbols(&text, 6);
+                                if !extracted.is_empty() {
+                                    symbols.push(format!("{file_rel}: {}", extracted.join(", ")));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            walk_dir_mention(&target, &canonical_root, 0, &mut dir_files, &mut dir_symbols);
+            let mut block = format!(
+                "\nFolder yang di-tag (@{norm_rel}/, {} item):\n{}\n",
+                dir_files.len(),
+                if dir_files.is_empty() {
+                    "(kosong)".to_string()
+                } else {
+                    dir_files.join("\n")
+                }
+            );
+            if !dir_symbols.is_empty() {
+                block.push_str("Simbol utama di folder ini:\n");
+                block.push_str(&dir_symbols.join("\n"));
+                block.push('\n');
+            }
+            used_chars += block.chars().count();
+            sections.push(block);
+        }
+    }
+
+    if sections.is_empty() {
+        None
+    } else {
+        Some(sections.join(""))
+    }
+}
+
 fn is_ignored_context_file(name: &str, path: &Path) -> bool {
     if matches!(name, ".DS_Store" | "Cargo.lock" | "package-lock.json") {
         return true;
@@ -908,6 +1158,34 @@ export function initStudio() {}
 
         let cleaned = strip_markdown_code_fence("```rust\nfn hello() {}\n```");
         assert_eq!(cleaned, "fn hello() {}");
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn extracts_and_resolves_file_and_folder_mentions() {
+        let mentions = extract_mentions(
+            "Tolong cek @src/app.ts, @src/utils/ dan email dev@example.com serta (@README.md).",
+        );
+        assert_eq!(mentions, vec!["src/app.ts", "src/utils", "README.md"]);
+
+        let tmp = std::env::temp_dir().join(format!("darkdev_mention_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("src/utils")).unwrap();
+        std::fs::write(tmp.join("src/app.ts"), "export function main() {}\n").unwrap();
+        std::fs::write(tmp.join("src/utils/helper.ts"), "export function help() {}\n").unwrap();
+
+        let all_paths = list_all_paths(&tmp, 100).unwrap();
+        assert!(all_paths.iter().any(|e| e.is_dir && e.path == "src/utils"));
+        assert!(all_paths.iter().any(|e| !e.is_dir && e.path == "src/app.ts"));
+
+        let ctx = build_mentioned_context(&tmp, "Jelaskan @src/app.ts dan @src/utils/ serta @../../etc/passwd")
+            .unwrap();
+        assert!(ctx.contains("File yang di-tag (@src/app.ts)"));
+        assert!(ctx.contains("export function main()"));
+        assert!(ctx.contains("Folder yang di-tag (@src/utils/"));
+        assert!(ctx.contains("src/utils/helper.ts"));
+        assert!(!ctx.contains("passwd"));
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

@@ -4,6 +4,7 @@ import {
   ClipboardEntry,
   CustomMacro,
   PetSettings,
+  WorkspaceEntry,
 } from "../types";
 
 export interface OpenTab {
@@ -33,6 +34,7 @@ export const studioState = {
   findCurrentIdx: -1,
   agentLogs: [] as AgentLogEntry[],
   clipboardEntries: [] as ClipboardEntry[],
+  workspacePathsCache: null as WorkspaceEntry[] | null,
   studioPetSettings: {
     autonomousMovement: false,
     silentMode: false,

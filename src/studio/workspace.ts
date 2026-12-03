@@ -87,6 +87,7 @@ export async function applyWorkspaceSwitch(nextCfg: AiConfig, notify = true): Pr
 }
 
 export async function refreshWorkspace(): Promise<void> {
+  studioState.workspacePathsCache = null;
   try {
     const info = await invoke<WorkspaceInfo>("workspace_get_info");
     studioState.activeWorkspaceRoot = normalizeWorkspacePath(info.root);

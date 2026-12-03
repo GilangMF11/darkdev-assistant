@@ -173,7 +173,7 @@ export interface AgentLogEntry {
   provider: string;
   tool: string;
   argsSummary: string;
-  status: "ok" | "error" | "denied" | string;
+  status: "ok" | "running" | "error" | "denied" | string;
   outputPreview: string;
 }
 

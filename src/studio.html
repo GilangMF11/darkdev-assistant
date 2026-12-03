@@ -797,12 +797,16 @@
               class="flex flex-wrap items-center gap-1.5 border-t border-slate-800/80 bg-slate-900/40 px-2.5 py-1.5"
             ></div>
 
-            <form id="chat-form" class="flex items-end gap-2 border-t border-slate-800 bg-slate-900/60 p-2.5">
+            <form id="chat-form" class="relative flex items-end gap-2 border-t border-slate-800 bg-slate-900/60 p-2.5">
+              <div
+                id="chat-mention-menu"
+                class="hidden absolute bottom-full left-2.5 right-2.5 z-30 mb-1 max-h-56 overflow-y-auto rounded-lg border border-cyan-500/40 bg-slate-950/95 p-1 font-mono text-[11px] shadow-xl"
+              ></div>
               <textarea
                 id="chat-input"
                 rows="1"
                 autocomplete="off"
-                placeholder="Ketik pesan atau slash command (/review, /test, /explain)... (Enter kirim, Shift+Enter baris baru)"
+                placeholder="Ketik pesan, @file/folder, atau slash command (/review, /test)... (Enter kirim, Shift+Enter baris baru)"
                 class="max-h-32 w-full resize-none rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs leading-5 text-slate-100 outline-none focus:border-cyan-400"
               ></textarea>
               <button

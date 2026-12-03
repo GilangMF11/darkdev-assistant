@@ -12,6 +12,7 @@ import {
   EVENT_AGENT_LOG,
   EVENT_CHAT_STREAM,
   StudioChatMessage,
+  WorkspaceEntry,
 } from "../types";
 import { reloadOpenTabsFromDisk } from "./editor";
 import { openApprovalModal, openConfirmModal, openPromptModal } from "./modals";
@@ -105,7 +106,11 @@ export function appendChatMessage(
   if (role === "user") {
     bubble.className =
       "ml-auto max-w-[85%] whitespace-pre-wrap rounded-lg border border-slate-700 bg-slate-800/90 p-2.5 text-xs text-slate-100";
-    bubble.textContent = text;
+    // ponytail: inline regex highlight for @file/folder tags on escaped HTML
+    bubble.innerHTML = escapeHtml(text).replace(
+      /(^|[\s(\["'])(@[^\s@,;)\]}"'`]+)/g,
+      '$1<span class="rounded bg-cyan-500/20 px-1 font-mono text-cyan-200">$2</span>'
+    );
   } else if (role === "error") {
     bubble.className =
       "max-w-[90%] whitespace-pre-wrap rounded-lg border border-rose-500/40 bg-rose-500/15 p-2.5 text-xs text-rose-200";
@@ -299,9 +304,11 @@ export function renderAgentLogs(): void {
     const statusCls =
       entry.status === "ok"
         ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
-        : entry.status === "denied"
-          ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
-          : "bg-rose-500/20 text-rose-300 border-rose-500/40";
+        : entry.status === "running"
+          ? "bg-cyan-500/20 text-cyan-300 border-cyan-500/40"
+          : entry.status === "denied"
+            ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
+            : "bg-rose-500/20 text-rose-300 border-rose-500/40";
     const card = document.createElement("div");
     card.className = "rounded-lg border border-slate-800 bg-slate-900/70 p-2.5 space-y-1";
     card.innerHTML = `
@@ -467,22 +474,26 @@ export async function setupChatEvents(): Promise<void> {
 
   await listen<AgentLogEntry>(EVENT_AGENT_LOG, (event) => {
     const entry = event.payload;
-    studioState.agentLogs.push(entry);
-    if (studioState.agentLogs.length > 100) studioState.agentLogs.shift();
+    if (!studioState.agentLogs.some((item) => item.id === entry.id)) {
+      studioState.agentLogs.push(entry);
+      if (studioState.agentLogs.length > 100) studioState.agentLogs.shift();
+    }
     renderAgentLogs();
 
     if (isStudioAgentRunning && activeAgentStepsList && activeAgentStepsSummary) {
       activeAgentStepCount += 1;
-      if (entry.status === "ok") activeAgentOkCount += 1;
+      if (entry.status === "ok" || entry.status === "running") activeAgentOkCount += 1;
       else activeAgentIssueCount += 1;
       const issueNote = activeAgentIssueCount > 0 ? ` · ${activeAgentIssueCount} gagal/ditolak` : "";
       activeAgentStepsSummary.textContent = `Langkah Agent (${activeAgentStepCount} tool · ${activeAgentOkCount} ok${issueNote})`;
       const badgeCls =
         entry.status === "ok"
           ? "text-emerald-300"
-          : entry.status === "denied"
-            ? "text-amber-300"
-            : "text-rose-300";
+          : entry.status === "running"
+            ? "text-cyan-300"
+            : entry.status === "denied"
+              ? "text-amber-300"
+              : "text-rose-300";
       // ponytail: nested native <details> per tool step for zero-JS expandable output preview
       const stepEl = document.createElement("details");
       stepEl.className = "rounded bg-slate-950/50 px-1.5 py-0.5 font-mono text-[10px]";
@@ -667,9 +678,156 @@ export async function setupChatEvents(): Promise<void> {
     chatInput.style.height = `${Math.min(chatInput.scrollHeight, 128)}px`;
   };
 
+  // @file/folder mention autocomplete for AI Workspace Chat
+  const mentionMenu = document.getElementById("chat-mention-menu");
+  let mentionItems: WorkspaceEntry[] = [];
+  let mentionIndex = 0;
+  let mentionRange: { start: number; end: number } | null = null;
+  let mentionFetchSeq = 0;
+
+  const closeMentionMenu = () => {
+    mentionItems = [];
+    mentionIndex = 0;
+    mentionRange = null;
+    if (mentionMenu) {
+      mentionMenu.classList.add("hidden");
+      mentionMenu.innerHTML = "";
+    }
+  };
+
+  const applyMention = (entry: WorkspaceEntry) => {
+    if (!(chatInput instanceof HTMLTextAreaElement) || !mentionRange) return;
+    const tag = `@${entry.path}${entry.isDir ? "/" : ""} `;
+    const before = chatInput.value.slice(0, mentionRange.start);
+    const after = chatInput.value.slice(mentionRange.end);
+    chatInput.value = `${before}${tag}${after}`;
+    const nextPos = before.length + tag.length;
+    chatInput.setSelectionRange(nextPos, nextPos);
+    resizeChatInput();
+    closeMentionMenu();
+    chatInput.focus();
+  };
+
+  const renderMentionMenu = () => {
+    if (!mentionMenu || mentionItems.length === 0) {
+      closeMentionMenu();
+      return;
+    }
+    mentionMenu.innerHTML = "";
+    mentionItems.forEach((entry, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const active = idx === mentionIndex;
+      btn.className = `flex w-full items-center gap-2 rounded px-2 py-1 text-left transition ${
+        active ? "bg-cyan-500/25 text-cyan-100" : "text-slate-300 hover:bg-slate-800/80"
+      }`;
+      const badge = entry.isDir
+        ? `<span class="shrink-0 rounded bg-amber-500/20 px-1 text-[9px] font-semibold text-amber-300">DIR</span>`
+        : `<span class="shrink-0 rounded bg-cyan-500/20 px-1 text-[9px] font-semibold text-cyan-300">FILE</span>`;
+      const displayPath = entry.isDir ? `${entry.path}/` : entry.path;
+      btn.innerHTML = `${badge}<span class="truncate">${escapeHtml(displayPath)}</span>`;
+      btn.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        applyMention(entry);
+      });
+      mentionMenu.appendChild(btn);
+      if (active) btn.scrollIntoView({ block: "nearest" });
+    });
+    mentionMenu.classList.remove("hidden");
+  };
+
+  const updateMentionMenu = async () => {
+    if (!(chatInput instanceof HTMLTextAreaElement) || !mentionMenu) return;
+    const cursor = chatInput.selectionStart ?? chatInput.value.length;
+    const beforeCursor = chatInput.value.slice(0, cursor);
+    const match = beforeCursor.match(/(^|[\s(\["'])@([^\s@]*)$/);
+    if (!match) {
+      closeMentionMenu();
+      return;
+    }
+
+    const prefixLen = match[1]?.length ?? 0;
+    const query = (match[2] ?? "").toLowerCase();
+    const start = (match.index ?? 0) + prefixLen;
+    const seq = ++mentionFetchSeq;
+
+    let entries = studioState.workspacePathsCache;
+    if (!entries) {
+      try {
+        entries = await invoke<WorkspaceEntry[]>("workspace_list_all_paths", { maxEntries: 600 });
+        studioState.workspacePathsCache = entries;
+      } catch {
+        closeMentionMenu();
+        return;
+      }
+    }
+    if (seq !== mentionFetchSeq) return;
+
+    const matched = entries
+      .filter(
+        (e) =>
+          !query ||
+          e.path.toLowerCase().includes(query) ||
+          e.name.toLowerCase().includes(query)
+      )
+      .sort((a, b) => {
+        const aName = a.name.toLowerCase();
+        const bName = b.name.toLowerCase();
+        const aPath = a.path.toLowerCase();
+        const bPath = b.path.toLowerCase();
+        const score = (name: string, path: string) =>
+          !query ? 0 : name.startsWith(query) ? 0 : path.startsWith(query) ? 1 : 2;
+        return score(aName, aPath) - score(bName, bPath) || aPath.localeCompare(bPath);
+      })
+      .slice(0, 12);
+
+    if (matched.length === 0) {
+      closeMentionMenu();
+      return;
+    }
+    mentionRange = { start, end: cursor };
+    mentionItems = matched;
+    mentionIndex = Math.min(mentionIndex, matched.length - 1);
+    renderMentionMenu();
+  };
+
   if (chatInput instanceof HTMLTextAreaElement) {
-    chatInput.addEventListener("input", resizeChatInput);
+    chatInput.addEventListener("input", () => {
+      resizeChatInput();
+      void updateMentionMenu();
+    });
+    chatInput.addEventListener("click", () => {
+      void updateMentionMenu();
+    });
+    chatInput.addEventListener("blur", () => {
+      closeMentionMenu();
+    });
     chatInput.addEventListener("keydown", (event) => {
+      if (mentionItems.length > 0) {
+        if (event.key === "ArrowDown") {
+          event.preventDefault();
+          mentionIndex = (mentionIndex + 1) % mentionItems.length;
+          renderMentionMenu();
+          return;
+        }
+        if (event.key === "ArrowUp") {
+          event.preventDefault();
+          mentionIndex = (mentionIndex - 1 + mentionItems.length) % mentionItems.length;
+          renderMentionMenu();
+          return;
+        }
+        if ((event.key === "Enter" || event.key === "Tab") && !event.shiftKey && !event.isComposing) {
+          event.preventDefault();
+          const chosen = mentionItems[mentionIndex];
+          if (chosen) applyMention(chosen);
+          return;
+        }
+        if (event.key === "Escape") {
+          event.preventDefault();
+          closeMentionMenu();
+          return;
+        }
+      }
       if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
         chatForm?.dispatchEvent(new Event("submit", { cancelable: true }));
@@ -683,6 +841,7 @@ export async function setupChatEvents(): Promise<void> {
     if (!(chatInput instanceof HTMLTextAreaElement)) return;
     const rawPrompt = chatInput.value.trim();
     if (!rawPrompt) return;
+    closeMentionMenu();
     chatInput.value = "";
     resizeChatInput();
     await executeChatPrompt(rawPrompt);

@@ -124,6 +124,8 @@ fn record_tool_log(
         "denied"
     } else if result_text.starts_with("ERROR:") {
         "error"
+    } else if result_text == "running" {
+        "running"
     } else {
         "ok"
     };
@@ -1773,13 +1775,28 @@ async fn run_antigravity_agent_turn(
                 Ok(None) => break,
                 Err(_) => {
                     approval_hub.cancel_all();
-                    return Err("Antigravity Agent (agy) timeout setelah 10 menit.".to_string());
+                    let err_msg = "Antigravity Agent (agy) timeout setelah 10 menit.";
+                    record_tool_log(
+                        app,
+                        "antigravity",
+                        "antigravity_agent",
+                        &json!({ "workspace": ws_str }),
+                        &format!("ERROR: {err_msg}"),
+                    );
+                    return Err(err_msg.to_string());
                 }
             }
         }
 
         if let Some(err) = attempt_err {
             if approval_hub.is_cancelled() {
+                record_tool_log(
+                    app,
+                    "antigravity",
+                    "antigravity_agent",
+                    &json!({ "workspace": ws_str }),
+                    "DENIED: Antigravity Agent dihentikan atas permintaan user.",
+                );
                 return Ok(AgentTurnResult {
                     answer: "Meow! Antigravity Agent dihentikan atas permintaanmu.".to_string(),
                     used_tools: step_count.max(1),
@@ -1814,6 +1831,13 @@ async fn run_antigravity_agent_turn(
     }
 
     if approval_hub.is_cancelled() {
+        record_tool_log(
+            app,
+            "antigravity",
+            "antigravity_agent",
+            &json!({ "workspace": ws_str }),
+            "DENIED: Antigravity Agent dihentikan atas permintaan user.",
+        );
         return Ok(AgentTurnResult {
             answer: "Meow! Antigravity Agent dihentikan atas permintaanmu.".to_string(),
             used_tools: step_count.max(1),

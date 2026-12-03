@@ -1219,6 +1219,12 @@ fn workspace_list_tree(rel_path: Option<String>) -> Result<Vec<WorkspaceEntry>, 
 }
 
 #[tauri::command]
+fn workspace_list_all_paths(max_entries: Option<usize>) -> Result<Vec<WorkspaceEntry>, String> {
+    let ws = PathBuf::from(platform::default_workspace_root());
+    workspace::list_all_paths(&ws, max_entries.unwrap_or(600))
+}
+
+#[tauri::command]
 fn workspace_read_file(rel_path: String) -> Result<String, String> {
     let ws = PathBuf::from(platform::default_workspace_root());
     workspace::read_workspace_file(&ws, &rel_path)
@@ -1438,14 +1444,17 @@ async fn studio_ai_chat(
         .map(|mut g| g.snapshot())
         .unwrap_or_default();
 
-    let ws_ctx = if include_workspace_context {
-        let ws = PathBuf::from(platform::default_workspace_root());
-        Some(workspace::build_workspace_context(
-            &ws,
-            active_file_path.as_deref(),
-        ))
-    } else {
-        None
+    let ws = PathBuf::from(platform::default_workspace_root());
+    let mentioned_ctx = workspace::build_mentioned_context(&ws, trimmed);
+    let ws_ctx = match (
+        include_workspace_context
+            .then(|| workspace::build_workspace_context(&ws, active_file_path.as_deref())),
+        mentioned_ctx,
+    ) {
+        (Some(base), Some(mentions)) => Some(format!("{base}{mentions}")),
+        (Some(base), None) => Some(base),
+        (None, Some(mentions)) => Some(mentions),
+        (None, None) => None,
     };
 
     let provider_override = provider
@@ -1567,12 +1576,18 @@ async fn studio_ai_chat_stream(
         .filter(|s| !s.is_empty())
         .map(ai::LlmProvider::parse);
 
+    let mentioned_ctx = workspace::build_mentioned_context(&ws, trimmed);
+
     let answer = if use_agent.unwrap_or(false) {
+        let agent_prompt = match mentioned_ctx {
+            Some(ref ctx) => format!("{trimmed}\n\n=== KONTEKS TAG @FILE/FOLDER ==={ctx}"),
+            None => trimmed.to_string(),
+        };
         let res = agent::run_agent_turn_with_provider(
             &app,
             approvals.inner(),
             &ws,
-            trimmed,
+            &agent_prompt,
             &history,
             active_app.as_ref(),
             None,
@@ -1596,13 +1611,15 @@ async fn studio_ai_chat_stream(
         );
         res.answer
     } else {
-        let ws_ctx = if include_workspace_context {
-            Some(workspace::build_workspace_context(
-                &ws,
-                active_file_path.as_deref(),
-            ))
-        } else {
-            None
+        let ws_ctx = match (
+            include_workspace_context
+                .then(|| workspace::build_workspace_context(&ws, active_file_path.as_deref())),
+            mentioned_ctx,
+        ) {
+            (Some(base), Some(mentions)) => Some(format!("{base}{mentions}")),
+            (Some(base), None) => Some(base),
+            (None, Some(mentions)) => Some(mentions),
+            (None, None) => None,
         };
 
         let emit_app = app.clone();
@@ -2018,6 +2035,7 @@ pub fn run() {
             terminal_kill,
             workspace_get_info,
             workspace_list_tree,
+            workspace_list_all_paths,
             workspace_read_file,
             workspace_write_file,
             workspace_create_entry,

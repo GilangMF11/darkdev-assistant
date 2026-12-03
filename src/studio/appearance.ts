@@ -20,10 +20,12 @@ export function applyAppearanceToUi(settings: PetSettings): void {
   const proToggle = document.getElementById(
     "proactive-reactions-toggle"
   ) as HTMLInputElement | null;
+  const agentToggle = document.getElementById("use-agent-mode") as HTMLInputElement | null;
 
   if (skinSel) skinSel.value = settings.petSkin || "classic";
   if (accSel) accSel.value = settings.petAccessory || "none";
   if (proToggle) proToggle.checked = settings.proactiveReactions !== false;
+  if (agentToggle) agentToggle.checked = Boolean(settings.agentMode);
   syncUpdaterSettingsUi(settings);
 }
 

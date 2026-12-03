@@ -1,4 +1,7 @@
-use crate::active_window::{sanitize_url_for_context, ActiveApp};
+#[cfg(target_os = "macos")]
+use crate::active_window::sanitize_url_for_context;
+use crate::active_window::ActiveApp;
+#[cfg(target_os = "macos")]
 use std::process::Command;
 
 /// Supported macOS browsers for AppleScript + JavaScript takeover.

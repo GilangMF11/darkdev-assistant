@@ -37,7 +37,8 @@ jobs:
         run: npm ci
 
       - name: Build Tauri (Windows installers)
-        run: npm run tauri build
+        shell: bash
+        run: npm run tauri -- build --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
       - name: List bundle output
         if: always()
