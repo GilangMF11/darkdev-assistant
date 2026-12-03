@@ -1,0 +1,112 @@
+import {
+  AgentLogEntry,
+  AiConfig,
+  ClipboardEntry,
+  CustomMacro,
+  PetSettings,
+} from "../types";
+
+export interface OpenTab {
+  path: string;
+  content: string;
+  savedContent: string;
+}
+
+export const studioState = {
+  openTabs: new Map<string, OpenTab>(),
+  activeFilePath: null as string | null,
+  expandedDirs: new Set<string>(),
+  gitStatusMap: new Map<string, string>(),
+  macrosList: [] as CustomMacro[],
+  aiConfig: null as AiConfig | null,
+  activeWorkspaceRoot: "",
+  renderTreeSeq: 0,
+  workspaceSwitchInFlight: "",
+  termHistory: [] as string[],
+  termHistoryIdx: -1,
+  wordWrapEnabled: false,
+  explorerFilterQuery: "",
+  sidePaneMode: "none" as "none" | "markdown" | "split",
+  splitPinnedPath: null as string | null,
+  splitPinnedContent: "",
+  findMatches: [] as number[],
+  findCurrentIdx: -1,
+  agentLogs: [] as AgentLogEntry[],
+  clipboardEntries: [] as ClipboardEntry[],
+  studioPetSettings: {
+    autonomousMovement: false,
+    silentMode: false,
+    windowTitleContext: false,
+    deepAppContext: false,
+    screenVisionEnabled: false,
+    agentMode: false,
+    proactiveReactions: true,
+    studioTheme: "cyber-cyan",
+    petSkin: "classic",
+    petAccessory: "none",
+  } as PetSettings,
+  // ponytail: direct callbacks instead of an event bus to avoid circular imports between studio modules
+  sendChatPromptFn: null as ((rawPrompt: string) => Promise<void>) | null,
+  syncEditorVisualsFn: null as (() => void) | null,
+};
+
+let toastTimer: number | null = null;
+
+export function showToast(msg: string, isError = false): void {
+  const toastEl = document.getElementById("studio-toast");
+  if (!toastEl) return;
+  toastEl.textContent = msg;
+  toastEl.className = `truncate text-[11px] ${isError ? "text-rose-300" : "text-cyan-300"}`;
+  if (toastTimer !== null) window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    const el = document.getElementById("studio-toast");
+    if (el) el.textContent = "";
+  }, 4500);
+}
+
+export function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+export function stripAnsi(text: string): string {
+  return text.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "");
+}
+
+export function normalizeWorkspacePath(raw: string): string {
+  const trimmed = (raw ?? "").trim();
+  if (trimmed === "/" || trimmed === "\\") return trimmed;
+  return trimmed.replace(/[\\/]+$/, "");
+}
+
+export function switchTab(tabName: string): void {
+  document.querySelectorAll<HTMLButtonElement>(".studio-tab").forEach((btn) => {
+    const active = btn.dataset.tab === tabName;
+    btn.classList.toggle("btn-primary", active);
+    btn.classList.toggle("btn-neutral", !active);
+  });
+
+  document.querySelectorAll<HTMLElement>(".studio-panel").forEach((panel) => {
+    const match = panel.id === `panel-${tabName}`;
+    panel.classList.toggle("hidden", !match);
+    if (panel.id !== "panel-macros" && panel.id !== "panel-appearance") {
+      panel.classList.toggle("flex", match);
+    }
+  });
+}
+
+export function triggerChatPromptImmediately(promptText: string): void {
+  switchTab("chat");
+  if (studioState.sendChatPromptFn) {
+    void studioState.sendChatPromptFn(promptText);
+    return;
+  }
+  const chatInput = document.getElementById("chat-input") as HTMLInputElement | null;
+  const chatForm = document.getElementById("chat-form") as HTMLFormElement | null;
+  if (!chatInput || !chatForm) return;
+  chatInput.value = promptText;
+  chatForm.requestSubmit();
+}

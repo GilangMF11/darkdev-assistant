@@ -17,6 +17,7 @@ Untuk mengoptimalkan konteks saat mengerjakan tugas tertentu, baca dokumen sesua
 | [ROADMAP.md](./ROADMAP.md) | Rencana kerja bertahap (Fase 1–6) lengkap dengan *Definition of Done* (DoD). | Saat memulai fase baru atau memverifikasi progres implementasi. |
 | [SPOTIFY_FEATURE.md](./SPOTIFY_FEATURE.md) | Desain fitur Spotify: kelayakan API gratis, batasan Dev Mode 2026, OAuth PKCE, kontrak IPC, UI, dan milestone. | Saat mengerjakan integrasi Spotify atau fitur musik. |
 | [FOCUS_SCHEDULE_PRD.md](./FOCUS_SCHEDULE_PRD.md) | PRD Fokus & Jadwal: Silent Hours otomatis, Pomodoro + pengingat istirahat, Calendar DND, prioritas DND, dan arsitektur. | Saat mengerjakan fitur fokus, jadwal, atau integrasi kalender. |
+| [SYSTEM_UPDATE_PRD.md](./SYSTEM_UPDATE_PRD.md) | PRD System Update / Auto-Updater in-app: `tauri-plugin-updater`, verifikasi Ed25519, Safety Guard, IPC, dan CI/CD GitHub Releases. | Saat mengerjakan fitur auto-update, mekanisme rilis, atau pipeline CI/CD. |
 
 ---
 
