@@ -17,6 +17,9 @@ pub const EVENT_ACTIVE_APP_CHANGED: &str = "darkdev://active-app-changed";
 pub const EVENT_AGENT_APPROVAL: &str = "darkdev://agent-approval";
 pub const EVENT_AI_CONFIG_CHANGED: &str = "darkdev://ai-config-changed";
 pub const EVENT_CHAT_STREAM: &str = "darkdev://chat-stream";
+pub const EVENT_UPDATER_STATUS: &str = "darkdev://updater-status";
+pub const EVENT_UPDATER_PROGRESS: &str = "darkdev://updater-progress";
+pub const EVENT_OPEN_UPDATER: &str = "darkdev://open-updater";
 
 /// Default idle timeout before Darkdev falls asleep (15 minutes per PRD).
 pub const DEFAULT_AUTO_SLEEP_SECS: u64 = 15 * 60;
@@ -78,6 +81,12 @@ pub struct PetSettings {
     pub pet_skin: String,
     #[serde(default = "default_pet_accessory")]
     pub pet_accessory: String,
+    #[serde(default = "default_true")]
+    pub auto_check_updates: bool,
+    #[serde(default)]
+    pub skipped_version: Option<String>,
+    #[serde(default)]
+    pub last_update_check_at: Option<String>,
 }
 
 #[derive(Debug)]
@@ -96,6 +105,9 @@ pub struct AppState {
     studio_theme: String,
     pet_skin: String,
     pet_accessory: String,
+    auto_check_updates: bool,
+    skipped_version: Option<String>,
+    last_update_check_at: Option<String>,
     scheduled_silent: bool,
     scheduled_allow_finish: bool,
     ui_interactive: bool,
@@ -129,6 +141,9 @@ impl AppState {
             studio_theme: default_studio_theme(),
             pet_skin: default_pet_skin(),
             pet_accessory: default_pet_accessory(),
+            auto_check_updates: true,
+            skipped_version: None,
+            last_update_check_at: None,
             scheduled_silent: false,
             scheduled_allow_finish: false,
             ui_interactive: false,
@@ -164,7 +179,40 @@ impl AppState {
             studio_theme: self.studio_theme.clone(),
             pet_skin: self.pet_skin.clone(),
             pet_accessory: self.pet_accessory.clone(),
+            auto_check_updates: self.auto_check_updates,
+            skipped_version: self.skipped_version.clone(),
+            last_update_check_at: self.last_update_check_at.clone(),
         }
+    }
+
+    pub fn set_auto_check_updates(&mut self, enabled: bool) -> bool {
+        if self.auto_check_updates == enabled {
+            return false;
+        }
+        self.auto_check_updates = enabled;
+        true
+    }
+
+    pub fn set_skipped_version(&mut self, version: Option<String>) -> bool {
+        let normalized = version
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty());
+        if self.skipped_version == normalized {
+            return false;
+        }
+        self.skipped_version = normalized;
+        true
+    }
+
+    pub fn set_last_update_check_at(&mut self, timestamp: Option<String>) -> bool {
+        let normalized = timestamp
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty());
+        if self.last_update_check_at == normalized {
+            return false;
+        }
+        self.last_update_check_at = normalized;
+        true
     }
 
     pub fn set_proactive_reactions(&mut self, enabled: bool) -> bool {

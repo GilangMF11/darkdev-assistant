@@ -169,6 +169,21 @@ impl AgentApprovalHub {
         }
     }
 
+    /// True when an agent subprocess is running or an approval dialog is awaiting user input.
+    pub fn has_active_work(&self) -> bool {
+        let has_child = self
+            .active_child_pid
+            .lock()
+            .map(|g| g.is_some())
+            .unwrap_or(false);
+        let has_pending = self
+            .pending
+            .lock()
+            .map(|g| !g.is_empty())
+            .unwrap_or(false);
+        has_child || has_pending
+    }
+
     pub fn cancel_all(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
         self.auto_approve_session.store(false, Ordering::SeqCst);

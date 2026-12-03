@@ -254,6 +254,7 @@ pub fn read_system_clipboard() -> Option<String> {
         for (bin, args) in [
             ("wl-paste", vec!["--no-newline"]),
             ("xclip", vec!["-selection", "clipboard", "-o"]),
+            ("xsel", vec!["--clipboard", "--output"]),
         ] {
             if let Ok(out) = Command::new(bin).args(args).output() {
                 if out.status.success() {
@@ -268,29 +269,67 @@ pub fn read_system_clipboard() -> Option<String> {
 pub fn write_system_clipboard(text: &str) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        let mut child = Command::new("/usr/bin/pbcopy")
-            .stdin(Stdio::piped())
-            .spawn()
-            .map_err(|err| format!("Gagal menjalankan pbcopy: {err}"))?;
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin
-                .write_all(text.as_bytes())
-                .map_err(|err| format!("Gagal menulis clipboard: {err}"))?;
-        }
-        let status = child
-            .wait()
-            .map_err(|err| format!("Gagal menunggu pbcopy: {err}"))?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err("pbcopy gagal menyalin teks.".to_string())
-        }
+        pipe_to_command("/usr/bin/pbcopy", &[], text)
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        // ponytail: pakai PowerShell Set-Clipboard bawaan Windows daripada tambah crate clipboard
+        pipe_to_command(
+            "powershell",
+            &[
+                "-NoProfile",
+                "-Command",
+                "[Console]::InputEncoding = [System.Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())",
+            ],
+            text,
+        )
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        // ponytail: fallback berantai CLI clipboard native Wayland/X11 tanpa dependensi tambahan
+        let mut last_err = String::new();
+        for (bin, args) in [
+            ("wl-copy", &[][..]),
+            ("xclip", &["-selection", "clipboard"][..]),
+            ("xsel", &["--clipboard", "--input"][..]),
+        ] {
+            match pipe_to_command(bin, args, text) {
+                Ok(()) => return Ok(()),
+                Err(err) => last_err = err,
+            }
+        }
+        Err(format!(
+            "Gagal menyalin ke clipboard (pasang wl-copy, xclip, atau xsel): {last_err}"
+        ))
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows", unix)))]
     {
         let _ = text;
-        Err("Salin clipboard native saat ini baru didukung penuh di macOS.".to_string())
+        Err("Salin clipboard tidak didukung di OS ini.".to_string())
+    }
+}
+
+fn pipe_to_command(bin: &str, args: &[&str], text: &str) -> Result<(), String> {
+    let mut child = Command::new(bin)
+        .args(args)
+        .stdin(Stdio::piped())
+        .spawn()
+        .map_err(|err| format!("Gagal menjalankan {bin}: {err}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(text.as_bytes())
+            .map_err(|err| format!("Gagal menulis clipboard via {bin}: {err}"))?;
+    }
+    let status = child
+        .wait()
+        .map_err(|err| format!("Gagal menunggu {bin}: {err}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("{bin} gagal menyalin teks."))
     }
 }
 

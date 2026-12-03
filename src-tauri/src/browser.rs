@@ -332,8 +332,10 @@ end run"#,
 
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (url, new_tab, explicit_browser, active_app);
-        Err("Kontrol browser saat ini baru didukung di macOS.".to_string())
+        // ponytail: pada Windows/Linux buka URL di browser default OS tanpa CDP/extension
+        let _ = (new_tab, explicit_browser, active_app);
+        crate::actions::open_url(&url)?;
+        Ok(format!("Berhasil membuka {url} di browser default."))
     }
 }
 
@@ -567,8 +569,10 @@ end run"#,
 
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (url, active_app);
-        Err("Kontrol tab YouTube saat ini baru didukung di macOS.".to_string())
+        // ponytail: buka URL YouTube langsung di browser default Windows/Linux tanpa CDP
+        let _ = active_app;
+        crate::actions::open_url(&url)?;
+        Ok("Membuka YouTube di browser default.".to_string())
     }
 }
 

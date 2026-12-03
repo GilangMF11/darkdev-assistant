@@ -13,6 +13,7 @@ pub mod server;
 pub mod state;
 pub mod terminal;
 pub mod tray;
+pub mod updater;
 pub mod vision;
 pub mod workspace;
 
@@ -34,6 +35,9 @@ use crate::state::{
     EVENT_SETTINGS_CHANGED, EVENT_STATE_CHANGED, EVENT_TOGGLE_PROMPT,
 };
 use crate::terminal::{new_shared_terminal_manager, SharedTerminalManager, TerminalStatus};
+use crate::updater::{
+    new_shared_updater_manager, SharedUpdaterManager, UpdaterStatusSnapshot,
+};
 use crate::workspace::{GitBranchesInfo, GitFileStatus, SearchMatch, WorkspaceEntry, WorkspaceInfo};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -1801,16 +1805,87 @@ async fn macros_run(
     Ok(res)
 }
 
+#[tauri::command]
+fn set_auto_check_updates(
+    app: AppHandle,
+    shared: State<'_, SharedAppState>,
+    enabled: bool,
+) -> Result<PetSettings, String> {
+    let (changed, settings) = {
+        let mut guard = shared
+            .lock()
+            .map_err(|_| "State lock poisoned".to_string())?;
+        let changed = guard.set_auto_check_updates(enabled);
+        (changed, guard.settings())
+    };
+    if changed {
+        platform::save_persisted_settings(&app, &settings)?;
+        app.emit(EVENT_SETTINGS_CHANGED, settings.clone())
+            .map_err(|err| format!("Gagal memancarkan event settings: {err}"))?;
+    }
+    Ok(settings)
+}
+
+#[tauri::command]
+fn updater_get_status(
+    manager: State<'_, SharedUpdaterManager>,
+) -> Result<UpdaterStatusSnapshot, String> {
+    Ok(manager.snapshot())
+}
+
+#[tauri::command]
+async fn updater_check(
+    app: AppHandle,
+    shared: State<'_, SharedAppState>,
+    manager: State<'_, SharedUpdaterManager>,
+    manual: bool,
+) -> Result<UpdaterStatusSnapshot, String> {
+    updater::check_for_updates(&app, shared.inner(), manager.inner(), manual).await
+}
+
+#[tauri::command]
+async fn updater_download_and_install(
+    app: AppHandle,
+    manager: State<'_, SharedUpdaterManager>,
+) -> Result<(), String> {
+    updater::download_and_install(&app, manager.inner()).await
+}
+
+#[tauri::command]
+async fn updater_skip_version(
+    app: AppHandle,
+    shared: State<'_, SharedAppState>,
+    manager: State<'_, SharedUpdaterManager>,
+    version: String,
+) -> Result<(), String> {
+    updater::skip_version(&app, shared.inner(), manager.inner(), version).await
+}
+
+#[tauri::command]
+fn updater_restart_app(
+    app: AppHandle,
+    shared: State<'_, SharedAppState>,
+    approval_hub: State<'_, SharedApprovalHub>,
+    terminal: State<'_, SharedTerminalManager>,
+    force: bool,
+) -> Result<(), String> {
+    updater::restart_app(&app, shared.inner(), approval_hub.inner(), terminal.inner(), force)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     platform::load_dotenv(None);
     let shared_state = new_shared_state();
     let audio_engine = new_shared_audio_engine();
     let clipboard_store = new_shared_clipboard_store();
+    let updater_manager = new_shared_updater_manager();
     let setup_state = shared_state.clone();
     let setup_clipboard = clipboard_store.clone();
+    let setup_updater = updater_manager.clone();
 
     let result = tauri::Builder::default()
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
@@ -1831,6 +1906,7 @@ pub fn run() {
         .manage(new_shared_agent_log_store())
         .manage(clipboard_store)
         .manage(new_shared_terminal_manager())
+        .manage(updater_manager)
         .setup(move |app| {
             let handle = app.handle().clone();
             platform::load_dotenv(Some(&handle));
@@ -1845,6 +1921,9 @@ pub fn run() {
                     guard.set_agent_mode(saved.agent_mode);
                     guard.set_proactive_reactions(saved.proactive_reactions);
                     guard.set_appearance(&saved.studio_theme, &saved.pet_skin, &saved.pet_accessory);
+                    guard.set_auto_check_updates(saved.auto_check_updates);
+                    guard.set_skipped_version(saved.skipped_version);
+                    guard.set_last_update_check_at(saved.last_update_check_at);
                 }
             }
 
@@ -1885,6 +1964,11 @@ pub fn run() {
                 handle.clone(),
                 setup_state.clone(),
                 setup_clipboard.clone(),
+            );
+            updater::spawn_startup_auto_check(
+                handle.clone(),
+                setup_state.clone(),
+                setup_updater.clone(),
             );
             spawn_auto_sleep_monitor(handle, setup_state.clone());
             Ok(())
@@ -1968,6 +2052,12 @@ pub fn run() {
             macros_save,
             macros_delete,
             macros_run,
+            set_auto_check_updates,
+            updater_get_status,
+            updater_check,
+            updater_download_and_install,
+            updater_skip_version,
+            updater_restart_app,
         ])
         .run(tauri::generate_context!());
 

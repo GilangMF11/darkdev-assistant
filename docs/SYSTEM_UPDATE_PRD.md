@@ -289,20 +289,20 @@ Penambahan field pada `PetSettings` di [state.rs](../src-tauri/src/state.rs) den
 ## 12. Milestone Implementasi & Definition of Done (DoD)
 
 ### Fase 1: Fondasi Plugin & Backend Rust
-- [ ] Generate Ed25519 keypair dan simpan secret di GitHub Actions.
-- [ ] Tambahkan `tauri-plugin-updater`, `tauri-plugin-process`, konfigurasi `tauri.conf.json`, dan permissions di `capabilities/default.json`.
-- [ ] Buat modul `src-tauri/src/updater.rs` (state machine, commands, throttled progress emitter, cooldown 24 jam, `skippedVersion`, dan unit test).
-- [ ] Tambah field konfigurasi updater pada `PetSettings` di `src-tauri/src/state.rs`.
+- [x] Generate Ed25519 keypair (tersimpan lokal di `~/.tauri/darkdev-assistant.key`; tinggal unggah isi private key ke GitHub Actions Secret `TAURI_SIGNING_PRIVATE_KEY`).
+- [x] Tambahkan `tauri-plugin-updater`, `tauri-plugin-process`, konfigurasi `tauri.conf.json`, dan permissions di `capabilities/default.json`.
+- [x] Buat modul `src-tauri/src/updater.rs` (state machine, commands, throttled progress emitter, cooldown 24 jam, `skippedVersion`, dan unit test).
+- [x] Tambah field konfigurasi updater pada `PetSettings` di `src-tauri/src/state.rs`.
 
 ### Fase 2: UI Tray, Studio Modal & Safety Guard
-- [ ] Tambah item menu **Cek Pembaruan... / Update Tersedia** di System Tray.
-- [ ] Tambah badge update non-intrusive & **Modal System Update** di Darkdev Studio (release notes Markdown, progress bar, skip version, retry, fallback link GitHub).
-- [ ] Implementasikan **Pre-Restart / Pre-Install Safety Guard** (cek AI Agent aktif + tab editor belum disimpan).
-- [ ] Tambah toggle auto-check & tombol cek manual di Settings.
+- [x] Tambah item menu **Cek Pembaruan... / Update Tersedia** di System Tray.
+- [x] Tambah badge update non-intrusive & **Modal System Update** di Darkdev Studio (release notes Markdown, progress bar, skip version, retry, fallback link GitHub).
+- [x] Implementasikan **Pre-Restart / Pre-Install Safety Guard** (cek AI Agent aktif + tab editor belum disimpan).
+- [x] Tambah toggle auto-check & tombol cek manual di Settings.
 
 ### Fase 3: CI/CD Release Pipeline & Verifikasi End-to-End
-- [ ] Buat `.github/workflows/release.yml` untuk macOS, Windows, dan Linux yang menghasilkan `latest.json` + `.sig`.
-- [ ] Uji end-to-end dengan rilis test (`v0.1.0` → `v0.1.1`) termasuk:
+- [x] Buat `.github/workflows/release.yml` untuk macOS, Windows, dan Linux yang menghasilkan `latest.json` + `.sig` (dilengkapi validasi sinkronisasi versi 3 file).
+- [ ] Uji end-to-end dengan rilis test (`v0.1.0` → `v0.1.1`) setelah `TAURI_SIGNING_PRIVATE_KEY` dipasang di GitHub Secrets:
   - Cek manual & otomatis.
   - Verifikasi signature gagal (simulasi file diubah) → instalasi ditolak.
   - Kondisi offline → gagal senyap saat auto-check, pesan ramah saat manual.

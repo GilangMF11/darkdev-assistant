@@ -189,64 +189,76 @@ pub fn classify_app(name: &str, bundle_id: Option<&str>, window_title: Option<&s
         return AppCategory::Meeting;
     }
 
-    if matches_any(&[
-        "visual studio code",
-        "com.microsoft.vscode",
-        "cursor",
-        "com.todesktop.230313mzl4w4u92",
-        "xcode",
-        "com.apple.dt.xcode",
-        "jetbrains",
-        "intellij",
-        "webstorm",
-        "pycharm",
-        "goland",
-        "rustrover",
-        "android studio",
-        "terminal",
-        "com.apple.terminal",
-        "iterm",
-        "com.googlecode.iterm2",
-        "warp",
-        "dev.warp.warp",
-        "ghostty",
-        "com.mitchellh.ghostty",
-        "alacritty",
-        "kitty",
-        "wezterm",
-        "zed",
-        "dev.zed.zed",
-        "antigravity",
-        "windsurf",
-        "sublime text",
-        "neovide",
-        "docker",
-        "postman",
-        "insomnia",
-        "tableplus",
-        "dbeaver",
-    ]) {
+    if name_lc == "code"
+        || name_lc == "wt"
+        || matches_any(&[
+            "visual studio code",
+            "com.microsoft.vscode",
+            "cursor",
+            "com.todesktop.230313mzl4w4u92",
+            "xcode",
+            "com.apple.dt.xcode",
+            "jetbrains",
+            "intellij",
+            "webstorm",
+            "pycharm",
+            "goland",
+            "rustrover",
+            "android studio",
+            "terminal",
+            "com.apple.terminal",
+            "windowsterminal",
+            "powershell",
+            "pwsh",
+            "konsole",
+            "gnome-terminal",
+            "iterm",
+            "com.googlecode.iterm2",
+            "warp",
+            "dev.warp.warp",
+            "ghostty",
+            "com.mitchellh.ghostty",
+            "alacritty",
+            "kitty",
+            "wezterm",
+            "zed",
+            "dev.zed.zed",
+            "antigravity",
+            "windsurf",
+            "sublime text",
+            "neovide",
+            "docker",
+            "postman",
+            "insomnia",
+            "tableplus",
+            "dbeaver",
+        ])
+    {
         return AppCategory::Coding;
     }
 
-    if matches_any(&[
-        "google chrome",
-        "com.google.chrome",
-        "safari",
-        "com.apple.safari",
-        "firefox",
-        "org.mozilla.firefox",
-        "arc",
-        "company.thebrowser.browser",
-        "brave",
-        "com.brave.browser",
-        "microsoft edge",
-        "com.microsoft.edgemac",
-        "opera",
-        "vivaldi",
-        "zen browser",
-        "dia",
-    ]) {
+    if name_lc == "chrome"
+        || name_lc == "msedge"
+        || name_lc == "chromium"
+        || matches_any(&[
+            "google chrome",
+            "com.google.chrome",
+            "safari",
+            "com.apple.safari",
+            "firefox",
+            "org.mozilla.firefox",
+            "arc",
+            "company.thebrowser.browser",
+            "brave",
+            "com.brave.browser",
+            "microsoft edge",
+            "com.microsoft.edgemac",
+            "opera",
+            "vivaldi",
+            "zen browser",
+            "dia",
+        ])
+    {
         // When Level 2 window title is available, detect browser-based meetings
         // (e.g. Google Meet, Zoom Web, Teams Web).
         if let Some(title) = window_title {
@@ -300,6 +312,7 @@ pub fn classify_app(name: &str, bundle_id: Option<&str>, window_title: Option<&s
         "apple music",
         "com.apple.music",
         "vlc",
+        "rhythmbox",
         "iina",
         "quicktime",
         "youtube music",
@@ -462,7 +475,8 @@ pub fn is_accessibility_trusted() -> bool {
 
 #[cfg(not(target_os = "macos"))]
 pub fn is_accessibility_trusted() -> bool {
-    false
+    // Windows & Linux tidak membutuhkan izin Accessibility khusus seperti macOS.
+    true
 }
 
 /// Opens the macOS System Settings Accessibility privacy pane so the user can grant Level 2 permission.
@@ -635,8 +649,51 @@ pub fn enrich_level3_context(app: &mut ActiveApp) {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn enrich_level3_context(_app: &mut ActiveApp) {}
+#[cfg(target_os = "windows")]
+pub fn enrich_level3_context(app: &mut ActiveApp) {
+    // ponytail: Spotify Windows menampilkan "Artist - Track" langsung di judul window saat memutar
+    if app.name.to_ascii_lowercase().contains("spotify") {
+        if let Some(title) = app.window_title.as_deref() {
+            if title.contains(" - ") {
+                app.media_track = sanitize_window_title(title);
+            }
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub fn enrich_level3_context(app: &mut ActiveApp) {
+    let name_lc = app.name.to_ascii_lowercase();
+    if !(name_lc.contains("spotify")
+        || name_lc.contains("vlc")
+        || name_lc.contains("rhythmbox")
+        || name_lc.contains("music"))
+    {
+        return;
+    }
+    // ponytail: baca metadata lagu aktif Linux via playerctl (MPRIS) tanpa crate DBus
+    let is_playing = std::process::Command::new("playerctl")
+        .arg("status")
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().eq_ignore_ascii_case("playing"))
+        .unwrap_or(false);
+    if !is_playing {
+        return;
+    }
+    if let Ok(out) = std::process::Command::new("playerctl")
+        .args(["metadata", "--format", "{{title}} - {{artist}}"])
+        .output()
+    {
+        if out.status.success() {
+            let raw = String::from_utf8_lossy(&out.stdout);
+            if let Some(track) = sanitize_window_title(raw.trim()) {
+                app.media_track = Some(track);
+            }
+        }
+    }
+}
 
 #[cfg(target_os = "macos")]
 fn run_osascript_output(script: &str) -> Option<String> {
@@ -656,10 +713,123 @@ fn run_osascript_output(script: &str) -> Option<String> {
     }
 }
 
-/// Fallback for non-macOS targets until platform-specific implementations are added.
-#[cfg(not(target_os = "macos"))]
-pub fn get_frontmost_app(_include_window_title: bool) -> Option<ActiveApp> {
-    None
+/// Parses a `pid\tprocess_name\twindow_title` line into an `ActiveApp` (used on Windows).
+pub fn parse_frontmost_tsv(raw: &str, include_window_title: bool) -> Option<ActiveApp> {
+    let mut parts = raw.trim().splitn(3, '\t');
+    let pid: i32 = parts.next()?.trim().parse().ok()?;
+    let name = parts.next()?.trim().to_string();
+    if name.is_empty() {
+        return None;
+    }
+    let window_title = if include_window_title {
+        parts
+            .next()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .and_then(sanitize_window_title)
+    } else {
+        None
+    };
+    let category = classify_app(&name, None, window_title.as_deref());
+    Some(ActiveApp {
+        name,
+        bundle_id: None,
+        pid,
+        category,
+        window_title,
+        url: None,
+        media_track: None,
+    })
+}
+
+#[cfg(target_os = "windows")]
+pub fn get_frontmost_app(include_window_title: bool) -> Option<ActiveApp> {
+    // ponytail: baca foreground window Windows via PowerShell user32 P/Invoke tanpa crate winapi
+    let ps = r#"Add-Type -Name DDWin -Namespace Darkdev -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int count);'
+$h = [Darkdev.DDWin]::GetForegroundWindow()
+if ($h -eq [IntPtr]::Zero) { exit 1 }
+$p = [uint32]0
+[void][Darkdev.DDWin]::GetWindowThreadProcessId($h, [ref]$p)
+$sb = New-Object System.Text.StringBuilder 512
+[void][Darkdev.DDWin]::GetWindowText($h, $sb, 512)
+$proc = Get-Process -Id $p -ErrorAction SilentlyContinue
+if (-not $proc) { exit 1 }
+$title = $sb.ToString() -replace "[\r\n\t]+", " "
+Write-Output "$p`t$($proc.ProcessName)`t$title""#;
+
+    let output = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-Command", ps])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8(output.stdout).ok()?;
+    parse_frontmost_tsv(&text, include_window_title)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub fn get_frontmost_app(include_window_title: bool) -> Option<ActiveApp> {
+    // ponytail: baca active window Linux X11 via xdotool + /proc/<pid>/comm tanpa crate x11rb
+    let wid_out = std::process::Command::new("xdotool")
+        .arg("getactivewindow")
+        .output()
+        .ok()?;
+    if !wid_out.status.success() {
+        return None;
+    }
+    let wid = String::from_utf8(wid_out.stdout).ok()?.trim().to_string();
+    if wid.is_empty() {
+        return None;
+    }
+
+    let pid_out = std::process::Command::new("xdotool")
+        .args(["getwindowpid", &wid])
+        .output()
+        .ok()?;
+    let pid: i32 = if pid_out.status.success() {
+        String::from_utf8_lossy(&pid_out.stdout)
+            .trim()
+            .parse()
+            .unwrap_or(0)
+    } else {
+        0
+    };
+
+    let proc_name = if pid > 0 {
+        std::fs::read_to_string(format!("/proc/{pid}/comm"))
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    } else {
+        None
+    };
+
+    let window_title_raw = std::process::Command::new("xdotool")
+        .args(["getwindowname", &wid])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let name = proc_name.or_else(|| window_title_raw.clone())?;
+    let window_title = if include_window_title {
+        window_title_raw.as_deref().and_then(sanitize_window_title)
+    } else {
+        None
+    };
+    let category = classify_app(&name, None, window_title.as_deref());
+
+    Some(ActiveApp {
+        name,
+        bundle_id: None,
+        pid,
+        category,
+        window_title,
+        url: None,
+        media_track: None,
+    })
 }
 
 /// Continuous coding duration before Darkdev suggests a short eye/water break (50 minutes).
@@ -945,5 +1115,23 @@ mod tests {
             tracker.observe(t0 + Duration::from_secs(CODING_BREAK_REMINDER_SECS + 10), Some(&meeting_app)),
             None
         );
+    }
+
+    #[test]
+    fn parses_windows_frontmost_tsv_safely() {
+        let app = parse_frontmost_tsv("4242\tCode\tmain.rs - darkdev-assistant\n", true)
+            .expect("should parse valid TSV");
+        assert_eq!(app.pid, 4242);
+        assert_eq!(app.name, "Code");
+        assert_eq!(app.category, AppCategory::Coding);
+        assert_eq!(
+            app.window_title.as_deref(),
+            Some("main.rs - darkdev-assistant")
+        );
+
+        let no_title = parse_frontmost_tsv("100\tfirefox\tGitHub - Mozilla Firefox", false)
+            .expect("should parse without title");
+        assert_eq!(no_title.window_title, None);
+        assert_eq!(parse_frontmost_tsv("invalid", true), None);
     }
 }

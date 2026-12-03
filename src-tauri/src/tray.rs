@@ -3,12 +3,15 @@ use crate::memory::SharedChatMemory;
 use crate::server::ChatResponsePayload;
 use crate::state::{
     PetState, SharedAppState, StateChangedPayload, EVENT_CHAT_RESPONSE, EVENT_OPEN_SETTINGS,
-    EVENT_SETTINGS_CHANGED, EVENT_STATE_CHANGED, EVENT_TOGGLE_PROMPT,
+    EVENT_OPEN_UPDATER, EVENT_SETTINGS_CHANGED, EVENT_STATE_CHANGED, EVENT_TOGGLE_PROMPT,
+    EVENT_UPDATER_STATUS,
 };
+use crate::updater::{self, SharedUpdaterManager, UpdaterState, UpdaterStatusSnapshot};
 use std::sync::Arc;
+use std::time::Duration;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Listener, Manager};
 
 const ID_MODE_IDLE: &str = "mode_idle";
 const ID_MODE_WORKING: &str = "mode_working";
@@ -23,6 +26,7 @@ const ID_OPEN_PROMPT: &str = "open_prompt";
 const ID_OPEN_STUDIO: &str = "open_studio";
 const ID_CLEAR_MEMORY: &str = "clear_memory";
 const ID_OPEN_SETTINGS: &str = "open_settings";
+const ID_CHECK_UPDATES: &str = "check_updates";
 const ID_CENTER_WINDOW: &str = "center_window";
 const ID_QUIT: &str = "quit_app";
 
@@ -119,6 +123,13 @@ pub fn setup_tray(
         true,
         None::<&str>,
     )?;
+    let check_updates = MenuItem::with_id(
+        app,
+        ID_CHECK_UPDATES,
+        "Cek Pembaruan...",
+        true,
+        None::<&str>,
+    )?;
     let center_window = MenuItem::with_id(
         app,
         ID_CENTER_WINDOW,
@@ -148,6 +159,7 @@ pub fn setup_tray(
             &snooze_silent_hours,
             &skip_silent_hours,
             &open_settings,
+            &check_updates,
             &center_window,
             &sep2,
             &quit,
@@ -244,6 +256,37 @@ pub fn setup_tray(
                     }
                     let _ = app.emit(EVENT_OPEN_SETTINGS, ());
                 }
+                ID_CHECK_UPDATES => {
+                    let was_open = app.get_webview_window("studio").is_some();
+                    if let Err(err) = crate::open_studio_window_internal(app) {
+                        eprintln!("Gagal membuka Darkdev Studio untuk pembaruan: {err}");
+                        return;
+                    }
+                    let app_clone = app.clone();
+                    let state_clone = shared_state.clone();
+                    tauri::async_runtime::spawn(async move {
+                        if !was_open {
+                            tokio::time::sleep(Duration::from_millis(550)).await;
+                        }
+                        let _ = app_clone.emit(EVENT_OPEN_UPDATER, ());
+                        if let Some(mgr) = app_clone.try_state::<SharedUpdaterManager>() {
+                            if !matches!(
+                                mgr.snapshot().state,
+                                UpdaterState::Available
+                                    | UpdaterState::Downloading
+                                    | UpdaterState::ReadyToRestart
+                            ) {
+                                let _ = updater::check_for_updates(
+                                    &app_clone,
+                                    &state_clone,
+                                    mgr.inner(),
+                                    true,
+                                )
+                                .await;
+                            }
+                        }
+                    });
+                }
                 ID_CENTER_WINDOW => {
                     if let Some(window) = app.get_webview_window("main") {
                         crate::platform::center_on_primary_monitor(&window);
@@ -262,6 +305,24 @@ pub fn setup_tray(
     }
 
     builder.build(app)?;
+
+    // Keep the Tray item label synced with live updater status.
+    let check_updates_for_event = check_updates.clone();
+    app.listen(EVENT_UPDATER_STATUS, move |event| {
+        if let Ok(snap) = serde_json::from_str::<UpdaterStatusSnapshot>(event.payload()) {
+            let label = match snap.state {
+                UpdaterState::Available => match snap.latest_version {
+                    Some(v) => format!("Update Tersedia (v{v})"),
+                    None => "Update Tersedia!".to_string(),
+                },
+                UpdaterState::ReadyToRestart => "Restart untuk Update...".to_string(),
+                UpdaterState::Downloading => "Mengunduh Pembaruan...".to_string(),
+                _ => "Cek Pembaruan...".to_string(),
+            };
+            let _ = check_updates_for_event.set_text(label);
+        }
+    });
+
     Ok(())
 }
 

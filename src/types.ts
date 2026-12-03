@@ -18,6 +18,9 @@ export interface PetSettings {
   studioTheme: "cyber-cyan" | "matrix-emerald" | "synthwave-violet" | "amber-forge" | string;
   petSkin: "classic" | "neon-pink" | "emerald-hacker" | "gold-dev" | string;
   petAccessory: "none" | "glasses" | "crown" | "headphones" | "halo" | string;
+  autoCheckUpdates?: boolean;
+  skippedVersion?: string | null;
+  lastUpdateCheckAt?: string | null;
 }
 
 export interface ApprovalRequestPayload {
@@ -229,5 +232,36 @@ export const EVENT_AI_CONFIG_CHANGED = "darkdev://ai-config-changed";
 export const EVENT_CHAT_STREAM = "darkdev://chat-stream";
 export const EVENT_AGENT_LOG = "darkdev://agent-log";
 export const EVENT_CLIPBOARD_CHANGED = "darkdev://clipboard-changed";
+export type UpdaterState =
+  | "idle"
+  | "checking"
+  | "up_to_date"
+  | "available"
+  | "downloading"
+  | "ready_to_restart"
+  | "error";
+
+export interface UpdaterStatusSnapshot {
+  state: UpdaterState;
+  currentVersion: string;
+  latestVersion?: string | null;
+  notes?: string | null;
+  pubDate?: string | null;
+  error?: string | null;
+  downloadedBytes: number;
+  totalBytes?: number | null;
+  percent?: number | null;
+  devMode: boolean;
+}
+
+export interface UpdaterProgressPayload {
+  downloadedBytes: number;
+  totalBytes?: number | null;
+  percent?: number | null;
+}
+
 export const EVENT_TERMINAL_OUTPUT = "darkdev://terminal-output";
 export const EVENT_TERMINAL_EXIT = "darkdev://terminal-exit";
+export const EVENT_UPDATER_STATUS = "darkdev://updater-status";
+export const EVENT_UPDATER_PROGRESS = "darkdev://updater-progress";
+export const EVENT_OPEN_UPDATER = "darkdev://open-updater";

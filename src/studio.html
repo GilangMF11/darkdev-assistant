@@ -182,6 +182,14 @@
       <div class="flex items-center gap-2">
         <div id="quick-macros-bar" class="hidden items-center gap-1 md:flex"></div>
         <button
+          id="updater-header-badge"
+          type="button"
+          title="Pembaruan Darkdev Assistant tersedia"
+          class="hidden rounded-md border border-emerald-400/60 bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/30"
+        >
+          Update Tersedia
+        </button>
+        <button
           id="refresh-ws-btn"
           type="button"
           class="btn-neutral rounded-md px-2.5 py-1 text-[11px]"
@@ -1013,6 +1021,40 @@
                   </span>
                 </label>
               </div>
+
+              <div class="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 class="text-xs font-semibold uppercase tracking-wider text-cyan-300">
+                      System Update (Auto-Updater)
+                    </h2>
+                    <p id="settings-updater-meta" class="font-mono text-[11px] text-slate-400">
+                      Versi terpasang: v0.1.0
+                    </p>
+                  </div>
+                  <button
+                    id="settings-check-update-btn"
+                    type="button"
+                    class="btn-primary rounded-lg px-3 py-1.5 text-[11px]"
+                  >
+                    Cek Pembaruan
+                  </button>
+                </div>
+                <label class="flex cursor-pointer items-start gap-2.5 text-xs text-slate-200">
+                  <input
+                    id="auto-check-updates-toggle"
+                    type="checkbox"
+                    checked
+                    class="mt-0.5 h-4 w-4 accent-cyan-400"
+                  />
+                  <span>
+                    <b>Cek pembaruan otomatis saat startup</b><br />
+                    <span class="text-[11px] text-slate-400">
+                      Memeriksa manifest GitHub Releases secara senyap di latar belakang (maks. 1x per 24 jam) dengan verifikasi tanda tangan Ed25519.
+                    </span>
+                  </span>
+                </label>
+              </div>
             </div>
           </section>
         </div>
@@ -1185,6 +1227,84 @@
           <button id="refactor-apply-btn" type="button" disabled class="btn-success rounded-lg px-4 py-1 text-xs">
             Terapkan ke Editor
           </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- System Update Modal -->
+    <div
+      id="updater-modal"
+      style="display: none;"
+      class="fixed inset-0 z-50 items-center justify-center bg-slate-950/85 p-4"
+    >
+      <div class="flex max-h-[85vh] w-full max-w-lg flex-col space-y-3 rounded-xl border border-cyan-500/40 bg-slate-900 p-4 shadow-2xl shadow-cyan-500/15">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <h3 class="text-sm font-semibold text-cyan-200">Pembaruan Darkdev Assistant</h3>
+            <p id="updater-version-line" class="font-mono text-[11px] text-slate-400">v0.1.0</p>
+          </div>
+          <button id="updater-close-btn" type="button" class="btn-neutral rounded px-2 py-0.5 text-[11px]">
+            Tutup
+          </button>
+        </div>
+
+        <p id="updater-status-text" class="text-xs text-slate-200">Siap memeriksa pembaruan.</p>
+
+        <div id="updater-progress-wrap" class="hidden space-y-1">
+          <div class="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+            <div
+              id="updater-progress-bar"
+              style="width: 0%;"
+              class="h-full bg-cyan-400 transition-all duration-150"
+            ></div>
+          </div>
+          <p id="updater-progress-label" class="font-mono text-[10px] text-cyan-300">0%</p>
+        </div>
+
+        <div
+          id="updater-notes-box"
+          class="hidden max-h-52 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/80 p-3 text-xs leading-relaxed text-slate-200"
+        ></div>
+
+        <div
+          id="updater-guard-box"
+          class="hidden space-y-2 rounded-lg border border-amber-500/50 bg-amber-500/10 p-2.5 text-[11px] text-amber-200"
+        >
+          <p id="updater-guard-text" class="leading-relaxed"></p>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="updater-guard-save-btn" type="button" class="btn-success hidden rounded px-2.5 py-1 text-[11px]">
+              Simpan Semua Tab &amp; Lanjut
+            </button>
+            <button id="updater-guard-force-btn" type="button" class="btn-danger rounded px-2.5 py-1 text-[11px]">
+              Paksa Lanjutkan
+            </button>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <a
+            id="updater-releases-link"
+            href="https://github.com/GilangMF11/darkdev-assistant/releases"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="text-[11px] text-cyan-300 hover:underline"
+          >
+            Lihat di GitHub Releases ↗
+          </a>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="updater-skip-btn" type="button" class="btn-neutral hidden rounded-lg px-3 py-1 text-xs">
+              Lewati Versi Ini
+            </button>
+            <button id="updater-check-btn" type="button" class="btn-neutral rounded-lg px-3 py-1 text-xs">
+              Cek Sekarang
+            </button>
+            <button id="updater-install-btn" type="button" class="btn-primary hidden rounded-lg px-3.5 py-1 text-xs">
+              Unduh &amp; Pasang
+            </button>
+            <button id="updater-restart-btn" type="button" class="btn-success hidden rounded-lg px-3.5 py-1 text-xs">
+              Restart Sekarang
+            </button>
+          </div>
         </div>
       </div>
     </div>

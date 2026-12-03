@@ -280,7 +280,37 @@ pub fn synthesize_base_tts_wav(text: &str) -> Option<Vec<u8>> {
     };
 
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let ok = false;
+    let ok = {
+        // ponytail: pakai espeak-ng/espeak CLI bawaan Linux untuk TTS WAV tanpa crate eksternal
+        let preferred_voice =
+            std::env::var("DARKDEV_TTS_VOICE").unwrap_or_else(|_| "id".to_string());
+        let mut synthesized = false;
+        for bin in ["espeak-ng", "espeak"] {
+            if std::process::Command::new(bin)
+                .args(["-v", &preferred_voice, "-s", "160", "-w"])
+                .arg(&tmp_path)
+                .arg(trimmed)
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false)
+            {
+                synthesized = true;
+                break;
+            }
+            if std::process::Command::new(bin)
+                .args(["-s", "160", "-w"])
+                .arg(&tmp_path)
+                .arg(trimmed)
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false)
+            {
+                synthesized = true;
+                break;
+            }
+        }
+        synthesized
+    };
 
     if !ok {
         let _ = std::fs::remove_file(&tmp_path);

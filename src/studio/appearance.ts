@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { EVENT_SETTINGS_CHANGED, PetSettings } from "../types";
 import { showToast, studioState } from "./state";
+import { syncUpdaterSettingsUi } from "./updater";
 
 export function applyAppearanceToUi(settings: PetSettings): void {
   studioState.studioPetSettings = settings;
@@ -23,6 +24,7 @@ export function applyAppearanceToUi(settings: PetSettings): void {
   if (skinSel) skinSel.value = settings.petSkin || "classic";
   if (accSel) accSel.value = settings.petAccessory || "none";
   if (proToggle) proToggle.checked = settings.proactiveReactions !== false;
+  syncUpdaterSettingsUi(settings);
 }
 
 export async function saveAppearanceSettings(patch: Partial<PetSettings>): Promise<void> {

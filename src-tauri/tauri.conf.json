@@ -32,6 +32,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": "all",
     "icon": [
       "icons/32x32.png",
@@ -47,6 +48,14 @@
       "webviewInstallMode": {
         "type": "downloadBootstrapper"
       }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDhCMTM0QkQ2MzIzOUM0RjkKUldUNXhEa3kxa3NUaTNIUDZYSzVsa2UzOWJIOStDRE9TNWZtV3ZxTkpSWE53UEZ2SktBdHBnd3cK",
+      "endpoints": [
+        "https://github.com/GilangMF11/darkdev-assistant/releases/latest/download/latest.json"
+      ]
     }
   }
 }

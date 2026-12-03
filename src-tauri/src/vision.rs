@@ -98,7 +98,8 @@ pub fn is_screen_recording_granted() -> bool {
 
 #[cfg(not(target_os = "macos"))]
 pub fn is_screen_recording_granted() -> bool {
-    false
+    // Windows & Linux (X11) tidak memakai gerbang izin TCC Screen Recording seperti macOS.
+    true
 }
 
 /// Opens macOS System Settings → Privacy & Security → Screen Recording.
@@ -150,7 +151,6 @@ pub fn check_capture_privacy(
 
 /// Captures the main screen silently, resizes to `MAX_VISION_DIMENSION_PX`, encodes as base64 JPEG,
 /// and immediately deletes the temporary file.
-#[cfg(target_os = "macos")]
 pub fn capture_screen_jpeg_base64() -> Result<String, String> {
     if !is_screen_recording_granted() {
         return Err(
@@ -181,34 +181,112 @@ pub fn capture_screen_jpeg_base64() -> Result<String, String> {
     ));
     let _guard = TempFileGuard(temp_path.clone());
 
-    let status = std::process::Command::new("/usr/sbin/screencapture")
-        .args(["-x", "-t", "jpg"])
-        .arg(&temp_path)
-        .status()
-        .map_err(|err| format!("Gagal menjalankan screencapture: {err}"))?;
+    #[cfg(target_os = "macos")]
+    {
+        let status = std::process::Command::new("/usr/sbin/screencapture")
+            .args(["-x", "-t", "jpg"])
+            .arg(&temp_path)
+            .status()
+            .map_err(|err| format!("Gagal menjalankan screencapture: {err}"))?;
 
-    if !status.success() {
-        return Err(
-            "Gagal menangkap layar. Pastikan izin Screen Recording sudah aktif.".to_string(),
-        );
+        if !status.success() {
+            return Err(
+                "Gagal menangkap layar. Pastikan izin Screen Recording sudah aktif.".to_string(),
+            );
+        }
+
+        // Downscale and compress via built-in macOS `sips` for fast upload & lower token usage.
+        let _ = std::process::Command::new("/usr/bin/sips")
+            .args([
+                "-Z",
+                &MAX_VISION_DIMENSION_PX.to_string(),
+                "-s",
+                "format",
+                "jpeg",
+                "-s",
+                "formatOptions",
+                "75",
+            ])
+            .arg(&temp_path)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
     }
 
-    // Downscale and compress via built-in macOS `sips` for fast upload & lower token usage.
-    let _ = std::process::Command::new("/usr/bin/sips")
-        .args([
-            "-Z",
-            &MAX_VISION_DIMENSION_PX.to_string(),
-            "-s",
-            "format",
-            "jpeg",
-            "-s",
-            "formatOptions",
-            "75",
-        ])
-        .arg(&temp_path)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status();
+    #[cfg(target_os = "windows")]
+    {
+        // ponytail: tangkap & resize layar via .NET System.Drawing bawaan Windows tanpa crate xcap/image
+        let escaped_path = temp_path.display().to_string().replace('\'', "''");
+        let ps = format!(
+            "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \
+             $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; \
+             $bmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height); \
+             $g = [System.Drawing.Graphics]::FromImage($bmp); \
+             $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); \
+             $max = {max}; \
+             if ($b.Width -gt $max -or $b.Height -gt $max) {{ \
+               $scale = [Math]::Min($max / $b.Width, $max / $b.Height); \
+               $nw = [int]($b.Width * $scale); $nh = [int]($b.Height * $scale); \
+               $res = New-Object System.Drawing.Bitmap($bmp, $nw, $nh); \
+               $res.Save('{path}', [System.Drawing.Imaging.ImageFormat]::Jpeg); \
+               $res.Dispose(); \
+             }} else {{ \
+               $bmp.Save('{path}', [System.Drawing.Imaging.ImageFormat]::Jpeg); \
+             }}; \
+             $g.Dispose(); $bmp.Dispose()",
+            max = MAX_VISION_DIMENSION_PX,
+            path = escaped_path
+        );
+        let status = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-Command", &ps])
+            .status()
+            .map_err(|err| format!("Gagal menangkap layar Windows: {err}"))?;
+        if !status.success() {
+            return Err("Gagal menangkap layar Windows via PowerShell.".to_string());
+        }
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        // ponytail: tangkap layar Linux via grim (Wayland) -> scrot (X11) -> import (ImageMagick)
+        let path_str = temp_path.to_string_lossy().to_string();
+        let captured = [
+            ("grim", vec!["-t", "jpeg", "-q", "75", &path_str]),
+            ("scrot", vec!["-q", "75", &path_str]),
+            ("import", vec!["-window", "root", "-quality", "75", &path_str]),
+        ]
+        .iter()
+        .any(|(bin, args)| {
+            std::process::Command::new(bin)
+                .args(args)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false)
+        });
+
+        if !captured {
+            return Err(
+                "Gagal menangkap layar Linux. Pasang grim (Wayland), scrot, atau imagemagick (import)."
+                    .to_string(),
+            );
+        }
+
+        // Optional downscale with ImageMagick `convert` if installed.
+        let _ = std::process::Command::new("convert")
+            .arg(&temp_path)
+            .args([
+                "-resize",
+                &format!("{0}x{0}>", MAX_VISION_DIMENSION_PX),
+                "-quality",
+                "75",
+            ])
+            .arg(&temp_path)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
 
     let bytes = std::fs::read(&temp_path)
         .map_err(|err| format!("Gagal membaca hasil screenshot: {err}"))?;
@@ -217,11 +295,6 @@ pub fn capture_screen_jpeg_base64() -> Result<String, String> {
     }
 
     Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn capture_screen_jpeg_base64() -> Result<String, String> {
-    Err("Screen Vision (Level 4) saat ini baru didukung di macOS.".to_string())
 }
 
 #[cfg(test)]

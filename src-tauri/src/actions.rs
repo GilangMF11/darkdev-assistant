@@ -785,9 +785,14 @@ pub fn resolve_app_target(raw_name: &str) -> Result<ResolvedApp, String> {
         return Err("Nama aplikasi kosong.".to_string());
     }
 
-    if !cleaned
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.'))
+    if cleaned.starts_with('-')
+        || cleaned.starts_with('.')
+        || cleaned.ends_with('.')
+        || cleaned.contains("..")
+        || cleaned.chars().all(|c| c == '.' || c == ' ')
+        || !cleaned
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.'))
     {
         return Err("Nama aplikasi mengandung karakter yang tidak diizinkan.".to_string());
     }
@@ -834,20 +839,52 @@ pub fn resolve_app_target(raw_name: &str) -> Result<ResolvedApp, String> {
         "browser" | "edge" => Some(("Microsoft Edge", "msedge")),
         "chrome" | "google chrome" => Some(("Google Chrome", "chrome")),
         "firefox" => Some(("Firefox", "firefox")),
+        "brave" => Some(("Brave Browser", "brave")),
         "vscode" | "vs code" | "vsc" | "code" | "visual studio code" => {
             Some(("Visual Studio Code", "code"))
         }
+        "cursor" => Some(("Cursor", "cursor")),
         "terminal" | "term" | "cmd" | "powershell" => Some(("Windows Terminal", "wt")),
-        "explorer" | "finder" | "files" => Some(("File Explorer", "explorer")),
+        "explorer" | "finder" | "file" | "files" => Some(("File Explorer", "explorer")),
         "notepad" | "notes" | "catatan" => Some(("Notepad", "notepad")),
         "calculator" | "kalkulator" | "kalku" | "calc" => Some(("Calculator", "calc")),
+        "settings" | "pengaturan" | "system settings" => Some(("Settings", "ms-settings:")),
         "spotify" => Some(("Spotify", "spotify")),
         "discord" => Some(("Discord", "discord")),
+        "slack" => Some(("Slack", "slack")),
+        "figma" => Some(("Figma", "figma")),
+        "notion" => Some(("Notion", "notion")),
+        "whatsapp" | "wa" => Some(("WhatsApp", "whatsapp:")),
+        "telegram" => Some(("Telegram", "telegram")),
+        "postman" => Some(("Postman", "postman")),
         _ => None,
     };
 
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let mapped: Option<(&str, &str)> = None;
+    let mapped: Option<(&str, &str)> = match key.as_str() {
+        "browser" | "firefox" => Some(("Firefox", "firefox")),
+        "chrome" | "google chrome" => Some(("Google Chrome", "google-chrome")),
+        "brave" => Some(("Brave Browser", "brave-browser")),
+        "edge" => Some(("Microsoft Edge", "microsoft-edge")),
+        "vscode" | "vs code" | "vsc" | "code" | "visual studio code" => {
+            Some(("Visual Studio Code", "code"))
+        }
+        "cursor" => Some(("Cursor", "cursor")),
+        "terminal" | "term" => Some(("Terminal", "x-terminal-emulator")),
+        "finder" | "file" | "files" | "nautilus" => Some(("Files", "nautilus")),
+        "calculator" | "kalkulator" | "kalku" | "calc" => {
+            Some(("Calculator", "gnome-calculator"))
+        }
+        "settings" | "pengaturan" | "system settings" => {
+            Some(("Settings", "gnome-control-center"))
+        }
+        "spotify" => Some(("Spotify", "spotify")),
+        "discord" => Some(("Discord", "discord")),
+        "slack" => Some(("Slack", "slack")),
+        "telegram" => Some(("Telegram", "telegram-desktop")),
+        "postman" => Some(("Postman", "postman")),
+        _ => None,
+    };
 
     if let Some((display, target)) = mapped {
         return Ok(ResolvedApp {
@@ -856,58 +893,98 @@ pub fn resolve_app_target(raw_name: &str) -> Result<ResolvedApp, String> {
         });
     }
 
-    #[cfg(target_os = "macos")]
-    {
-        Ok(ResolvedApp {
-            display_name: cleaned.to_string(),
-            launch_target: cleaned.to_string(),
-        })
+    // On non-macOS, disallow spaces in unmapped passthrough names so extra CLI args cannot be injected.
+    #[cfg(not(target_os = "macos"))]
+    if cleaned.contains(' ') {
+        return Err(format!(
+            "Aplikasi '{cleaned}' tidak dikenali. Gunakan nama executable tunggal atau alias bawaan."
+        ));
     }
 
-    #[cfg(not(target_os = "macos"))]
-    {
-        Err(format!(
-            "Aplikasi '{cleaned}' belum ada di daftar shortcut sistem ini."
-        ))
+    // On Windows, block local script/installer extensions on passthrough so `cmd /C start` won't execute them.
+    #[cfg(target_os = "windows")]
+    if matches!(
+        std::path::Path::new(&key)
+            .extension()
+            .and_then(|e| e.to_str()),
+        Some("bat" | "cmd" | "ps1" | "vbs" | "js" | "msi" | "scr")
+    ) {
+        return Err(format!(
+            "Ekstensi skrip/installer '{cleaned}' tidak diizinkan untuk dijalankan."
+        ));
     }
+
+    Ok(ResolvedApp {
+        display_name: cleaned.to_string(),
+        launch_target: cleaned.to_string(),
+    })
 }
 
-/// Launches the resolved application directly without invoking a shell.
+/// Launches the resolved application using OS-native commands.
 pub fn open_application(raw_name: &str) -> Result<ResolvedApp, String> {
     let resolved = resolve_app_target(raw_name)?;
 
     #[cfg(target_os = "macos")]
-    let status = Command::new("/usr/bin/open")
-        .arg("-a")
-        .arg(&resolved.launch_target)
-        .status()
-        .map_err(|err| format!("Gagal menjalankan perintah open: {err}"))?;
+    {
+        let status = Command::new("/usr/bin/open")
+            .arg("-a")
+            .arg(&resolved.launch_target)
+            .status()
+            .map_err(|err| format!("Gagal menjalankan perintah open: {err}"))?;
+        if status.success() {
+            return Ok(resolved);
+        }
+    }
 
     #[cfg(target_os = "windows")]
-    let status = Command::new("cmd")
-        .args(["/C", "start", "", &resolved.launch_target])
-        .status()
-        .map_err(|err| format!("Gagal membuka aplikasi: {err}"))?;
+    {
+        let status = Command::new("cmd")
+            .args(["/C", "start", "", &resolved.launch_target])
+            .status()
+            .map_err(|err| format!("Gagal membuka aplikasi: {err}"))?;
+        if status.success() {
+            return Ok(resolved);
+        }
+    }
 
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let status = Command::new("xdg-open")
-        .arg(&resolved.launch_target)
-        .status()
-        .map_err(|err| format!("Gagal membuka aplikasi: {err}"))?;
-
-    if status.success() {
-        Ok(resolved)
-    } else {
-        Err(format!(
-            "Aplikasi '{}' tidak ditemukan atau gagal dibuka.",
-            resolved.display_name
-        ))
+    {
+        // ponytail: spawn langsung binary Linux (reap di thread terpisah agar tidak zombie) lalu fallback gtk-launch
+        if let Ok(mut child) = Command::new(&resolved.launch_target)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+        {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+            return Ok(resolved);
+        }
+        if Command::new("gtk-launch")
+            .args(["--", &resolved.launch_target])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+        {
+            return Ok(resolved);
+        }
     }
+
+    Err(format!(
+        "Aplikasi '{}' tidak ditemukan atau gagal dibuka.",
+        resolved.display_name
+    ))
 }
 
 /// Gracefully quits the resolved application.
 pub fn close_application(raw_name: &str) -> Result<ResolvedApp, String> {
     let resolved = resolve_app_target(raw_name)?;
+    let lower = resolved.launch_target.to_ascii_lowercase();
+    if lower.starts_with("darkdev-assista") || lower == "darkdev assistant" {
+        return Err("Gunakan menu System Tray untuk keluar dari Darkdev Assistant.".to_string());
+    }
 
     #[cfg(target_os = "macos")]
     {
@@ -924,12 +1001,58 @@ pub fn close_application(raw_name: &str) -> Result<ResolvedApp, String> {
         }
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
     {
-        Err(format!(
-            "Menutup aplikasi '{}' belum didukung di OS ini.",
-            resolved.display_name
-        ))
+        // ponytail: pakai taskkill /IM native Windows tanpa FFI EnumWindows
+        let target = resolved.launch_target.trim_end_matches(':');
+        let image = match target.to_ascii_lowercase().as_str() {
+            "explorer" | "explorer.exe" => {
+                return Err(
+                    "Menutup File Explorer tidak didukung agar shell Windows tidak berhenti."
+                        .to_string(),
+                );
+            }
+            "ms-settings" => "SystemSettings.exe".to_string(),
+            "wt" => "WindowsTerminal.exe".to_string(),
+            "calc" => "CalculatorApp.exe".to_string(),
+            "whatsapp" => "WhatsApp.exe".to_string(),
+            lower if lower.ends_with(".exe") => target.to_string(),
+            _ => format!("{target}.exe"),
+        };
+        let status = Command::new("taskkill")
+            .args(["/IM", &image])
+            .status()
+            .map_err(|err| format!("Gagal menutup aplikasi: {err}"))?;
+        if status.success() {
+            Ok(resolved)
+        } else {
+            Err(format!("Gagal menutup aplikasi '{}'.", resolved.display_name))
+        }
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        // ponytail: map wrapper Linux ke comm aktual, maks 15 char, & escape '.' agar tidak jadi wildcard regex pkill
+        let comm = match resolved.launch_target.as_str() {
+            "google-chrome" => "chrome",
+            "brave-browser" => "brave",
+            "microsoft-edge" => "msedge",
+            other => other,
+        };
+        let pattern = comm
+            .chars()
+            .take(15)
+            .collect::<String>()
+            .replace('.', "\\.");
+        let status = Command::new("pkill")
+            .args(["-TERM", "-i", "-x", "--", &pattern])
+            .status()
+            .map_err(|err| format!("Gagal menutup aplikasi: {err}"))?;
+        if status.success() {
+            Ok(resolved)
+        } else {
+            Err(format!("Gagal menutup aplikasi '{}'.", resolved.display_name))
+        }
     }
 }
 
@@ -1103,10 +1226,138 @@ pub fn execute_media_command(cmd: MediaCommand) -> Result<&'static str, String> 
         }
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
     {
-        let _ = cmd;
-        Err("Kontrol media sistem belum didukung di OS ini.".to_string())
+        // ponytail: FFI langsung ke user32.dll keybd_event tanpa crate winapi & tanpa spawn powershell
+        #[link(name = "user32")]
+        extern "system" {
+            fn keybd_event(b_vk: u8, b_scan: u8, dw_flags: u32, dw_extra_info: usize);
+        }
+        const KEYEVENTF_KEYUP: u32 = 0x0002;
+        const VK_VOLUME_MUTE: u8 = 0xAD;
+        const VK_VOLUME_DOWN: u8 = 0xAE;
+        const VK_VOLUME_UP: u8 = 0xAF;
+        const VK_MEDIA_NEXT_TRACK: u8 = 0xB0;
+        const VK_MEDIA_PREV_TRACK: u8 = 0xB1;
+        const VK_MEDIA_PLAY_PAUSE: u8 = 0xB3;
+
+        let (vk, msg) = match cmd {
+            MediaCommand::PlayPause => (VK_MEDIA_PLAY_PAUSE, "Meow! Play/Pause media dikirim."),
+            MediaCommand::Next => (VK_MEDIA_NEXT_TRACK, "Meow! Lanjut ke media berikutnya."),
+            MediaCommand::Previous => (VK_MEDIA_PREV_TRACK, "Meow! Kembali ke media sebelumnya."),
+            MediaCommand::Mute | MediaCommand::Unmute => {
+                (VK_VOLUME_MUTE, "Meow! Toggle mute suara sistem dikirim.")
+            }
+            MediaCommand::VolumeUp => (VK_VOLUME_UP, "Meow! Volume dinaikkan."),
+            MediaCommand::VolumeDown => (VK_VOLUME_DOWN, "Meow! Volume diturunkan."),
+            MediaCommand::AppSpecific { action, .. } => match action {
+                AppMediaAction::Play | AppMediaAction::Pause => {
+                    (VK_MEDIA_PLAY_PAUSE, "Meow! Toggle Play/Pause media dikirim.")
+                }
+                AppMediaAction::Next => (VK_MEDIA_NEXT_TRACK, "Meow! Lanjut ke lagu berikutnya."),
+                AppMediaAction::Previous => {
+                    (VK_MEDIA_PREV_TRACK, "Meow! Kembali ke lagu sebelumnya.")
+                }
+            },
+        };
+        unsafe {
+            keybd_event(vk, 0, 0, 0);
+            keybd_event(vk, 0, KEYEVENTF_KEYUP, 0);
+        }
+        Ok(msg)
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        // ponytail: pakai playerctl (MPRIS) & wpctl/pactl/amixer native Linux tanpa crate DBus
+        let run_any = |candidates: &[(&str, &[&str])]| -> Result<(), String> {
+            for (bin, args) in candidates {
+                if Command::new(bin)
+                    .args(*args)
+                    .status()
+                    .map(|s| s.success())
+                    .unwrap_or(false)
+                {
+                    return Ok(());
+                }
+            }
+            Err("Tool kontrol media/audio Linux (playerctl / wpctl / pactl / amixer) tidak tersedia.".to_string())
+        };
+
+        match cmd {
+            MediaCommand::PlayPause => {
+                run_any(&[("playerctl", &["play-pause"])])?;
+                Ok("Meow! Play/Pause media dikirim.")
+            }
+            MediaCommand::Next => {
+                run_any(&[("playerctl", &["next"])])?;
+                Ok("Meow! Lanjut ke media berikutnya.")
+            }
+            MediaCommand::Previous => {
+                run_any(&[("playerctl", &["previous"])])?;
+                Ok("Meow! Kembali ke media sebelumnya.")
+            }
+            MediaCommand::Mute => {
+                run_any(&[
+                    ("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", "1"]),
+                    ("pactl", &["set-sink-mute", "@DEFAULT_SINK@", "1"]),
+                    ("amixer", &["sset", "Master", "mute"]),
+                ])?;
+                Ok("Meow! Suara sistem dimute.")
+            }
+            MediaCommand::Unmute => {
+                run_any(&[
+                    ("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", "0"]),
+                    ("pactl", &["set-sink-mute", "@DEFAULT_SINK@", "0"]),
+                    ("amixer", &["sset", "Master", "unmute"]),
+                ])?;
+                Ok("Meow! Suara sistem di-unmute.")
+            }
+            MediaCommand::VolumeUp => {
+                run_any(&[
+                    ("wpctl", &["set-volume", "@DEFAULT_AUDIO_SINK@", "10%+"]),
+                    ("pactl", &["set-sink-volume", "@DEFAULT_SINK@", "+10%"]),
+                    ("amixer", &["sset", "Master", "10%+"]),
+                ])?;
+                Ok("Meow! Volume dinaikkan.")
+            }
+            MediaCommand::VolumeDown => {
+                run_any(&[
+                    ("wpctl", &["set-volume", "@DEFAULT_AUDIO_SINK@", "10%-"]),
+                    ("pactl", &["set-sink-volume", "@DEFAULT_SINK@", "-10%"]),
+                    ("amixer", &["sset", "Master", "10%-"]),
+                ])?;
+                Ok("Meow! Volume diturunkan.")
+            }
+            MediaCommand::AppSpecific { app, action } => {
+                let verb = match action {
+                    AppMediaAction::Play => "play",
+                    AppMediaAction::Pause => "pause",
+                    AppMediaAction::Next => "next",
+                    AppMediaAction::Previous => "previous",
+                };
+                let player = app.to_ascii_lowercase();
+                let ok = Command::new("playerctl")
+                    .args(["-p", &player, verb])
+                    .status()
+                    .map(|s| s.success())
+                    .unwrap_or(false)
+                    || Command::new("playerctl")
+                        .arg(verb)
+                        .status()
+                        .map(|s| s.success())
+                        .unwrap_or(false);
+                if !ok {
+                    return Err("Gagal mengontrol pemutar media via playerctl.".to_string());
+                }
+                Ok(match action {
+                    AppMediaAction::Play => "Meow! Melanjutkan pemutaran.",
+                    AppMediaAction::Pause => "Meow! Pemutaran dijeda.",
+                    AppMediaAction::Next => "Meow! Lanjut ke lagu berikutnya.",
+                    AppMediaAction::Previous => "Meow! Kembali ke lagu sebelumnya.",
+                })
+            }
+        }
     }
 }
 
@@ -1183,8 +1434,64 @@ pub fn execute_browser_command(
 
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (cmd, active_app);
-        Err("Kontrol tab browser belum didukung di OS ini.".to_string())
+        // ponytail: pada Windows/Linux, delegasikan kontrol media ke tombol media OS & shortcut tab native
+        match cmd {
+            BrowserCommand::PlayPause => {
+                execute_media_command(MediaCommand::PlayPause).map(|s| s.to_string())
+            }
+            BrowserCommand::NextTrack => {
+                execute_media_command(MediaCommand::Next).map(|s| s.to_string())
+            }
+            BrowserCommand::PreviousTrack => {
+                execute_media_command(MediaCommand::Previous).map(|s| s.to_string())
+            }
+            BrowserCommand::SearchYouTube(query) => {
+                let encoded = percent_encode_query(&query);
+                let msg =
+                    crate::browser::browser_play_youtube_search(&query, &encoded, active_app)?;
+                Ok(format!("Meow! {msg}"))
+            }
+            BrowserCommand::CloseTab | BrowserCommand::ReloadTab => {
+                #[cfg(target_os = "windows")]
+                let ok = {
+                    let key = if matches!(cmd, BrowserCommand::CloseTab) {
+                        "^w"
+                    } else {
+                        "^r"
+                    };
+                    let ps = format!("(New-Object -ComObject WScript.Shell).SendKeys('{key}')");
+                    Command::new("powershell")
+                        .args(["-NoProfile", "-Command", &ps])
+                        .status()
+                        .map(|s| s.success())
+                        .unwrap_or(false)
+                };
+
+                #[cfg(not(target_os = "windows"))]
+                let ok = {
+                    let key = if matches!(cmd, BrowserCommand::CloseTab) {
+                        "ctrl+w"
+                    } else {
+                        "ctrl+r"
+                    };
+                    Command::new("xdotool")
+                        .args(["key", key])
+                        .status()
+                        .map(|s| s.success())
+                        .unwrap_or(false)
+                };
+
+                if ok {
+                    Ok(match cmd {
+                        BrowserCommand::CloseTab => "Meow! Tab aktif ditutup.".to_string(),
+                        BrowserCommand::ReloadTab => "Meow! Halaman dimuat ulang.".to_string(),
+                        _ => "Meow! Selesai.".to_string(),
+                    })
+                } else {
+                    Err("Gagal mengirim shortcut tab browser ke sistem.".to_string())
+                }
+            }
+        }
     }
 }
 
@@ -1388,6 +1695,13 @@ mod tests {
         assert_eq!(normalize_safe_url("file:///etc/passwd"), None);
         assert!(resolve_app_target("chrome; rm -rf /").is_err());
         assert!(resolve_app_target("$(whoami)").is_err());
+        assert!(resolve_app_target("-9").is_err());
+        assert!(resolve_app_target("-f firefox").is_err());
+        assert!(resolve_app_target(".").is_err());
+        assert!(resolve_app_target("..").is_err());
+        assert!(resolve_app_target("foo.").is_err());
+        assert!(resolve_app_target(".hidden").is_err());
+        assert!(resolve_app_target("a..b").is_err());
     }
 
     #[test]

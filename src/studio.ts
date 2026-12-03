@@ -23,6 +23,7 @@ import {
 } from "./studio/macros";
 import { studioState, switchTab } from "./studio/state";
 import { initTerminal, setupTerminalEvents } from "./studio/terminal";
+import { loadUpdaterStatus, setupUpdaterEvents } from "./studio/updater";
 import {
   applyWorkspaceSwitch,
   refreshWorkspace,
@@ -52,6 +53,7 @@ async function bootstrap(): Promise<void> {
     setupChatEvents(),
     setupClipboardEvents(),
     setupAppearanceEvents(),
+    setupUpdaterEvents(),
   ]);
 
   // Live sync when Settings are saved from the main Pet Settings modal or Studio
@@ -105,6 +107,7 @@ async function bootstrap(): Promise<void> {
     loadClipboardHistory(),
     loadMacros(),
     initTerminal(),
+    loadUpdaterStatus(),
   ]);
 }
 

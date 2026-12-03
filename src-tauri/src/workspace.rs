@@ -301,9 +301,80 @@ pub fn pick_folder_dialog() -> Result<Option<String>, String> {
         }
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
     {
-        Err("Dialog pilih folder native saat ini baru didukung di macOS.".to_string())
+        // ponytail: pakai FolderBrowserDialog .NET bawaan Windows via PowerShell tanpa crate rfd
+        let output = Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-STA",
+                "-Command",
+                "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = 'Pilih Folder Workspace Darkdev'; if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }",
+            ])
+            .output()
+            .map_err(|err| format!("Gagal membuka dialog folder Windows: {err}"))?;
+
+        if output.status.success() {
+            let raw = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            if raw.is_empty() {
+                Ok(None)
+            } else {
+                Ok(Some(raw))
+            }
+        } else {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            Err(format!("Gagal memilih folder: {}", stderr.trim()))
+        }
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        // ponytail: fallback berantai zenity -> kdialog native Linux tanpa crate dialog
+        let candidates: &[(&str, &[&str])] = &[
+            (
+                "zenity",
+                &[
+                    "--file-selection",
+                    "--directory",
+                    "--title=Pilih Folder Workspace Darkdev",
+                ],
+            ),
+            (
+                "kdialog",
+                &[
+                    "--getexistingdirectory",
+                    ".",
+                    "--title",
+                    "Pilih Folder Workspace Darkdev",
+                ],
+            ),
+        ];
+
+        for (bin, args) in candidates {
+            match Command::new(bin).args(*args).output() {
+                Ok(output) => {
+                    if output.status.success() {
+                        let raw = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                        let normalized = if raw.len() > 1 {
+                            raw.trim_end_matches('/').to_string()
+                        } else {
+                            raw
+                        };
+                        return Ok((!normalized.is_empty()).then_some(normalized));
+                    }
+                    // Exit code 1 on zenity/kdialog means the user cancelled the dialog.
+                    if output.status.code() == Some(1) {
+                        return Ok(None);
+                    }
+                    let stderr = String::from_utf8_lossy(&output.stderr);
+                    return Err(format!("Gagal memilih folder via {bin}: {}", stderr.trim()));
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(err) => return Err(format!("Gagal menjalankan {bin}: {err}")),
+            }
+        }
+
+        Err("Dialog pilih folder membutuhkan zenity atau kdialog di Linux.".to_string())
     }
 }
 
