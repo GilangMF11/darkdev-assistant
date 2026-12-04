@@ -662,6 +662,7 @@
                   >
                     <option value="gemini">Gemini</option>
                     <option value="antigravity">Antigravity (agy)</option>
+                    <option value="copilot">GitHub Copilot (CLI)</option>
                     <option value="openai">OpenAI</option>
                     <option value="anthropic">Anthropic (Claude)</option>
                     <option value="ollama">Ollama (Local)</option>
@@ -672,6 +673,23 @@
                     placeholder="Model (opsional, mis. gpt-4o-mini / llama3.2)"
                     class="w-52 rounded border border-slate-600 bg-slate-900 px-2 py-1 text-[11px] text-white outline-none focus:border-cyan-400"
                   />
+                  <div id="agy-model-wrap" class="hidden items-center gap-1">
+                    <select
+                      id="agy-model-select"
+                      title="Pilih model Antigravity (agy)"
+                      class="w-56 rounded border border-slate-600 bg-slate-900 px-2 py-1 text-[11px] text-white outline-none focus:border-cyan-400"
+                    >
+                      <option value="">Default Antigravity (otomatis)</option>
+                    </select>
+                    <button
+                      id="agy-models-refresh-btn"
+                      type="button"
+                      title="Muat ulang daftar model dari agy models"
+                      class="btn-neutral rounded px-1.5 py-1 text-[11px]"
+                    >
+                      ↻
+                    </button>
+                  </div>
                   <button
                     id="toggle-keys-btn"
                     type="button"
@@ -722,6 +740,40 @@
                     class="btn-neutral rounded px-2 py-0.5 text-[10px]"
                   >
                     Hapus Chat
+                  </button>
+                </div>
+              </div>
+
+              <!-- GitHub Copilot CLI Auth Bar (shown when provider === copilot) -->
+              <div
+                id="copilot-auth-bar"
+                class="hidden flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-700/80 bg-slate-950/75 px-2.5 py-1.5"
+              >
+                <div class="flex min-w-0 items-center gap-2">
+                  <span
+                    id="copilot-auth-badge"
+                    class="shrink-0 rounded-full border border-slate-600 bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-300"
+                  >
+                    Memeriksa...
+                  </span>
+                  <span id="copilot-auth-detail" class="truncate text-[11px] text-slate-300">
+                    Memeriksa GitHub Copilot CLI...
+                  </span>
+                </div>
+                <div class="flex shrink-0 items-center gap-1.5">
+                  <button
+                    id="copilot-check-auth-btn"
+                    type="button"
+                    class="btn-neutral rounded px-2 py-0.5 text-[10px]"
+                  >
+                    Cek Status Auth
+                  </button>
+                  <button
+                    id="copilot-login-btn"
+                    type="button"
+                    class="btn-success rounded px-2.5 py-0.5 text-[10px]"
+                  >
+                    Login Copilot
                   </button>
                 </div>
               </div>

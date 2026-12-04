@@ -8,6 +8,7 @@ pub enum LlmProvider {
     Anthropic,
     Ollama,
     Antigravity,
+    Copilot,
 }
 
 impl LlmProvider {
@@ -25,6 +26,7 @@ impl LlmProvider {
             "anthropic" | "claude" => Self::Anthropic,
             "ollama" | "local" => Self::Ollama,
             "antigravity" | "agy" => Self::Antigravity,
+            "copilot" | "github-copilot" | "gh-copilot" => Self::Copilot,
             _ => Self::Gemini,
         }
     }
@@ -36,6 +38,7 @@ impl LlmProvider {
             Self::Anthropic => "anthropic",
             Self::Ollama => "ollama",
             Self::Antigravity => "antigravity",
+            Self::Copilot => "copilot",
         }
     }
 }
@@ -96,6 +99,9 @@ pub async fn ask_llm(
         LlmProvider::Antigravity => {
             ask_antigravity(prompt, history, &system_text).await
         }
+        LlmProvider::Copilot => {
+            ask_copilot(prompt, history, &system_text).await
+        }
     }
 }
 
@@ -132,6 +138,9 @@ where
         }
         LlmProvider::Antigravity => {
             stream_antigravity(prompt, history, &system_text, &mut on_chunk).await
+        }
+        LlmProvider::Copilot => {
+            stream_copilot(prompt, history, &system_text, &mut on_chunk).await
         }
     }
 }
@@ -616,7 +625,7 @@ pub fn extract_stream_delta(provider: LlmProvider, raw_line: &str) -> Option<Str
             }
         }
         LlmProvider::Ollama => val.pointer("/message/content").and_then(|v| v.as_str()),
-        LlmProvider::Antigravity => None,
+        LlmProvider::Antigravity | LlmProvider::Copilot => None,
     };
 
     delta.filter(|s| !s.is_empty()).map(String::from)
@@ -1219,6 +1228,572 @@ where
     Ok(answer)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgyModelInfo {
+    pub id: String,
+    pub label: String,
+}
+
+/// Parses stdout from `agy models` (handling carriage-return spinner prefixes).
+pub fn parse_agy_models_output(raw: &str) -> Vec<AgyModelInfo> {
+    let mut models = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    for raw_line in raw.lines() {
+        // Spinner frames overwrite using `\r`; keep the final segment after the last `\r`.
+        let segment = raw_line.rsplit('\r').next().unwrap_or(raw_line).trim();
+        if segment.is_empty()
+            || segment.starts_with("Fetching ")
+            || segment.contains("Fetching available models")
+        {
+            continue;
+        }
+        let mut parts = segment.splitn(2, char::is_whitespace);
+        let id = parts.next().unwrap_or("").trim();
+        let label = parts.next().unwrap_or("").trim();
+        if id.is_empty()
+            || id.starts_with('-')
+            || !id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+            || !id.contains('-')
+        {
+            continue;
+        }
+        if seen.insert(id.to_string()) {
+            models.push(AgyModelInfo {
+                id: id.to_string(),
+                label: if label.is_empty() {
+                    id.to_string()
+                } else {
+                    label.to_string()
+                },
+            });
+        }
+    }
+    models
+}
+
+/// Queries `agy models` to return all models currently available on the user's Antigravity account.
+pub async fn list_agy_models() -> Result<Vec<AgyModelInfo>, String> {
+    let agy_bin = resolve_agy_binary();
+    let output = tokio::time::timeout(
+        std::time::Duration::from_secs(20),
+        tokio::process::Command::new(&agy_bin).arg("models").output(),
+    )
+    .await
+    .map_err(|_| "Timeout mengambil daftar model Antigravity (agy models).".to_string())?
+    .map_err(|err| format!("Gagal menjalankan `{agy_bin} models`: {err}"))?;
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let parsed = parse_agy_models_output(&stdout);
+
+    if !parsed.is_empty() {
+        return Ok(parsed);
+    }
+    if !output.status.success() {
+        let detail = stderr.trim();
+        return Err(if detail.is_empty() {
+            format!("`agy models` gagal (exit {:?}).", output.status.code())
+        } else {
+            format!("`agy models` gagal: {detail}")
+        });
+    }
+    Err("Tidak ada model Antigravity yang ditemukan dari `agy models`.".to_string())
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CopilotAuthStatus {
+    pub installed: bool,
+    pub authenticated: bool,
+    pub binary_path: String,
+    pub version: Option<String>,
+    pub account: Option<String>,
+    pub detail: String,
+}
+
+/// Resolves the local GitHub Copilot CLI (`copilot`) binary path, including common Homebrew,
+/// npm global, and `~/.local/bin` locations that may not be on `$PATH` inside a `.app` bundle.
+pub fn resolve_copilot_binary() -> String {
+    if let Ok(custom) = std::env::var("DARKDEV_COPILOT_BIN") {
+        let trimmed = custom.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+
+    if let Ok(home) = std::env::var("HOME") {
+        for rel in [".local/bin/copilot", ".npm-global/bin/copilot"] {
+            let candidate = std::path::PathBuf::from(&home).join(rel);
+            if candidate.is_file() {
+                return candidate.to_string_lossy().to_string();
+            }
+        }
+    }
+
+    for path in ["/opt/homebrew/bin/copilot", "/usr/local/bin/copilot"] {
+        if std::path::Path::new(path).is_file() {
+            return path.to_string();
+        }
+    }
+
+    "copilot".to_string()
+}
+
+/// Extracts the logged-in GitHub username from `~/.copilot/config.json` (if present).
+pub fn parse_copilot_config_user(raw_json: &str) -> Option<String> {
+    let val: serde_json::Value = serde_json::from_str(raw_json).ok()?;
+    if let Some(login) = val
+        .pointer("/last_logged_in_user/login")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return Some(login.to_string());
+    }
+    if let Some(arr) = val.get("logged_in_users").and_then(|v| v.as_array()) {
+        for entry in arr {
+            if let Some(login) = entry
+                .get("login")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                return Some(login.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Checks whether the official GitHub Copilot CLI is installed and authenticated.
+pub async fn check_copilot_auth_status() -> CopilotAuthStatus {
+    let binary_path = resolve_copilot_binary();
+
+    let version_out = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        tokio::process::Command::new(&binary_path)
+            .arg("--version")
+            .output(),
+    )
+    .await;
+
+    let (installed, version, install_err) = match version_out {
+        Ok(Ok(out)) => {
+            let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            let combined = format!("{stdout}\n{stderr}");
+            if combined.contains("GitHub Copilot CLI was not found") || !out.status.success() {
+                (
+                    false,
+                    None,
+                    "GitHub Copilot CLI belum terpasang. Pasang dengan `brew install copilot-cli` atau `npm i -g @github/copilot`."
+                        .to_string(),
+                )
+            } else {
+                let first_line = stdout.lines().next().unwrap_or("").trim().to_string();
+                (
+                    true,
+                    if first_line.is_empty() {
+                        None
+                    } else {
+                        Some(first_line)
+                    },
+                    String::new(),
+                )
+            }
+        }
+        Ok(Err(_)) | Err(_) => (
+            false,
+            None,
+            "GitHub Copilot CLI belum ditemukan. Pasang dengan `brew install copilot-cli` atau `npm i -g @github/copilot`."
+                .to_string(),
+        ),
+    };
+
+    if !installed {
+        return CopilotAuthStatus {
+            installed: false,
+            authenticated: false,
+            binary_path,
+            version: None,
+            account: None,
+            detail: install_err,
+        };
+    }
+
+    // 1. Token env var (official Copilot CLI auth)
+    for var in ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"] {
+        if let Ok(tok) = std::env::var(var) {
+            if !tok.trim().is_empty() {
+                return CopilotAuthStatus {
+                    installed: true,
+                    authenticated: true,
+                    binary_path,
+                    version,
+                    account: Some(format!("env:{var}")),
+                    detail: format!("Terautentikasi via {var}."),
+                };
+            }
+        }
+    }
+
+    // 2. `~/.copilot/config.json` written by `copilot login`
+    if let Ok(home) = std::env::var("HOME") {
+        let cfg_path = std::path::PathBuf::from(home).join(".copilot/config.json");
+        if let Ok(raw) = std::fs::read_to_string(&cfg_path) {
+            if let Some(user) = parse_copilot_config_user(&raw) {
+                return CopilotAuthStatus {
+                    installed: true,
+                    authenticated: true,
+                    binary_path,
+                    version,
+                    account: Some(user.clone()),
+                    detail: format!("Login sebagai @{user}."),
+                };
+            }
+        }
+    }
+
+    // 3. Fallback: `gh auth status`
+    if let Ok(Ok(gh_out)) = tokio::time::timeout(
+        std::time::Duration::from_secs(4),
+        tokio::process::Command::new("gh")
+            .args(["auth", "status"])
+            .output(),
+    )
+    .await
+    {
+        if gh_out.status.success() {
+            return CopilotAuthStatus {
+                installed: true,
+                authenticated: true,
+                binary_path,
+                version,
+                account: Some("gh-cli".to_string()),
+                detail: "Terautentikasi via GitHub CLI (`gh auth`).".to_string(),
+            };
+        }
+    }
+
+    CopilotAuthStatus {
+        installed: true,
+        authenticated: false,
+        binary_path,
+        version,
+        account: None,
+        detail: "Copilot CLI terpasang, tetapi belum login. Klik 'Login Copilot' untuk autentikasi resmi GitHub."
+            .to_string(),
+    }
+}
+
+/// Launches the official interactive `copilot login` flow in a native terminal window.
+pub fn start_copilot_login() -> Result<String, String> {
+    let bin = resolve_copilot_binary();
+    if bin.is_empty()
+        || bin.chars().any(|c| {
+            c.is_control()
+                || matches!(
+                    c,
+                    '"' | '\'' | '&' | '|' | ';' | '`' | '$' | '%' | '^' | '<' | '>'
+                )
+        })
+    {
+        return Err(
+            "Path binary GitHub Copilot CLI tidak valid atau mengandung karakter terlarang."
+                .to_string(),
+        );
+    }
+    let escaped = bin.replace('\'', "'\\''");
+    let cmd_str = format!("'{escaped}' login");
+
+    #[cfg(target_os = "macos")]
+    {
+        let script = format!(
+            "tell application \"Terminal\"\nactivate\ndo script \"{}\"\nend tell",
+            cmd_str.replace('\\', "\\\\").replace('"', "\\\"")
+        );
+        let status = std::process::Command::new("osascript")
+            .args(["-e", &script])
+            .status()
+            .map_err(|err| format!("Gagal membuka Terminal untuk login Copilot: {err}"))?;
+        if status.success() {
+            return Ok(
+                "Terminal dibuka untuk menjalankan `copilot login`. Selesaikan login GitHub di browser lalu klik 'Cek Status Auth'."
+                    .to_string(),
+            );
+        }
+        return Err("Gagal meluncurkan Terminal. Jalankan `copilot login` secara manual di terminal.".to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "start", "cmd", "/K", &format!("\"{bin}\" login")])
+            .status()
+            .map_err(|err| format!("Gagal membuka Command Prompt: {err}"))?;
+        if status.success() {
+            return Ok(
+                "Command Prompt dibuka untuk `copilot login`. Selesaikan login GitHub lalu klik 'Cek Status Auth'."
+                    .to_string(),
+            );
+        }
+        return Err("Gagal meluncurkan Command Prompt. Jalankan `copilot login` secara manual.".to_string());
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let launched = std::process::Command::new("x-terminal-emulator")
+            .args(["-e", "sh", "-c", &format!("{cmd_str}; exec sh")])
+            .spawn()
+            .or_else(|_| {
+                std::process::Command::new("gnome-terminal")
+                    .args(["--", "sh", "-c", &format!("{cmd_str}; exec sh")])
+                    .spawn()
+            });
+        match launched {
+            Ok(_) => Ok(
+                "Terminal dibuka untuk `copilot login`. Selesaikan login GitHub lalu klik 'Cek Status Auth'."
+                    .to_string(),
+            ),
+            Err(_) => Err(
+                "Tidak dapat membuka terminal otomatis. Jalankan `copilot login` secara manual di terminal."
+                    .to_string(),
+            ),
+        }
+    }
+}
+
+/// Builds the official `copilot` CLI argument list for non-interactive chat or agent execution.
+pub fn build_copilot_cli_args(
+    full_prompt: &str,
+    model: Option<&str>,
+    allow_all_tools: bool,
+) -> Vec<String> {
+    let mut args = Vec::new();
+    if allow_all_tools {
+        args.push("--allow-all-tools".to_string());
+    }
+    if let Some(m) = model.map(str::trim).filter(|m| !m.is_empty()) {
+        // Ignore leftover local Ollama model names when switching to GitHub Copilot
+        let lc = m.to_ascii_lowercase();
+        let looks_local = lc.starts_with("llama")
+            || lc.starts_with("qwen")
+            || lc.starts_with("mistral")
+            || lc.starts_with("deepseek")
+            || lc.contains(':');
+        let invalid_model =
+            m.starts_with('-') || m.chars().any(|c| c.is_control() || c.is_whitespace());
+        if !looks_local && !invalid_model {
+            args.push("--model".to_string());
+            args.push(m.to_string());
+        }
+    }
+    let safe_prompt = if full_prompt.starts_with('-') {
+        format!(" {full_prompt}")
+    } else {
+        full_prompt.to_string()
+    };
+    args.push("-p".to_string());
+    args.push(safe_prompt);
+    args
+}
+
+async fn ask_copilot(
+    prompt: &str,
+    history: &[ChatTurn],
+    system_text: &str,
+) -> Result<String, String> {
+    let bin = resolve_copilot_binary();
+    let full_prompt = build_antigravity_prompt(prompt, history, system_text);
+    let model = std::env::var("DARKDEV_LLM_MODEL")
+        .ok()
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty());
+    let args = build_copilot_cli_args(&full_prompt, model.as_deref(), false);
+
+    let mut cmd = tokio::process::Command::new(&bin);
+    cmd.args(&args);
+
+    let ws = crate::platform::default_workspace_root();
+    if !ws.is_empty() && std::path::Path::new(&ws).is_dir() {
+        cmd.current_dir(&ws);
+    }
+
+    let output = tokio::time::timeout(std::time::Duration::from_secs(180), cmd.output())
+        .await
+        .map_err(|_| "GitHub Copilot CLI timeout setelah 180 detik.".to_string())?
+        .map_err(|err| {
+            format!(
+                "Gagal menjalankan GitHub Copilot CLI ('{bin}'): {err}. Pastikan `copilot` terpasang dan sudah `copilot login`."
+            )
+        })?;
+
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+
+    if !output.status.success() {
+        if stdout.contains("GitHub Copilot CLI was not found")
+            || stderr.contains("GitHub Copilot CLI was not found")
+        {
+            return Err(
+                "GitHub Copilot CLI belum terpasang. Pasang dengan `brew install copilot-cli` atau `npm i -g @github/copilot`, lalu jalankan `copilot login`."
+                    .to_string(),
+            );
+        }
+        let detail = if !stderr.is_empty() {
+            stderr
+        } else if !stdout.is_empty() {
+            stdout
+        } else {
+            format!("exit code {:?}", output.status.code())
+        };
+        return Err(format!("GitHub Copilot CLI error: {detail}"));
+    }
+
+    if stdout.is_empty() {
+        Err("Respon GitHub Copilot CLI kosong.".to_string())
+    } else {
+        Ok(stdout)
+    }
+}
+
+async fn stream_copilot<F>(
+    prompt: &str,
+    history: &[ChatTurn],
+    system_text: &str,
+    on_chunk: &mut F,
+) -> Result<String, String>
+where
+    F: FnMut(&str),
+{
+    let bin = resolve_copilot_binary();
+    let full_prompt = build_antigravity_prompt(prompt, history, system_text);
+    let model = std::env::var("DARKDEV_LLM_MODEL")
+        .ok()
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty());
+    let args = build_copilot_cli_args(&full_prompt, model.as_deref(), false);
+    let ws = crate::platform::default_workspace_root();
+
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Result<String, String>>();
+    let child_pid: std::sync::Arc<std::sync::Mutex<Option<u32>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(None));
+    let child_pid_worker = child_pid.clone();
+
+    // ponytail: intentionally keep this worker inline instead of abstracting with agent::run_copilot_agent_turn
+    std::thread::spawn(move || {
+        use std::io::{BufRead, BufReader};
+        use std::process::{Command, Stdio};
+
+        let mut cmd = Command::new(&bin);
+        cmd.args(&args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if !ws.is_empty() && std::path::Path::new(&ws).is_dir() {
+            cmd.current_dir(&ws);
+        }
+
+        let mut child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(err) => {
+                let _ = tx.send(Err(format!(
+                    "Gagal menjalankan GitHub Copilot CLI ('{bin}'): {err}. Pastikan `copilot` terpasang dan sudah `copilot login`."
+                )));
+                return;
+            }
+        };
+
+        if let Ok(mut guard) = child_pid_worker.lock() {
+            *guard = Some(child.id());
+        }
+
+        let stderr_handle = child.stderr.take().map(spawn_stderr_drain);
+
+        let mut saw_not_found = false;
+        if let Some(stdout) = child.stdout.take() {
+            let reader = BufReader::new(stdout);
+            for line in reader.lines().map_while(Result::ok) {
+                if line.contains("GitHub Copilot CLI was not found") {
+                    saw_not_found = true;
+                }
+                if tx.send(Ok(format!("{line}\n"))).is_err() {
+                    let _ = child.kill();
+                    break;
+                }
+            }
+        }
+
+        let status = child.wait();
+        if let Ok(mut guard) = child_pid_worker.lock() {
+            *guard = None;
+        }
+        let stderr_text = stderr_handle
+            .and_then(|h| h.join().ok())
+            .unwrap_or_default();
+
+        if let Ok(st) = status {
+            if !st.success() {
+                if saw_not_found || stderr_text.contains("GitHub Copilot CLI was not found") {
+                    let _ = tx.send(Err(
+                        "GitHub Copilot CLI belum terpasang. Pasang dengan `brew install copilot-cli` atau `npm i -g @github/copilot`, lalu jalankan `copilot login`."
+                            .to_string(),
+                    ));
+                    return;
+                }
+                let detail = if !stderr_text.is_empty() {
+                    stderr_text
+                } else {
+                    format!("exit code {:?}", st.code())
+                };
+                let _ = tx.send(Err(format!("GitHub Copilot CLI error: {detail}")));
+            }
+        }
+    });
+
+    let mut full = String::new();
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(180);
+
+    loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            if let Ok(mut guard) = child_pid.lock() {
+                if let Some(pid) = guard.take() {
+                    terminate_process_pid(pid);
+                }
+            }
+            return Err("GitHub Copilot CLI stream timeout setelah 180 detik.".to_string());
+        }
+        match tokio::time::timeout(remaining, rx.recv()).await {
+            Ok(Some(Ok(chunk))) => {
+                on_chunk(&chunk);
+                full.push_str(&chunk);
+            }
+            Ok(Some(Err(err))) => return Err(err),
+            Ok(None) => break,
+            Err(_) => {
+                if let Ok(mut guard) = child_pid.lock() {
+                    if let Some(pid) = guard.take() {
+                        terminate_process_pid(pid);
+                    }
+                }
+                return Err("GitHub Copilot CLI stream timeout setelah 180 detik.".to_string());
+            }
+        }
+    }
+
+    let trimmed = full.trim().to_string();
+    if trimmed.is_empty() {
+        Err("Respon stream GitHub Copilot CLI kosong.".to_string())
+    } else {
+        Ok(trimmed)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1372,5 +1947,50 @@ mod tests {
             ),
             Some(AgyStreamEvent::TextDelta("Halo".to_string()))
         );
+
+        // GitHub Copilot CLI provider, args, and config parser tests
+        assert_eq!(LlmProvider::parse("copilot"), LlmProvider::Copilot);
+        assert_eq!(LlmProvider::parse("github-copilot"), LlmProvider::Copilot);
+        assert_eq!(LlmProvider::Copilot.as_str(), "copilot");
+
+        let copilot_args = build_copilot_cli_args("ringkas kode ini", Some("claude-sonnet-4.5"), true);
+        assert!(copilot_args.contains(&"--allow-all-tools".to_string()));
+        assert!(copilot_args.contains(&"--model".to_string()));
+        assert!(copilot_args.contains(&"claude-sonnet-4.5".to_string()));
+        let p_idx = copilot_args.iter().position(|a| a == "-p").expect("-p flag");
+        assert_eq!(copilot_args.get(p_idx + 1).map(String::as_str), Some("ringkas kode ini"));
+
+        // Local Ollama model names and flag-like/whitespace model names are skipped
+        let copilot_no_ollama = build_copilot_cli_args("halo", Some("llama3.2:latest"), false);
+        assert!(!copilot_no_ollama.contains(&"--model".to_string()));
+        assert!(!copilot_no_ollama.contains(&"--allow-all-tools".to_string()));
+
+        let copilot_injected_model = build_copilot_cli_args("halo", Some("--evil"), false);
+        assert!(!copilot_injected_model.contains(&"--model".to_string()));
+        let copilot_space_model = build_copilot_cli_args("halo", Some("gpt 4"), false);
+        assert!(!copilot_space_model.contains(&"--model".to_string()));
+
+        // Prompt starting with '-' is prefixed with a space so it isn't parsed as a CLI flag
+        let copilot_dash_prompt = build_copilot_cli_args("--help", None, false);
+        let dash_p_idx = copilot_dash_prompt.iter().position(|a| a == "-p").expect("-p flag");
+        assert_eq!(copilot_dash_prompt.get(dash_p_idx + 1).map(String::as_str), Some(" --help"));
+
+        assert_eq!(
+            parse_copilot_config_user(r#"{"last_logged_in_user":{"login":"GilangMF11"}}"#),
+            Some("GilangMF11".to_string())
+        );
+        assert_eq!(
+            parse_copilot_config_user(r#"{"logged_in_users":[{"login":"ekopurwanto"}]}"#),
+            Some("ekopurwanto".to_string())
+        );
+        assert_eq!(parse_copilot_config_user(r#"{}"#), None);
+
+        // Antigravity `agy models` parser test (with \r spinner prefix)
+        let agy_models_raw = "\r⠋ Fetching available models...\rgemini-4-neon-high             Gemini 4 Neon (High)\nclaude-sonnet-5-5-medium       Claude Sonnet 5.5 (Medium)\n";
+        let agy_models = parse_agy_models_output(agy_models_raw);
+        assert_eq!(agy_models.len(), 2);
+        assert_eq!(agy_models[0].id, "gemini-4-neon-high");
+        assert_eq!(agy_models[0].label, "Gemini 4 Neon (High)");
+        assert_eq!(agy_models[1].id, "claude-sonnet-5-5-medium");
     }
 }

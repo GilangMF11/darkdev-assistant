@@ -171,6 +171,14 @@ impl AgentApprovalHub {
         }
     }
 
+    pub fn clear_active_child_pid(&self, pid: u32) {
+        if let Ok(mut guard) = self.active_child_pid.lock() {
+            if *guard == Some(pid) {
+                *guard = None;
+            }
+        }
+    }
+
     /// True when an agent subprocess is running or an approval dialog is awaiting user input.
     pub fn has_active_work(&self) -> bool {
         let has_child = self
@@ -211,7 +219,7 @@ impl AgentApprovalHub {
         if self.is_cancelled() {
             return false;
         }
-        if self.auto_approve_session.load(Ordering::SeqCst) {
+        if self.auto_approve_session.load(Ordering::SeqCst) && tool != "copilot_agent" {
             return true;
         }
 
@@ -888,6 +896,10 @@ pub async fn run_agent_turn_with_provider(
         }
         LlmProvider::Antigravity => {
             run_antigravity_agent_turn(app, approval_hub, workspace_root, prompt, history, stream_id)
+                .await
+        }
+        LlmProvider::Copilot => {
+            run_copilot_agent_turn(app, approval_hub, workspace_root, prompt, history, stream_id)
                 .await
         }
     }
@@ -1568,6 +1580,261 @@ async fn run_ollama_agent_turn(
         answer: "Meow! Batas langkah agent tercapai. Lanjutkan dengan instruksi berikutnya ya.".to_string(),
         used_tools,
         streamed: false,
+    })
+}
+
+/// Delegates multi-step workspace agent execution to the official GitHub Copilot CLI (`copilot`),
+/// with interactive UI approval, live stdout streaming, and cancellable subprocess tracking.
+async fn run_copilot_agent_turn(
+    app: &AppHandle,
+    approval_hub: &SharedApprovalHub,
+    workspace_root: &Path,
+    prompt: &str,
+    history: &[ChatTurn],
+    stream_id: Option<&str>,
+) -> Result<AgentTurnResult, String> {
+    let prompt_trimmed = prompt.trim();
+    if prompt_trimmed.is_empty() {
+        return Err("Prompt tidak boleh kosong.".to_string());
+    }
+    if !workspace_root.is_dir() {
+        return Err(format!(
+            "Workspace tidak valid: {}",
+            workspace_root.display()
+        ));
+    }
+
+    approval_hub.reset_cancel();
+    emit_activity(app, "Menunggu izin menjalankan GitHub Copilot Agent...");
+
+    let ws_str = workspace_root.to_string_lossy().to_string();
+    let approved = approval_hub
+        .request_approval(
+            app,
+            "copilot_agent",
+            format!("Jalankan GitHub Copilot Agent (--allow-all-tools: akses penuh file & shell) di {ws_str}"),
+            truncate_bytes(prompt.to_string(), 350),
+        )
+        .await;
+
+    if !approved {
+        let msg = "DENIED: User menolak menjalankan GitHub Copilot Agent.".to_string();
+        record_tool_log(
+            app,
+            "copilot",
+            "copilot_agent",
+            &json!({ "workspace": ws_str }),
+            &msg,
+        );
+        return Ok(AgentTurnResult {
+            answer: "Meow! Eksekusi GitHub Copilot Agent dibatalkan.".to_string(),
+            used_tools: 0,
+            streamed: false,
+        });
+    }
+
+    let bin = crate::ai::resolve_copilot_binary();
+    let model = std::env::var("DARKDEV_LLM_MODEL")
+        .ok()
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty());
+
+    let mut full_prompt = String::new();
+    if !history.is_empty() {
+        full_prompt.push_str("=== RIWAYAT TERAKHIR ===\n");
+        for turn in history.iter().rev().take(4).rev() {
+            let role = match turn.role {
+                ChatRole::User => "User",
+                ChatRole::Model => "Assistant",
+            };
+            full_prompt.push_str(&format!(
+                "{role}: {}\n",
+                truncate_bytes(turn.text.clone(), 2000)
+            ));
+        }
+        full_prompt.push('\n');
+    }
+    full_prompt.push_str(&truncate_bytes(prompt_trimmed.to_string(), 20_000));
+
+    let args = crate::ai::build_copilot_cli_args(&full_prompt, model.as_deref(), true);
+    let ws_path = workspace_root.to_path_buf();
+    let approval_for_worker = approval_hub.clone();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Result<String, String>>();
+
+    emit_activity(app, "Menjalankan GitHub Copilot Agent...");
+
+    // ponytail: intentionally keep this worker inline instead of abstracting with ai::stream_copilot
+    std::thread::spawn(move || {
+        use std::io::{BufRead, BufReader};
+        use std::process::{Command, Stdio};
+
+        let mut cmd = Command::new(&bin);
+        cmd.args(&args)
+            .current_dir(&ws_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+
+        let mut child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(err) => {
+                let _ = tx.send(Err(format!(
+                    "Gagal menjalankan GitHub Copilot CLI ('{bin}'): {err}. Pastikan `copilot` terpasang dan sudah `copilot login`."
+                )));
+                return;
+            }
+        };
+
+        let pid = child.id();
+        approval_for_worker.set_active_child_pid(Some(pid));
+        if approval_for_worker.is_cancelled() {
+            let _ = child.kill();
+        }
+        let stderr_handle = child.stderr.take().map(crate::ai::spawn_stderr_drain);
+
+        let mut saw_not_found = false;
+        if let Some(stdout) = child.stdout.take() {
+            let mut reader = BufReader::new(stdout);
+            let mut buf = Vec::new();
+            while reader.read_until(b'\n', &mut buf).unwrap_or(0) > 0 {
+                let line = String::from_utf8_lossy(&buf).into_owned();
+                buf.clear();
+                if line.contains("GitHub Copilot CLI was not found") {
+                    saw_not_found = true;
+                }
+                if tx.send(Ok(line)).is_err() {
+                    let _ = child.kill();
+                    break;
+                }
+            }
+        }
+
+        let status = child.wait();
+        approval_for_worker.clear_active_child_pid(pid);
+        let stderr_text = stderr_handle
+            .and_then(|h| h.join().ok())
+            .unwrap_or_default();
+
+        match status {
+            Ok(st) => {
+                if !st.success() && !approval_for_worker.is_cancelled() {
+                    if saw_not_found || stderr_text.contains("GitHub Copilot CLI was not found") {
+                        let _ = tx.send(Err(
+                            "GitHub Copilot CLI belum terpasang. Pasang dengan `brew install copilot-cli` atau `npm i -g @github/copilot`, lalu jalankan `copilot login`."
+                                .to_string(),
+                        ));
+                        return;
+                    }
+                    let detail = if !stderr_text.is_empty() {
+                        stderr_text
+                    } else {
+                        format!("exit code {:?}", st.code())
+                    };
+                    let _ = tx.send(Err(format!("GitHub Copilot CLI error: {detail}")));
+                }
+            }
+            Err(err) => {
+                if !approval_for_worker.is_cancelled() {
+                    let _ = tx.send(Err(format!(
+                        "Gagal menunggu proses GitHub Copilot CLI: {err}"
+                    )));
+                }
+            }
+        }
+    });
+
+    let mut streamed = String::new();
+    let mut emitted_to_stream = false;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(600);
+
+    loop {
+        if approval_hub.is_cancelled() {
+            approval_hub.cancel_all();
+            record_tool_log(
+                app,
+                "copilot",
+                "copilot_agent",
+                &json!({ "workspace": ws_str }),
+                "CANCELLED: Eksekusi GitHub Copilot Agent dihentikan oleh user.",
+            );
+            return Ok(AgentTurnResult {
+                answer: "Meow! Eksekusi GitHub Copilot Agent dihentikan oleh user.".to_string(),
+                used_tools: 1,
+                streamed: emitted_to_stream,
+            });
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            approval_hub.cancel_all();
+            let err = "GitHub Copilot Agent timeout setelah 10 menit.".to_string();
+            record_tool_log(
+                app,
+                "copilot",
+                "copilot_agent",
+                &json!({ "workspace": ws_str }),
+                &format!("ERROR: {err}"),
+            );
+            return Err(err);
+        }
+
+        let wait_slice = remaining.min(Duration::from_millis(250));
+        match tokio::time::timeout(wait_slice, rx.recv()).await {
+            Ok(Some(Ok(chunk))) => {
+                // ponytail: cap in-memory transcript to 512 KB to avoid unbounded growth
+                const MAX_STREAMED_BYTES: usize = 512 * 1024;
+                if streamed.len() < MAX_STREAMED_BYTES {
+                    let avail = MAX_STREAMED_BYTES - streamed.len();
+                    if chunk.len() <= avail {
+                        streamed.push_str(&chunk);
+                    } else {
+                        streamed.push_str(&truncate_bytes(chunk.clone(), avail));
+                    }
+                }
+                if let Some(sid) = stream_id {
+                    emitted_to_stream = true;
+                    let _ = app.emit(
+                        crate::state::EVENT_CHAT_STREAM,
+                        json!({
+                            "streamId": sid,
+                            "chunk": chunk,
+                            "done": false,
+                            "error": Value::Null,
+                        }),
+                    );
+                }
+            }
+            Ok(Some(Err(err))) => {
+                record_tool_log(
+                    app,
+                    "copilot",
+                    "copilot_agent",
+                    &json!({ "workspace": ws_str }),
+                    &format!("ERROR: {err}"),
+                );
+                return Err(err);
+            }
+            Ok(None) => break,
+            Err(_) => continue,
+        }
+    }
+
+    let answer = streamed.trim().to_string();
+    if answer.is_empty() {
+        return Err("Respon GitHub Copilot Agent kosong.".to_string());
+    }
+
+    record_tool_log(
+        app,
+        "copilot",
+        "copilot_agent",
+        &json!({ "workspace": ws_str }),
+        &truncate_bytes(answer.clone(), 240),
+    );
+
+    Ok(AgentTurnResult {
+        answer,
+        used_tools: 1,
+        streamed: emitted_to_stream,
     })
 }
 

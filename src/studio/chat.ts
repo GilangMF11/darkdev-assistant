@@ -4,9 +4,11 @@ import { renderMarkdownToHtml } from "../markdownPreview";
 import {
   ActivityChangedPayload,
   AgentLogEntry,
+  AgyModelInfo,
   AiConfig,
   ApprovalRequestPayload,
   ChatStreamPayload,
+  CopilotAuthStatus,
   EVENT_ACTIVITY_CHANGED,
   EVENT_AGENT_APPROVAL,
   EVENT_AGENT_LOG,
@@ -60,6 +62,141 @@ const DEFAULT_SLASH_PROMPTS: SlashPromptTemplate[] = [
   },
 ];
 
+function modelPlaceholderForProvider(provider: string): string {
+  if (provider === "antigravity") {
+    return "Kosongkan = model default Antigravity (agy)";
+  }
+  if (provider === "copilot") {
+    return "Kosongkan = default Copilot (mis. claude-sonnet-4.5 / gpt-5)";
+  }
+  return "Model (opsional, mis. gpt-4o-mini / llama3.2)";
+}
+
+export async function refreshCopilotAuthStatus(showFeedback = false): Promise<void> {
+  const badge = document.getElementById("copilot-auth-badge");
+  const detail = document.getElementById("copilot-auth-detail");
+  if (badge) {
+    badge.textContent = "Memeriksa...";
+    badge.className =
+      "shrink-0 rounded-full border border-slate-600 bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-300";
+  }
+  try {
+    const status = await invoke<CopilotAuthStatus>("copilot_auth_status");
+    if (badge) {
+      if (status.installed && status.authenticated) {
+        badge.textContent = status.account ? `Login: ${status.account}` : "Terautentikasi";
+        badge.className =
+          "shrink-0 rounded-full border border-emerald-500/50 bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-200";
+      } else if (status.installed) {
+        badge.textContent = "Belum Login";
+        badge.className =
+          "shrink-0 rounded-full border border-amber-500/50 bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-200";
+      } else {
+        badge.textContent = "CLI Belum Terpasang";
+        badge.className =
+          "shrink-0 rounded-full border border-rose-500/50 bg-rose-500/20 px-2 py-0.5 text-[10px] font-semibold text-rose-200";
+      }
+    }
+    if (detail) {
+      const ver = status.version ? ` (${status.version})` : "";
+      detail.textContent = `${status.detail}${ver}`;
+    }
+    if (showFeedback) {
+      showToast(status.detail, !status.installed || !status.authenticated);
+    }
+  } catch (err) {
+    if (detail) detail.textContent = String(err);
+    if (showFeedback) showToast(String(err), true);
+  }
+}
+
+let cachedAgyModels: AgyModelInfo[] | null = null;
+let loadingAgyModels = false;
+
+function renderAgyModelOptions(models: AgyModelInfo[], selectedId: string): void {
+  const select = document.getElementById("agy-model-select") as HTMLSelectElement | null;
+  if (!select) return;
+  select.innerHTML = "";
+
+  const defaultOpt = document.createElement("option");
+  defaultOpt.value = "";
+  defaultOpt.textContent = "Default Antigravity (otomatis)";
+  select.appendChild(defaultOpt);
+
+  for (const m of models) {
+    const opt = document.createElement("option");
+    opt.value = m.id;
+    opt.textContent = m.label !== m.id ? `${m.label} (${m.id})` : m.id;
+    select.appendChild(opt);
+  }
+
+  if (selectedId && !models.some((m) => m.id === selectedId)) {
+    const customOpt = document.createElement("option");
+    customOpt.value = selectedId;
+    customOpt.textContent = `${selectedId} (tersimpan)`;
+    select.appendChild(customOpt);
+  }
+  select.value = selectedId;
+}
+
+async function loadAgyModels(forceRefresh = false): Promise<void> {
+  const select = document.getElementById("agy-model-select") as HTMLSelectElement | null;
+  const modelInput = document.getElementById("llm-model-input") as HTMLInputElement | null;
+  const selectedId = modelInput?.value.trim() || studioState.aiConfig?.llmModel || "";
+
+  if (!forceRefresh && cachedAgyModels) {
+    renderAgyModelOptions(cachedAgyModels, selectedId);
+    return;
+  }
+  if (loadingAgyModels) return;
+  loadingAgyModels = true;
+
+  if (select) {
+    select.disabled = true;
+    select.innerHTML = '<option value="">Memuat daftar model agy...</option>';
+  }
+  try {
+    const models = await invoke<AgyModelInfo[]>("agy_list_models");
+    cachedAgyModels = models;
+    renderAgyModelOptions(models, selectedId);
+    if (forceRefresh) {
+      showToast(`Berhasil memuat ${models.length} model Antigravity.`);
+    }
+  } catch (err) {
+    renderAgyModelOptions(cachedAgyModels ?? [], selectedId);
+    showToast(`Gagal memuat model Antigravity: ${String(err)}`, true);
+  } finally {
+    loadingAgyModels = false;
+    if (select) select.disabled = false;
+  }
+}
+
+function syncModelPickerForProvider(provider: string): void {
+  const modelInput = document.getElementById("llm-model-input") as HTMLInputElement | null;
+  const agyWrap = document.getElementById("agy-model-wrap");
+  const isAgy = provider === "antigravity";
+
+  modelInput?.classList.toggle("hidden", isAgy);
+  if (agyWrap) {
+    agyWrap.classList.toggle("hidden", !isAgy);
+    agyWrap.classList.toggle("flex", isAgy);
+  }
+  if (isAgy) {
+    void loadAgyModels(false);
+  }
+}
+
+function syncCopilotAuthBarVisibility(provider: string): void {
+  const bar = document.getElementById("copilot-auth-bar");
+  if (!bar) return;
+  const show = provider === "copilot";
+  bar.classList.toggle("hidden", !show);
+  bar.classList.toggle("flex", show);
+  if (show) {
+    void refreshCopilotAuthStatus(false);
+  }
+}
+
 export function applyAiConfigToUi(cfg: AiConfig): void {
   studioState.aiConfig = cfg;
   const sel = document.getElementById("llm-provider-select") as HTMLSelectElement | null;
@@ -74,11 +211,10 @@ export function applyAiConfigToUi(cfg: AiConfig): void {
   if (sel) sel.value = provider;
   if (modelInput) {
     modelInput.value = provider === "gemini" ? cfg.geminiModel || "" : cfg.llmModel || "";
-    modelInput.placeholder =
-      provider === "antigravity"
-        ? "Kosongkan = model default Antigravity (agy)"
-        : "Model (opsional, mis. gpt-4o-mini / llama3.2)";
+    modelInput.placeholder = modelPlaceholderForProvider(provider);
   }
+  syncModelPickerForProvider(provider);
+  syncCopilotAuthBarVisibility(provider);
   if (gemKey) gemKey.value = cfg.geminiApiKey || "";
   if (antKey) antKey.value = cfg.anthropicApiKey || "";
   if (oaiKey) oaiKey.value = cfg.openaiApiKey || "";
@@ -344,19 +480,43 @@ export async function setupChatEvents(): Promise<void> {
     drawer.classList.toggle("grid");
   });
 
-  // Sync model input when switching provider dropdown
+  // Sync model input & Copilot auth bar when switching provider dropdown
   document.getElementById("llm-provider-select")?.addEventListener("change", () => {
     const sel = document.getElementById("llm-provider-select") as HTMLSelectElement | null;
     const modelInput = document.getElementById("llm-model-input") as HTMLInputElement | null;
-    if (!sel || !modelInput || !studioState.aiConfig) return;
-    modelInput.value =
-      sel.value === "gemini"
-        ? studioState.aiConfig.geminiModel || ""
-        : studioState.aiConfig.llmModel || "";
-    modelInput.placeholder =
-      sel.value === "antigravity"
-        ? "Kosongkan = model default Antigravity (agy)"
-        : "Model (opsional, mis. gpt-4o-mini / llama3.2)";
+    if (!sel || !modelInput) return;
+    if (studioState.aiConfig) {
+      modelInput.value =
+        sel.value === "gemini"
+          ? studioState.aiConfig.geminiModel || ""
+          : studioState.aiConfig.llmModel || "";
+    }
+    modelInput.placeholder = modelPlaceholderForProvider(sel.value);
+    syncModelPickerForProvider(sel.value);
+    syncCopilotAuthBarVisibility(sel.value);
+  });
+
+  document.getElementById("agy-model-select")?.addEventListener("change", (event) => {
+    const target = event.target as HTMLSelectElement;
+    const modelInput = document.getElementById("llm-model-input") as HTMLInputElement | null;
+    if (modelInput) modelInput.value = target.value;
+  });
+
+  document.getElementById("agy-models-refresh-btn")?.addEventListener("click", () => {
+    void loadAgyModels(true);
+  });
+
+  document.getElementById("copilot-check-auth-btn")?.addEventListener("click", () => {
+    void refreshCopilotAuthStatus(true);
+  });
+
+  document.getElementById("copilot-login-btn")?.addEventListener("click", async () => {
+    try {
+      const msg = await invoke<string>("copilot_start_login");
+      showToast(msg);
+    } catch (err) {
+      showToast(String(err), true);
+    }
   });
 
   document.getElementById("save-llm-btn")?.addEventListener("click", async () => {
@@ -596,7 +756,9 @@ export async function setupChatEvents(): Promise<void> {
         liveStatusText.textContent =
           provider === "antigravity"
             ? "Antigravity Agent (agy) memulai sesi..."
-            : "Native Agent sedang menganalisis...";
+            : provider === "copilot"
+              ? "GitHub Copilot Agent (copilot) memulai sesi..."
+              : "Native Agent sedang menganalisis...";
         liveStatusBox.classList.remove("hidden");
         liveStatusBox.classList.add("flex");
       }

@@ -1823,6 +1823,21 @@ async fn macros_run(
 }
 
 #[tauri::command]
+async fn agy_list_models() -> Result<Vec<ai::AgyModelInfo>, String> {
+    ai::list_agy_models().await
+}
+
+#[tauri::command]
+async fn copilot_auth_status() -> Result<ai::CopilotAuthStatus, String> {
+    Ok(ai::check_copilot_auth_status().await)
+}
+
+#[tauri::command]
+fn copilot_start_login() -> Result<String, String> {
+    ai::start_copilot_login()
+}
+
+#[tauri::command]
 fn set_auto_check_updates(
     app: AppHandle,
     shared: State<'_, SharedAppState>,
@@ -2070,6 +2085,9 @@ pub fn run() {
             macros_save,
             macros_delete,
             macros_run,
+            agy_list_models,
+            copilot_auth_status,
+            copilot_start_login,
             set_auto_check_updates,
             updater_get_status,
             updater_check,

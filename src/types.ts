@@ -260,6 +260,20 @@ export interface UpdaterProgressPayload {
   percent?: number | null;
 }
 
+export interface AgyModelInfo {
+  id: string;
+  label: string;
+}
+
+export interface CopilotAuthStatus {
+  installed: boolean;
+  authenticated: boolean;
+  binaryPath: string;
+  version?: string | null;
+  account?: string | null;
+  detail: string;
+}
+
 export const EVENT_TERMINAL_OUTPUT = "darkdev://terminal-output";
 export const EVENT_TERMINAL_EXIT = "darkdev://terminal-exit";
 export const EVENT_UPDATER_STATUS = "darkdev://updater-status";
