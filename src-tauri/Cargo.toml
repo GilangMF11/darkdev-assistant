@@ -1,6 +1,6 @@
 [package]
 name = "darkdev-assistant"
-version = "0.1.0"
+version = "0.1.1"
 description = "Darkdev Assistant - Interactive Cyber-Cat AI Desktop Pet for Antigravity"
 authors = ["Darkdev"]
 edition = "2021"

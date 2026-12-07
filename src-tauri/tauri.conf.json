@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Darkdev Assistant",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "identifier": "com.darkdev.assistant",
   "build": {
     "beforeDevCommand": "npm run dev",

@@ -81,7 +81,7 @@ export function syncUpdaterSettingsUi(settings: PetSettings): void {
   }
   const meta = document.getElementById("settings-updater-meta");
   if (meta) {
-    const ver = currentSnapshot?.currentVersion ?? "0.1.0";
+    const ver = currentSnapshot?.currentVersion ?? "0.1.1";
     const lastCheck = settings.lastUpdateCheckAt
       ? ` · Cek terakhir: ${new Date(settings.lastUpdateCheckAt).toLocaleString("id-ID")}`
       : "";

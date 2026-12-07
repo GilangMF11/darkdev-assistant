@@ -6,7 +6,7 @@ Format mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id-ID/1.1
 
 ---
 
-## [Unreleased] - 2026-12-07
+## [0.1.1] - 2026-12-07
 
 ### Diperbaiki
 - **Windows — Darkdev Studio Blank Putih (`src-tauri/src/lib.rs`, `src-tauri/src/tray.rs`):**
