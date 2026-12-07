@@ -272,8 +272,9 @@ pub fn synthesize_base_tts_wav(text: &str) -> Option<Vec<u8>> {
             tmp_path.display(),
             escaped
         );
-        std::process::Command::new("powershell")
-            .args(["-NoProfile", "-Command", &ps_script])
+        let mut cmd = std::process::Command::new("powershell");
+        cmd.args(["-NoProfile", "-Command", &ps_script]);
+        crate::platform::hide_console_window(&mut cmd)
             .status()
             .map(|s| s.success())
             .unwrap_or(false)

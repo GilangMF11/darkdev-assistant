@@ -231,9 +231,12 @@ pub fn setup_tray(
                     let _ = app.emit(EVENT_TOGGLE_PROMPT, ());
                 }
                 ID_OPEN_STUDIO => {
-                    if let Err(err) = crate::open_studio_window_internal(app) {
-                        eprintln!("Gagal membuka Darkdev Studio: {err}");
-                    }
+                    let app_clone = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        if let Err(err) = crate::open_studio_window_internal(&app_clone) {
+                            eprintln!("Gagal membuka Darkdev Studio: {err}");
+                        }
+                    });
                 }
                 ID_CLEAR_MEMORY => {
                     if let Some(memory) = app.try_state::<SharedChatMemory>() {
@@ -258,13 +261,13 @@ pub fn setup_tray(
                 }
                 ID_CHECK_UPDATES => {
                     let was_open = app.get_webview_window("studio").is_some();
-                    if let Err(err) = crate::open_studio_window_internal(app) {
-                        eprintln!("Gagal membuka Darkdev Studio untuk pembaruan: {err}");
-                        return;
-                    }
                     let app_clone = app.clone();
                     let state_clone = shared_state.clone();
                     tauri::async_runtime::spawn(async move {
+                        if let Err(err) = crate::open_studio_window_internal(&app_clone) {
+                            eprintln!("Gagal membuka Darkdev Studio untuk pembaruan: {err}");
+                            return;
+                        }
                         if !was_open {
                             tokio::time::sleep(Duration::from_millis(550)).await;
                         }

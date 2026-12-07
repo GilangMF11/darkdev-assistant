@@ -52,6 +52,7 @@ let isPromptOpen = false;
 let isSettingsOpen = false;
 let isFocusOpen = false;
 let isApprovalOpen = false;
+let isActivityOpen = false;
 let bubbleTimeoutId: number | null = null;
 
 function syncUiInteractive(): void {
@@ -60,7 +61,8 @@ function syncUiInteractive(): void {
     isPromptOpen ||
     isSettingsOpen ||
     isFocusOpen ||
-    isApprovalOpen;
+    isApprovalOpen ||
+    isActivityOpen;
   void invoke("set_ui_interactive", { interactive });
 }
 
@@ -173,6 +175,10 @@ function setupActivityIndicator(): {
       timeoutId = null;
     }
     pill?.classList.add("hidden");
+    if (isActivityOpen) {
+      isActivityOpen = false;
+      syncUiInteractive();
+    }
   };
 
   const showActivity = (text: string) => {
@@ -182,6 +188,10 @@ function setupActivityIndicator(): {
 
     textEl.textContent = trimmed;
     pill.classList.remove("hidden");
+    if (!isActivityOpen) {
+      isActivityOpen = true;
+      syncUiInteractive();
+    }
 
     if (timeoutId !== null) {
       window.clearTimeout(timeoutId);
@@ -524,6 +534,11 @@ function setupApprovalPanel(): {
   stopBtn?.addEventListener("click", async () => {
     try {
       await invoke("agent_cancel");
+      document.getElementById("activity-pill")?.classList.add("hidden");
+      if (isActivityOpen) {
+        isActivityOpen = false;
+        syncUiInteractive();
+      }
     } catch (err) {
       console.error("Gagal menghentikan agent:", err);
     }

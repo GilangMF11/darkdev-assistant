@@ -237,8 +237,9 @@ pub fn capture_screen_jpeg_base64() -> Result<String, String> {
             max = MAX_VISION_DIMENSION_PX,
             path = escaped_path
         );
-        let status = std::process::Command::new("powershell")
-            .args(["-NoProfile", "-Command", &ps])
+        let mut cmd = std::process::Command::new("powershell");
+        cmd.args(["-NoProfile", "-Command", &ps]);
+        let status = crate::platform::hide_console_window(&mut cmd)
             .status()
             .map_err(|err| format!("Gagal menangkap layar Windows: {err}"))?;
         if !status.success() {

@@ -112,6 +112,7 @@ impl TerminalManager {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        crate::platform::hide_console_window(&mut cmd);
 
         let mut child = cmd
             .spawn()

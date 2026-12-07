@@ -6,6 +6,20 @@ Format mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id-ID/1.1
 
 ---
 
+## [Unreleased] - 2026-12-07
+
+### Diperbaiki
+- **Windows — Darkdev Studio Blank Putih (`src-tauri/src/lib.rs`, `src-tauri/src/tray.rs`):**
+  - Mengubah Tauri command `open_studio_window` menjadi `async fn` dan menjalankan pembukaan window Studio dari system tray di dalam `tauri::async_runtime::spawn` agar tidak memicu *deadlock* inisialisasi WebView2 di main UI thread Windows.
+  - Menyetel `background_color` gelap (`#020617`) pada `WebviewWindowBuilder` Studio untuk mencegah kilatan layar putih saat window pertama kali dimuat.
+- **Windows — Spam Jendela Terminal/PowerShell (`src-tauri/src/platform.rs`, `active_window.rs`, `clipboard.rs`, `workspace.rs`, `terminal.rs`, `ai.rs`, `agent.rs`, `vision.rs`, `actions.rs`, `audio/voice_fx.rs`):**
+  - Menambahkan helper `platform::hide_console_window` & `platform::hide_console_window_tokio` dengan flag `CREATE_NO_WINDOW` (`0x0800_0000`) pada `#[cfg(target_os = "windows")]` untuk seluruh subprocess latar belakang (polling jendela aktif, clipboard, git, terminal tersemat, TTS, screenshot, dan CLI AI), sehingga tidak lagi memunculkan spam jendela terminal hitam di Windows.
+- **UI & Stabilitas Agent (`src/studio.html`, `src/main.ts`, `src/studio/chat.ts`, `src-tauri/src/agent.rs`, `src-tauri/src/ai.rs`):**
+  - Menambahkan `-webkit-user-select: text` pada `studio.html` agar teks di AI Workspace bisa diblok dan disalin di WebKit/macOS.
+  - Memperbaiki tombol **Stop** di pill aktivitas pet (`isActivityOpen` pada `syncUiInteractive`) agar tidak tembus klik, serta membuat loop cancel `run_antigravity_agent_turn` & `run_copilot_agent_turn` responsif (slice 250ms, `clear_active_child_pid`, `Stdio::null()`, dan hardening input CLI Copilot).
+
+---
+
 ## [Unreleased] - 2026-12-01
 
 ### Ditambahkan

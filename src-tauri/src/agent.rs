@@ -1674,6 +1674,7 @@ async fn run_copilot_agent_turn(
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        crate::platform::hide_console_window(&mut cmd);
 
         let mut child = match cmd.spawn() {
             Ok(c) => c,
@@ -1935,8 +1936,10 @@ async fn run_antigravity_agent_turn(
             let mut cmd = Command::new(&agy_bin_worker);
             cmd.args(&args)
                 .current_dir(&ws_buf)
+                .stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
+            crate::platform::hide_console_window(&mut cmd);
 
             let mut child = match cmd.spawn() {
                 Ok(c) => c,
@@ -1948,7 +1951,11 @@ async fn run_antigravity_agent_turn(
                 }
             };
 
-            hub_clone.set_active_child_pid(Some(child.id()));
+            let pid = child.id();
+            hub_clone.set_active_child_pid(Some(pid));
+            if hub_clone.is_cancelled() {
+                let _ = child.kill();
+            }
 
             let stderr_handle = child.stderr.take().map(crate::ai::spawn_stderr_drain);
 
@@ -1956,13 +1963,16 @@ async fn run_antigravity_agent_turn(
                 let reader = BufReader::new(stdout);
                 for line in reader.lines().map_while(Result::ok) {
                     if let Some(ev) = crate::ai::parse_agy_stream_line(&line) {
-                        let _ = tx.send(Ok(ev));
+                        if tx.send(Ok(ev)).is_err() {
+                            let _ = child.kill();
+                            break;
+                        }
                     }
                 }
             }
 
             let status = child.wait();
-            hub_clone.set_active_child_pid(None);
+            hub_clone.clear_active_child_pid(pid);
 
             let stderr_tail = stderr_handle
                 .and_then(|h| h.join().ok())
@@ -1985,7 +1995,36 @@ async fn run_antigravity_agent_turn(
         let mut attempt_err: Option<String> = None;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(600);
         loop {
-            let next_msg = tokio::time::timeout_at(deadline, rx.recv()).await;
+            if approval_hub.is_cancelled() {
+                approval_hub.cancel_all();
+                record_tool_log(
+                    app,
+                    "antigravity",
+                    "antigravity_agent",
+                    &json!({ "workspace": ws_str }),
+                    "CANCELLED: Antigravity Agent dihentikan atas permintaan user.",
+                );
+                return Ok(AgentTurnResult {
+                    answer: "Meow! Antigravity Agent dihentikan atas permintaanmu.".to_string(),
+                    used_tools: step_count.max(1),
+                    streamed: emitted_to_stream,
+                });
+            }
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                approval_hub.cancel_all();
+                let err_msg = "Antigravity Agent (agy) timeout setelah 10 menit.";
+                record_tool_log(
+                    app,
+                    "antigravity",
+                    "antigravity_agent",
+                    &json!({ "workspace": ws_str }),
+                    &format!("ERROR: {err_msg}"),
+                );
+                return Err(err_msg.to_string());
+            }
+            let wait_slice = remaining.min(Duration::from_millis(250));
+            let next_msg = tokio::time::timeout(wait_slice, rx.recv()).await;
             match next_msg {
                 Ok(Some(Ok(crate::ai::AgyStreamEvent::Init { conversation_id }))) => {
                     active_conv_id = Some(conversation_id.clone());
@@ -2040,18 +2079,7 @@ async fn run_antigravity_agent_turn(
                     break;
                 }
                 Ok(None) => break,
-                Err(_) => {
-                    approval_hub.cancel_all();
-                    let err_msg = "Antigravity Agent (agy) timeout setelah 10 menit.";
-                    record_tool_log(
-                        app,
-                        "antigravity",
-                        "antigravity_agent",
-                        &json!({ "workspace": ws_str }),
-                        &format!("ERROR: {err_msg}"),
-                    );
-                    return Err(err_msg.to_string());
-                }
+                Err(_) => continue,
             }
         }
 

@@ -239,8 +239,9 @@ pub fn read_system_clipboard() -> Option<String> {
 
     #[cfg(target_os = "windows")]
     {
-        let out = Command::new("powershell")
-            .args(["-NoProfile", "-Command", "Get-Clipboard"])
+        let mut cmd = Command::new("powershell");
+        cmd.args(["-NoProfile", "-Command", "Get-Clipboard"]);
+        let out = crate::platform::hide_console_window(&mut cmd)
             .output()
             .ok()?;
         if out.status.success() {
@@ -313,9 +314,9 @@ pub fn write_system_clipboard(text: &str) -> Result<(), String> {
 }
 
 fn pipe_to_command(bin: &str, args: &[&str], text: &str) -> Result<(), String> {
-    let mut child = Command::new(bin)
-        .args(args)
-        .stdin(Stdio::piped())
+    let mut cmd = Command::new(bin);
+    cmd.args(args).stdin(Stdio::piped());
+    let mut child = crate::platform::hide_console_window(&mut cmd)
         .spawn()
         .map_err(|err| format!("Gagal menjalankan {bin}: {err}"))?;
     if let Some(mut stdin) = child.stdin.take() {

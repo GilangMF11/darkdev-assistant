@@ -938,9 +938,9 @@ pub(crate) fn terminate_process_pid(pid: u32) {
     }
     #[cfg(windows)]
     {
-        let _ = std::process::Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .status();
+        let mut cmd = std::process::Command::new("taskkill");
+        cmd.args(["/PID", &pid.to_string(), "/T", "/F"]);
+        let _ = crate::platform::hide_console_window(&mut cmd).status();
     }
 }
 
@@ -1073,6 +1073,7 @@ async fn ask_antigravity(
 
     let mut cmd = tokio::process::Command::new(&agy_bin);
     cmd.args(&args);
+    crate::platform::hide_console_window_tokio(&mut cmd);
 
     let ws = crate::platform::default_workspace_root();
     if !ws.is_empty() && std::path::Path::new(&ws).is_dir() {
@@ -1138,6 +1139,7 @@ where
 
         let mut cmd = Command::new(&agy_bin);
         cmd.args(&args).stdout(Stdio::piped()).stderr(Stdio::piped());
+        crate::platform::hide_console_window(&mut cmd);
         if !ws.is_empty() && std::path::Path::new(&ws).is_dir() {
             cmd.current_dir(&ws);
         }
@@ -1278,9 +1280,12 @@ pub fn parse_agy_models_output(raw: &str) -> Vec<AgyModelInfo> {
 /// Queries `agy models` to return all models currently available on the user's Antigravity account.
 pub async fn list_agy_models() -> Result<Vec<AgyModelInfo>, String> {
     let agy_bin = resolve_agy_binary();
+    let mut cmd = tokio::process::Command::new(&agy_bin);
+    cmd.arg("models");
+    crate::platform::hide_console_window_tokio(&mut cmd);
     let output = tokio::time::timeout(
         std::time::Duration::from_secs(20),
-        tokio::process::Command::new(&agy_bin).arg("models").output(),
+        cmd.output(),
     )
     .await
     .map_err(|_| "Timeout mengambil daftar model Antigravity (agy models).".to_string())?
@@ -1373,11 +1378,12 @@ pub fn parse_copilot_config_user(raw_json: &str) -> Option<String> {
 pub async fn check_copilot_auth_status() -> CopilotAuthStatus {
     let binary_path = resolve_copilot_binary();
 
+    let mut ver_cmd = tokio::process::Command::new(&binary_path);
+    ver_cmd.arg("--version");
+    crate::platform::hide_console_window_tokio(&mut ver_cmd);
     let version_out = tokio::time::timeout(
         std::time::Duration::from_secs(5),
-        tokio::process::Command::new(&binary_path)
-            .arg("--version")
-            .output(),
+        ver_cmd.output(),
     )
     .await;
 
@@ -1459,11 +1465,12 @@ pub async fn check_copilot_auth_status() -> CopilotAuthStatus {
     }
 
     // 3. Fallback: `gh auth status`
+    let mut gh_cmd = tokio::process::Command::new("gh");
+    gh_cmd.args(["auth", "status"]);
+    crate::platform::hide_console_window_tokio(&mut gh_cmd);
     if let Ok(Ok(gh_out)) = tokio::time::timeout(
         std::time::Duration::from_secs(4),
-        tokio::process::Command::new("gh")
-            .args(["auth", "status"])
-            .output(),
+        gh_cmd.output(),
     )
     .await
     {
@@ -1617,6 +1624,7 @@ async fn ask_copilot(
 
     let mut cmd = tokio::process::Command::new(&bin);
     cmd.args(&args);
+    crate::platform::hide_console_window_tokio(&mut cmd);
 
     let ws = crate::platform::default_workspace_root();
     if !ws.is_empty() && std::path::Path::new(&ws).is_dir() {
@@ -1694,6 +1702,7 @@ where
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        crate::platform::hide_console_window(&mut cmd);
         if !ws.is_empty() && std::path::Path::new(&ws).is_dir() {
             cmd.current_dir(&ws);
         }

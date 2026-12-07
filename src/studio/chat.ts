@@ -665,10 +665,18 @@ export async function setupChatEvents(): Promise<void> {
   });
 
   agentStopBtn?.addEventListener("click", async () => {
+    if (agentStopBtn instanceof HTMLButtonElement) {
+      agentStopBtn.disabled = true;
+      agentStopBtn.textContent = "Menghentikan...";
+    }
     try {
       await invoke("agent_cancel");
-      showToast("Permintaan stop dikirim ke Native Agent.");
+      showToast("Permintaan stop dikirim ke Agent.");
     } catch (err) {
+      if (agentStopBtn instanceof HTMLButtonElement) {
+        agentStopBtn.disabled = false;
+        agentStopBtn.textContent = "Stop Agent";
+      }
       showToast(String(err), true);
     }
   });
@@ -805,6 +813,10 @@ export async function setupChatEvents(): Promise<void> {
       activeAgentStepsSummary = null;
       activeStreams.delete(streamId);
       agentStopBtn?.classList.add("hidden");
+      if (agentStopBtn instanceof HTMLButtonElement) {
+        agentStopBtn.disabled = false;
+        agentStopBtn.textContent = "Stop Agent";
+      }
       liveStatusBox?.classList.add("hidden");
       liveStatusBox?.classList.remove("flex");
       if (chatSendBtn) {

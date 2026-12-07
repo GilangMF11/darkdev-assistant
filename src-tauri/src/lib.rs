@@ -1070,6 +1070,7 @@ pub fn open_studio_window_internal(app: &AppHandle) -> Result<(), String> {
         .resizable(true)
         .decorations(true)
         .transparent(false)
+        .background_color(tauri::window::Color(2, 6, 23, 255))
         .center()
         .build()
         .map_err(|err| format!("Gagal membuka window Darkdev Studio: {err}"))?;
@@ -1162,7 +1163,7 @@ fn set_appearance_and_proactive(
 }
 
 #[tauri::command]
-fn open_studio_window(app: AppHandle) -> Result<(), String> {
+async fn open_studio_window(app: AppHandle) -> Result<(), String> {
     open_studio_window_internal(&app)
 }
 

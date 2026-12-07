@@ -757,8 +757,9 @@ if (-not $proc) { exit 1 }
 $title = $sb.ToString() -replace "[\r\n\t]+", " "
 Write-Output "$p`t$($proc.ProcessName)`t$title""#;
 
-    let output = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-Command", ps])
+    let mut cmd = std::process::Command::new("powershell");
+    cmd.args(["-NoProfile", "-Command", ps]);
+    let output = crate::platform::hide_console_window(&mut cmd)
         .output()
         .ok()?;
     if !output.status.success() {

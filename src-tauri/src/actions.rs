@@ -759,10 +759,13 @@ pub fn open_url(url: &str) -> Result<(), String> {
         .map_err(|err| format!("Gagal membuka URL di browser: {err}"))?;
 
     #[cfg(target_os = "windows")]
-    let status = Command::new("cmd")
-        .args(["/C", "start", "", &normalized])
-        .status()
-        .map_err(|err| format!("Gagal membuka URL di browser: {err}"))?;
+    let status = {
+        let mut cmd = Command::new("cmd");
+        cmd.args(["/C", "start", "", &normalized]);
+        crate::platform::hide_console_window(&mut cmd)
+            .status()
+            .map_err(|err| format!("Gagal membuka URL di browser: {err}"))?
+    };
 
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let status = Command::new("xdg-open")
@@ -938,8 +941,9 @@ pub fn open_application(raw_name: &str) -> Result<ResolvedApp, String> {
 
     #[cfg(target_os = "windows")]
     {
-        let status = Command::new("cmd")
-            .args(["/C", "start", "", &resolved.launch_target])
+        let mut cmd = Command::new("cmd");
+        cmd.args(["/C", "start", "", &resolved.launch_target]);
+        let status = crate::platform::hide_console_window(&mut cmd)
             .status()
             .map_err(|err| format!("Gagal membuka aplikasi: {err}"))?;
         if status.success() {
@@ -1019,8 +1023,9 @@ pub fn close_application(raw_name: &str) -> Result<ResolvedApp, String> {
             lower if lower.ends_with(".exe") => target.to_string(),
             _ => format!("{target}.exe"),
         };
-        let status = Command::new("taskkill")
-            .args(["/IM", &image])
+        let mut cmd = Command::new("taskkill");
+        cmd.args(["/IM", &image]);
+        let status = crate::platform::hide_console_window(&mut cmd)
             .status()
             .map_err(|err| format!("Gagal menutup aplikasi: {err}"))?;
         if status.success() {
@@ -1460,8 +1465,9 @@ pub fn execute_browser_command(
                         "^r"
                     };
                     let ps = format!("(New-Object -ComObject WScript.Shell).SendKeys('{key}')");
-                    Command::new("powershell")
-                        .args(["-NoProfile", "-Command", &ps])
+                    let mut ps_cmd = Command::new("powershell");
+                    ps_cmd.args(["-NoProfile", "-Command", &ps]);
+                    crate::platform::hide_console_window(&mut ps_cmd)
                         .status()
                         .map(|s| s.success())
                         .unwrap_or(false)

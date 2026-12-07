@@ -13,6 +13,28 @@ const AGY_CONVERSATIONS_FILE_NAME: &str = "agy_conversations.json";
 const MAX_RECENT_WORKSPACES: usize = 10;
 const MAX_STUDIO_CHAT_MESSAGES_PER_WS: usize = 60;
 
+#[cfg(target_os = "windows")]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Suppresses the transient console/PowerShell window flash on Windows for background subprocesses.
+pub fn hide_console_window(cmd: &mut std::process::Command) -> &mut std::process::Command {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
+/// Async (`tokio::process::Command`) counterpart of [`hide_console_window`].
+pub fn hide_console_window_tokio(cmd: &mut tokio::process::Command) -> &mut tokio::process::Command {
+    #[cfg(target_os = "windows")]
+    {
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
 /// Parses a single `.env` line (`KEY=VALUE`), ignoring comments and blank lines.
 pub fn parse_dotenv_line(line: &str) -> Option<(String, String)> {
     let trimmed = line.trim();

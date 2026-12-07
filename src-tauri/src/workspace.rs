@@ -64,10 +64,11 @@ pub struct SearchMatch {
 
 pub fn get_workspace_info(workspace: &Path) -> WorkspaceInfo {
     let root = workspace.to_string_lossy().to_string();
-    let branch_out = Command::new("git")
+    let mut branch_cmd = Command::new("git");
+    branch_cmd
         .args(["rev-parse", "--abbrev-ref", "HEAD"])
-        .current_dir(workspace)
-        .output();
+        .current_dir(workspace);
+    let branch_out = crate::platform::hide_console_window(&mut branch_cmd).output();
 
     match branch_out {
         Ok(out) if out.status.success() => {
@@ -374,13 +375,14 @@ pub fn pick_folder_dialog() -> Result<Option<String>, String> {
     #[cfg(target_os = "windows")]
     {
         // ponytail: pakai FolderBrowserDialog .NET bawaan Windows via PowerShell tanpa crate rfd
-        let output = Command::new("powershell")
-            .args([
-                "-NoProfile",
-                "-STA",
-                "-Command",
-                "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = 'Pilih Folder Workspace Darkdev'; if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }",
-            ])
+        let mut ps_cmd = Command::new("powershell");
+        ps_cmd.args([
+            "-NoProfile",
+            "-STA",
+            "-Command",
+            "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = 'Pilih Folder Workspace Darkdev'; if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }",
+        ]);
+        let output = crate::platform::hide_console_window(&mut ps_cmd)
             .output()
             .map_err(|err| format!("Gagal membuka dialog folder Windows: {err}"))?;
 
@@ -449,9 +451,9 @@ pub fn pick_folder_dialog() -> Result<Option<String>, String> {
 }
 
 pub fn git_status(workspace: &Path) -> Result<Vec<GitFileStatus>, String> {
-    let output = Command::new("git")
-        .args(["status", "--porcelain"])
-        .current_dir(workspace)
+    let mut cmd = Command::new("git");
+    cmd.args(["status", "--porcelain"]).current_dir(workspace);
+    let output = crate::platform::hide_console_window(&mut cmd)
         .output()
         .map_err(|err| format!("Gagal menjalankan git status: {err}"))?;
 
@@ -527,9 +529,9 @@ pub fn git_commit(workspace: &Path, message: &str) -> Result<String, String> {
     if msg.is_empty() {
         return Err("Pesan commit tidak boleh kosong.".to_string());
     }
-    let output = Command::new("git")
-        .args(["commit", "-m", msg])
-        .current_dir(workspace)
+    let mut cmd = Command::new("git");
+    cmd.args(["commit", "-m", msg]).current_dir(workspace);
+    let output = crate::platform::hide_console_window(&mut cmd)
         .output()
         .map_err(|err| format!("Gagal menjalankan git commit: {err}"))?;
 
@@ -554,9 +556,10 @@ pub fn git_commit(workspace: &Path, message: &str) -> Result<String, String> {
 }
 
 pub fn git_branches(workspace: &Path) -> Result<GitBranchesInfo, String> {
-    let output = Command::new("git")
-        .args(["branch", "--format=%(HEAD)|%(refname:short)"])
-        .current_dir(workspace)
+    let mut cmd = Command::new("git");
+    cmd.args(["branch", "--format=%(HEAD)|%(refname:short)"])
+        .current_dir(workspace);
+    let output = crate::platform::hide_console_window(&mut cmd)
         .output()
         .map_err(|err| format!("Gagal membaca daftar branch: {err}"))?;
 
@@ -593,18 +596,18 @@ pub fn git_checkout(workspace: &Path, branch: &str) -> Result<String, String> {
 
 /// Returns staged diff if present, otherwise falls back to working tree diff (capped for LLM prompt).
 pub fn git_diff_for_commit(workspace: &Path) -> Result<String, String> {
-    let staged = Command::new("git")
-        .args(["diff", "--cached"])
-        .current_dir(workspace)
+    let mut staged_cmd = Command::new("git");
+    staged_cmd.args(["diff", "--cached"]).current_dir(workspace);
+    let staged = crate::platform::hide_console_window(&mut staged_cmd)
         .output()
         .map_err(|err| format!("Gagal membaca staged diff: {err}"))?;
     let staged_text = String::from_utf8_lossy(&staged.stdout).to_string();
     let raw = if !staged_text.trim().is_empty() {
         staged_text
     } else {
-        let unstaged = Command::new("git")
-            .args(["diff"])
-            .current_dir(workspace)
+        let mut unstaged_cmd = Command::new("git");
+        unstaged_cmd.args(["diff"]).current_dir(workspace);
+        let unstaged = crate::platform::hide_console_window(&mut unstaged_cmd)
             .output()
             .map_err(|err| format!("Gagal membaca git diff: {err}"))?;
         String::from_utf8_lossy(&unstaged.stdout).to_string()
@@ -617,7 +620,7 @@ pub fn git_diff_for_commit(workspace: &Path) -> Result<String, String> {
 }
 
 fn run_git_status_cmd(mut cmd: Command, fallback_err: &str) -> Result<(), String> {
-    let output = cmd
+    let output = crate::platform::hide_console_window(&mut cmd)
         .output()
         .map_err(|err| format!("{fallback_err}: {err}"))?;
     if output.status.success() {
@@ -740,7 +743,7 @@ pub fn git_diff(workspace: &Path, rel_path: Option<&str>) -> Result<String, Stri
         cmd.arg("--").arg(p);
     }
 
-    let output = cmd
+    let output = crate::platform::hide_console_window(&mut cmd)
         .output()
         .map_err(|err| format!("Gagal menjalankan git diff: {err}"))?;
 
