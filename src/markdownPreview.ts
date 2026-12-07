@@ -29,6 +29,46 @@ function renderInline(raw: string): string {
   return s;
 }
 
+// ponytail: parser tabel GFM minimal in-place (tanpa library markdown eksternal)
+function splitTableRow(line: string): string[] {
+  let trimmed = line.trim();
+  if (trimmed.startsWith("|")) trimmed = trimmed.slice(1);
+  if (trimmed.endsWith("|") && !trimmed.endsWith("\\|")) trimmed = trimmed.slice(0, -1);
+  const cells: string[] = [];
+  let cur = "";
+  let inCode = false;
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (ch === "\\" && trimmed[i + 1] === "|") {
+      cur += "|";
+      i++;
+    } else if (ch === "`") {
+      inCode = !inCode;
+      cur += ch;
+    } else if (ch === "|" && !inCode) {
+      cells.push(cur.trim());
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+
+function parseTableAlignments(line: string): string[] | null {
+  if (!line.includes("|")) return null;
+  const cells = splitTableRow(line);
+  if (cells.length === 0 || !cells.every((c) => /^:?-+:?$/.test(c))) return null;
+  return cells.map((c) =>
+    c.startsWith(":") && c.endsWith(":")
+      ? "text-center"
+      : c.endsWith(":")
+        ? "text-right"
+        : "text-left"
+  );
+}
+
 export function renderMarkdownToHtml(markdown: string): string {
   const lines = markdown.replace(/\r\n/g, "\n").split("\n");
   const out: string[] = [];
@@ -46,7 +86,8 @@ export function renderMarkdownToHtml(markdown: string): string {
     }
   };
 
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? "";
     if (line.trim().startsWith("```")) {
       closeList();
       if (inCodeBlock) {
@@ -70,6 +111,50 @@ export function renderMarkdownToHtml(markdown: string): string {
     if (!trimmed) {
       closeList();
       continue;
+    }
+
+    // GFM pipe table: header row diikuti separator row
+    if (trimmed.includes("|") && i + 1 < lines.length) {
+      const aligns = parseTableAlignments(lines[i + 1] ?? "");
+      if (aligns) {
+        const headers = splitTableRow(trimmed);
+        if (headers.length === aligns.length) {
+          closeList();
+          const thead = headers
+            .map(
+              (h, idx) =>
+                `<th class="border-b border-slate-800 px-3 py-2 font-semibold ${aligns[idx] ?? "text-left"}">${renderInline(h)}</th>`
+            )
+            .join("");
+          const bodyRows: string[] = [];
+          i += 2;
+          while (i < lines.length) {
+            const rowLine = (lines[i] ?? "").trim();
+            if (
+              !rowLine ||
+              rowLine.startsWith("```") ||
+              /^(#{1,6}\s|>\s|---+$|\*\*\*+$)/.test(rowLine) ||
+              !rowLine.includes("|")
+            ) {
+              i--;
+              break;
+            }
+            const cells = splitTableRow(rowLine);
+            const tds = aligns
+              .map(
+                (align, idx) =>
+                  `<td class="px-3 py-1.5 align-top ${align}">${renderInline(cells[idx] ?? "")}</td>`
+              )
+              .join("");
+            bodyRows.push(`<tr class="hover:bg-slate-900/40">${tds}</tr>`);
+            i++;
+          }
+          out.push(
+            `<div class="my-2 overflow-x-auto rounded-lg border border-slate-800"><table class="w-full border-collapse text-[11px] text-slate-200"><thead class="bg-slate-900/90 text-slate-100"><tr>${thead}</tr></thead><tbody class="divide-y divide-slate-800/80">${bodyRows.join("")}</tbody></table></div>`
+          );
+          continue;
+        }
+      }
     }
 
     if (/^---+$/.test(trimmed) || /^\*\*\*+$/.test(trimmed)) {

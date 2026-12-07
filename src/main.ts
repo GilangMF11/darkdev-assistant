@@ -455,6 +455,10 @@ function setupSettingsPanel(): {
 
   closeBtn?.addEventListener("click", closeSettings);
   cancelBtn?.addEventListener("click", closeSettings);
+  document.getElementById("settings-check-updates-btn")?.addEventListener("click", () => {
+    closeSettings();
+    void invoke("open_updater_modal");
+  });
 
   panel?.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -811,6 +815,12 @@ function setupContextMenu(
       if (target.id === "open-settings-btn") {
         closeMenu();
         onOpenSettings();
+        return;
+      }
+
+      if (target.id === "check-updates-btn") {
+        closeMenu();
+        void invoke("open_updater_modal");
         return;
       }
 

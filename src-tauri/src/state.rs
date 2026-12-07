@@ -1,5 +1,8 @@
 use crate::active_window::ActiveApp;
+use crate::platform::normalize_workspace_key;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -20,6 +23,8 @@ pub const EVENT_CHAT_STREAM: &str = "darkdev://chat-stream";
 pub const EVENT_UPDATER_STATUS: &str = "darkdev://updater-status";
 pub const EVENT_UPDATER_PROGRESS: &str = "darkdev://updater-progress";
 pub const EVENT_OPEN_UPDATER: &str = "darkdev://open-updater";
+pub const EVENT_SQUAD_UPDATE: &str = "darkdev://squad-update";
+pub const EVENT_SQUAD_STREAM: &str = "darkdev://squad-stream";
 
 /// Default idle timeout before Darkdev falls asleep (15 minutes per PRD).
 pub const DEFAULT_AUTO_SLEEP_SECS: u64 = 15 * 60;
@@ -435,6 +440,94 @@ pub fn new_shared_state() -> SharedAppState {
     Arc::new(Mutex::new(AppState::new()))
 }
 
+#[derive(Default)]
+pub struct StudioWindowsState {
+    next_id: AtomicU64,
+    /// Maps studio window label ("studio-1", ...) -> normalized workspace root path
+    workspaces: Mutex<HashMap<String, String>>,
+    /// Last focused studio window label (for Tray / Pet focus behavior)
+    last_focused: Mutex<Option<String>>,
+}
+
+impl StudioWindowsState {
+    pub fn next_label(&self) -> String {
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
+        format!("studio-{id}")
+    }
+
+    pub fn set_workspace(&self, label: &str, root: String) {
+        let normalized = normalize_workspace_key(&root);
+        if let Ok(mut map) = self.workspaces.lock() {
+            map.insert(label.to_string(), normalized);
+        }
+    }
+
+    pub fn get_workspace(&self, label: &str) -> Option<String> {
+        self.workspaces
+            .lock()
+            .ok()
+            .and_then(|map| map.get(label).cloned())
+    }
+
+    pub fn remove(&self, label: &str) {
+        if let Ok(mut map) = self.workspaces.lock() {
+            map.remove(label);
+        }
+        if let Ok(mut focused) = self.last_focused.lock() {
+            if focused.as_deref() == Some(label) {
+                *focused = None;
+            }
+        }
+    }
+
+    pub fn set_last_focused(&self, label: &str) {
+        if let Ok(mut focused) = self.last_focused.lock() {
+            *focused = Some(label.to_string());
+        }
+    }
+
+    pub fn last_focused(&self) -> Option<String> {
+        self.last_focused.lock().ok().and_then(|g| g.clone())
+    }
+
+    pub fn find_by_workspace(&self, root: &str) -> Option<String> {
+        let target = normalize_workspace_key(root);
+        if target.is_empty() {
+            return None;
+        }
+        self.workspaces.lock().ok().and_then(|map| {
+            map.iter()
+                .find(|(_, v)| {
+                    #[cfg(target_os = "windows")]
+                    {
+                        v.eq_ignore_ascii_case(&target)
+                    }
+                    #[cfg(not(target_os = "windows"))]
+                    {
+                        *v == &target
+                    }
+                })
+                .map(|(k, _)| k.clone())
+        })
+    }
+
+    pub fn snapshot(&self) -> Vec<(String, String)> {
+        let mut items: Vec<(String, String)> = self
+            .workspaces
+            .lock()
+            .map(|map| map.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+            .unwrap_or_default();
+        items.sort_by(|a, b| a.0.cmp(&b.0));
+        items
+    }
+}
+
+pub type SharedStudioWindows = Arc<StudioWindowsState>;
+
+pub fn new_shared_studio_windows() -> SharedStudioWindows {
+    Arc::new(StudioWindowsState::default())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -545,5 +638,34 @@ mod tests {
         assert!(!state.set_autonomous_movement(true));
         assert!(state.set_autonomous_movement(false));
         assert!(!state.settings().autonomous_movement);
+    }
+
+    #[test]
+    fn studio_windows_state_tracks_labels_dedup_and_cleanup() {
+        let sw = StudioWindowsState::default();
+        assert_eq!(sw.next_label(), "studio-1");
+        assert_eq!(sw.next_label(), "studio-2");
+
+        sw.set_workspace("studio-1", "/tmp/proj-a/".to_string());
+        sw.set_workspace("studio-2", "/tmp/proj-b".to_string());
+        assert_eq!(sw.get_workspace("studio-1").as_deref(), Some("/tmp/proj-a"));
+        assert_eq!(
+            sw.find_by_workspace("/tmp/proj-a/").as_deref(),
+            Some("studio-1")
+        );
+        assert_eq!(
+            sw.find_by_workspace("/tmp/proj-b").as_deref(),
+            Some("studio-2")
+        );
+        assert_eq!(sw.find_by_workspace("/tmp/proj-c"), None);
+
+        sw.set_last_focused("studio-2");
+        assert_eq!(sw.last_focused().as_deref(), Some("studio-2"));
+        assert_eq!(sw.snapshot().len(), 2);
+
+        sw.remove("studio-2");
+        assert_eq!(sw.get_workspace("studio-2"), None);
+        assert_eq!(sw.last_focused(), None);
+        assert_eq!(sw.snapshot().len(), 1);
     }
 }

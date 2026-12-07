@@ -10,6 +10,7 @@ pub mod macros;
 pub mod memory;
 pub mod platform;
 pub mod server;
+pub mod squad;
 pub mod state;
 pub mod terminal;
 pub mod tray;
@@ -30,21 +31,22 @@ use crate::memory::{new_shared_chat_memory, SharedChatMemory};
 use crate::platform::StudioChatMessage;
 use crate::server::{ChatResponsePayload, ServerHub};
 use crate::state::{
-    new_shared_state, PetSettings, PetState, SharedAppState, StateChangedPayload,
-    EVENT_AI_CONFIG_CHANGED, EVENT_CHAT_RESPONSE, EVENT_CHAT_STREAM, EVENT_FACING_CHANGED,
-    EVENT_SETTINGS_CHANGED, EVENT_STATE_CHANGED, EVENT_TOGGLE_PROMPT,
+    new_shared_state, new_shared_studio_windows, PetSettings, PetState, SharedAppState,
+    SharedStudioWindows, StateChangedPayload, EVENT_AI_CONFIG_CHANGED, EVENT_CHAT_RESPONSE,
+    EVENT_CHAT_STREAM, EVENT_FACING_CHANGED, EVENT_SETTINGS_CHANGED, EVENT_STATE_CHANGED,
+    EVENT_TOGGLE_PROMPT,
 };
 use crate::terminal::{new_shared_terminal_manager, SharedTerminalManager, TerminalStatus};
 use crate::updater::{
     new_shared_updater_manager, SharedUpdaterManager, UpdaterStatusSnapshot,
 };
 use crate::workspace::{GitBranchesInfo, GitFileStatus, SearchMatch, WorkspaceEntry, WorkspaceInfo};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder,
+    WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
@@ -1055,16 +1057,69 @@ fn spawn_autonomous_movement_loop(
     });
 }
 
-pub fn open_studio_window_internal(app: &AppHandle) -> Result<(), String> {
-    if let Some(win) = app.get_webview_window("studio") {
-        let _ = win.unminimize();
-        let _ = win.show();
-        let _ = win.set_focus();
-        return Ok(());
-    }
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioWindowInfo {
+    pub label: String,
+    pub workspace_root: String,
+    pub project_name: String,
+    pub is_current: bool,
+    pub focused_existing: bool,
+}
 
-    let win = WebviewWindowBuilder::new(app, "studio", WebviewUrl::App("studio.html".into()))
-        .title("Darkdev Studio")
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentProjectInfo {
+    pub path: String,
+    pub name: String,
+    pub exists: bool,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectSwitcherData {
+    pub current_window_label: String,
+    pub current_workspace_root: String,
+    pub open_windows: Vec<StudioWindowInfo>,
+    pub recent_projects: Vec<RecentProjectInfo>,
+}
+
+fn project_name_from_root(root: &str) -> String {
+    let trimmed = root.trim();
+    if trimmed.is_empty() {
+        return "Workspace".to_string();
+    }
+    Path::new(trimmed)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| trimmed.to_string())
+}
+
+fn format_studio_title(root: &str) -> String {
+    format!("{} — Darkdev Studio", project_name_from_root(root))
+}
+
+fn resolve_window_workspace(window: &WebviewWindow, studio_windows: &SharedStudioWindows) -> String {
+    studio_windows
+        .get_workspace(window.label())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(platform::default_workspace_root)
+}
+
+fn spawn_studio_window(
+    app: &AppHandle,
+    studio_windows: &SharedStudioWindows,
+    workspace_root: String,
+) -> Result<StudioWindowInfo, String> {
+    let normalized = platform::normalize_workspace_key(&workspace_root);
+    let label = studio_windows.next_label();
+    studio_windows.set_workspace(&label, normalized.clone());
+    studio_windows.set_last_focused(&label);
+
+    let title = format_studio_title(&normalized);
+    let win = match WebviewWindowBuilder::new(app, &label, WebviewUrl::App("studio.html".into()))
+        .title(&title)
         .inner_size(1140.0, 740.0)
         .min_inner_size(780.0, 520.0)
         .resizable(true)
@@ -1073,9 +1128,57 @@ pub fn open_studio_window_internal(app: &AppHandle) -> Result<(), String> {
         .background_color(tauri::window::Color(2, 6, 23, 255))
         .center()
         .build()
-        .map_err(|err| format!("Gagal membuka window Darkdev Studio: {err}"))?;
+    {
+        Ok(win) => win,
+        Err(err) => {
+            studio_windows.remove(&label);
+            return Err(format!("Gagal membuka window Darkdev Studio: {err}"));
+        }
+    };
 
     let _ = win.set_focus();
+    Ok(StudioWindowInfo {
+        label,
+        project_name: project_name_from_root(&normalized),
+        workspace_root: normalized,
+        is_current: false,
+        focused_existing: false,
+    })
+}
+
+fn find_live_studio_window_label(
+    app: &AppHandle,
+    studio_windows: &SharedStudioWindows,
+) -> Option<String> {
+    if let Some(last) = studio_windows.last_focused() {
+        if app.get_webview_window(&last).is_some() {
+            return Some(last);
+        }
+    }
+    app.webview_windows()
+        .keys()
+        .find(|label| label.starts_with("studio"))
+        .cloned()
+}
+
+pub fn open_studio_window_internal(app: &AppHandle) -> Result<(), String> {
+    let studio_windows = app
+        .try_state::<SharedStudioWindows>()
+        .map(|s| s.inner().clone())
+        .unwrap_or_else(new_shared_studio_windows);
+
+    if let Some(label) = find_live_studio_window_label(app, &studio_windows) {
+        if let Some(win) = app.get_webview_window(&label) {
+            let _ = win.unminimize();
+            let _ = win.show();
+            let _ = win.set_focus();
+            studio_windows.set_last_focused(&label);
+            return Ok(());
+        }
+    }
+
+    let root = platform::default_workspace_root();
+    spawn_studio_window(app, &studio_windows, root)?;
     Ok(())
 }
 
@@ -1163,100 +1266,278 @@ fn set_appearance_and_proactive(
 }
 
 #[tauri::command]
-async fn open_studio_window(app: AppHandle) -> Result<(), String> {
-    open_studio_window_internal(&app)
+async fn open_studio_window(
+    app: AppHandle,
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    workspace_path: Option<String>,
+    force_new: Option<bool>,
+) -> Result<StudioWindowInfo, String> {
+    let force = force_new.unwrap_or(false);
+    let trimmed_path = workspace_path
+        .map(|s| platform::expand_tilde_path(&s))
+        .filter(|s| !s.is_empty());
+
+    if let Some(target_root) = trimmed_path {
+        if !PathBuf::from(&target_root).is_dir() {
+            return Err(format!("Folder workspace tidak ditemukan: '{target_root}'"));
+        }
+        if !force {
+            if let Some(existing_label) = studio_windows.find_by_workspace(&target_root) {
+                if let Some(existing_win) = app.get_webview_window(&existing_label) {
+                    let _ = existing_win.unminimize();
+                    let _ = existing_win.show();
+                    let _ = existing_win.set_focus();
+                    studio_windows.set_last_focused(&existing_label);
+                    let normalized = platform::normalize_workspace_key(&target_root);
+                    return Ok(StudioWindowInfo {
+                        is_current: existing_label == window.label(),
+                        label: existing_label,
+                        project_name: project_name_from_root(&normalized),
+                        workspace_root: normalized,
+                        focused_existing: true,
+                    });
+                } else {
+                    studio_windows.remove(&existing_label);
+                }
+            }
+        }
+        let _ = platform::record_recent_workspace(&app, &target_root);
+        return spawn_studio_window(&app, studio_windows.inner(), target_root);
+    }
+
+    if force {
+        let initial_root = resolve_window_workspace(&window, studio_windows.inner());
+        return spawn_studio_window(&app, studio_windows.inner(), initial_root);
+    }
+
+    if let Some(label) = find_live_studio_window_label(&app, studio_windows.inner()) {
+        if let Some(win) = app.get_webview_window(&label) {
+            let _ = win.unminimize();
+            let _ = win.show();
+            let _ = win.set_focus();
+            studio_windows.set_last_focused(&label);
+            let root = studio_windows
+                .get_workspace(&label)
+                .unwrap_or_else(platform::default_workspace_root);
+            return Ok(StudioWindowInfo {
+                is_current: label == window.label(),
+                label,
+                project_name: project_name_from_root(&root),
+                workspace_root: root,
+                focused_existing: true,
+            });
+        }
+    }
+
+    let root = platform::default_workspace_root();
+    spawn_studio_window(&app, studio_windows.inner(), root)
 }
 
 #[tauri::command]
-fn terminal_status(term: State<'_, SharedTerminalManager>) -> TerminalStatus {
-    let cwd = platform::default_workspace_root();
-    term.status(&cwd)
+fn workspace_list_projects(
+    app: AppHandle,
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+) -> ProjectSwitcherData {
+    let current_label = window.label().to_string();
+    let current_root = resolve_window_workspace(&window, studio_windows.inner());
+
+    let mut open_windows = Vec::new();
+    for (label, root) in studio_windows.snapshot() {
+        if app.get_webview_window(&label).is_some() {
+            open_windows.push(StudioWindowInfo {
+                is_current: label == current_label,
+                project_name: project_name_from_root(&root),
+                label,
+                workspace_root: root,
+                focused_existing: false,
+            });
+        } else {
+            studio_windows.remove(&label);
+        }
+    }
+
+    let recent_projects = platform::load_recent_workspaces(&app)
+        .into_iter()
+        .map(|p| RecentProjectInfo {
+            name: project_name_from_root(&p),
+            exists: Path::new(&p).is_dir(),
+            path: p,
+        })
+        .collect();
+
+    ProjectSwitcherData {
+        current_window_label: current_label,
+        current_workspace_root: current_root,
+        open_windows,
+        recent_projects,
+    }
+}
+
+#[tauri::command]
+fn studio_focus_window(
+    app: AppHandle,
+    studio_windows: State<'_, SharedStudioWindows>,
+    label: String,
+) -> Result<(), String> {
+    let Some(win) = app.get_webview_window(&label) else {
+        studio_windows.remove(&label);
+        return Err(format!("Window '{label}' sudah tidak aktif."));
+    };
+    let _ = win.unminimize();
+    let _ = win.show();
+    win.set_focus()
+        .map_err(|err| format!("Gagal memfokuskan window: {err}"))?;
+    studio_windows.set_last_focused(&label);
+    Ok(())
+}
+
+#[tauri::command]
+fn workspace_remove_recent(app: AppHandle, path: String) -> Result<Vec<String>, String> {
+    platform::remove_recent_workspace(&app, &path)
+}
+
+#[tauri::command]
+fn terminal_status(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    term: State<'_, SharedTerminalManager>,
+) -> TerminalStatus {
+    let cwd = resolve_window_workspace(&window, studio_windows.inner());
+    term.status(window.label(), &cwd)
 }
 
 #[tauri::command]
 fn terminal_start(
     app: AppHandle,
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
     term: State<'_, SharedTerminalManager>,
     cwd: Option<String>,
 ) -> Result<TerminalStatus, String> {
     let dir = cwd
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(platform::default_workspace_root);
-    term.start(app, &dir)
+        .unwrap_or_else(|| resolve_window_workspace(&window, studio_windows.inner()));
+    term.start(app, window.label(), &dir)
 }
 
 #[tauri::command]
-fn terminal_write(term: State<'_, SharedTerminalManager>, input: String) -> Result<(), String> {
-    term.write_input(&input)
+fn terminal_write(
+    window: WebviewWindow,
+    term: State<'_, SharedTerminalManager>,
+    input: String,
+) -> Result<(), String> {
+    term.write_input(window.label(), &input)
 }
 
 #[tauri::command]
 fn terminal_run_command(
     app: AppHandle,
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
     term: State<'_, SharedTerminalManager>,
     command: String,
 ) -> Result<TerminalStatus, String> {
-    let cwd = platform::default_workspace_root();
-    term.run_command(app, &cwd, &command)
+    let cwd = resolve_window_workspace(&window, studio_windows.inner());
+    term.run_command(app, window.label(), &cwd, &command)
 }
 
 #[tauri::command]
-fn terminal_kill(term: State<'_, SharedTerminalManager>) {
-    term.kill();
+fn terminal_kill(window: WebviewWindow, term: State<'_, SharedTerminalManager>) {
+    term.kill(window.label());
 }
 
 #[tauri::command]
-fn workspace_get_info() -> WorkspaceInfo {
-    let ws = PathBuf::from(platform::default_workspace_root());
+fn workspace_get_info(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+) -> WorkspaceInfo {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
     workspace::get_workspace_info(&ws)
 }
 
 #[tauri::command]
-fn workspace_list_tree(rel_path: Option<String>) -> Result<Vec<WorkspaceEntry>, String> {
-    let ws = PathBuf::from(platform::default_workspace_root());
+fn workspace_list_tree(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    rel_path: Option<String>,
+) -> Result<Vec<WorkspaceEntry>, String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
     let path = rel_path.unwrap_or_else(|| ".".to_string());
     workspace::list_entries(&ws, &path)
 }
 
 #[tauri::command]
-fn workspace_list_all_paths(max_entries: Option<usize>) -> Result<Vec<WorkspaceEntry>, String> {
-    let ws = PathBuf::from(platform::default_workspace_root());
+fn workspace_list_all_paths(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    max_entries: Option<usize>,
+) -> Result<Vec<WorkspaceEntry>, String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
     workspace::list_all_paths(&ws, max_entries.unwrap_or(600))
 }
 
 #[tauri::command]
-fn workspace_read_file(rel_path: String) -> Result<String, String> {
-    let ws = PathBuf::from(platform::default_workspace_root());
+fn workspace_read_file(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    rel_path: String,
+) -> Result<String, String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
     workspace::read_workspace_file(&ws, &rel_path)
 }
 
 #[tauri::command]
-fn workspace_write_file(rel_path: String, content: String) -> Result<usize, String> {
-    let ws = PathBuf::from(platform::default_workspace_root());
+fn workspace_write_file(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    rel_path: String,
+    content: String,
+) -> Result<usize, String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
     workspace::write_workspace_file(&ws, &rel_path, &content)
 }
 
 #[tauri::command]
-fn workspace_create_entry(rel_path: String, is_dir: bool) -> Result<(), String> {
-    let ws = PathBuf::from(platform::default_workspace_root());
+fn workspace_create_entry(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    rel_path: String,
+    is_dir: bool,
+) -> Result<(), String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
     workspace::create_workspace_entry(&ws, &rel_path, is_dir)
 }
 
 #[tauri::command]
-fn workspace_delete_entry(rel_path: String) -> Result<(), String> {
-    let ws = PathBuf::from(platform::default_workspace_root());
+fn workspace_delete_entry(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    rel_path: String,
+) -> Result<(), String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
     workspace::delete_workspace_entry(&ws, &rel_path)
 }
 
 #[tauri::command]
-fn workspace_rename_entry(old_rel_path: String, new_rel_path: String) -> Result<(), String> {
-    let ws = PathBuf::from(platform::default_workspace_root());
+fn workspace_rename_entry(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    old_rel_path: String,
+    new_rel_path: String,
+) -> Result<(), String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
     workspace::rename_workspace_entry(&ws, &old_rel_path, &new_rel_path)
 }
 
 #[tauri::command]
-async fn workspace_pick_folder(app: AppHandle) -> Result<Option<platform::AiConfig>, String> {
+async fn workspace_pick_folder(
+    app: AppHandle,
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+) -> Result<Option<platform::AiConfig>, String> {
     let picked = tokio::task::spawn_blocking(workspace::pick_folder_dialog)
         .await
         .map_err(|err| format!("Gagal menjalankan dialog pilih folder: {err}"))??;
@@ -1265,72 +1546,111 @@ async fn workspace_pick_folder(app: AppHandle) -> Result<Option<platform::AiConf
         return Ok(None);
     };
 
+    studio_windows.set_workspace(window.label(), folder.clone());
+    let _ = window.set_title(&format_studio_title(&folder));
+
     let mut cfg = platform::read_ai_config();
     cfg.workspace_root = folder;
     let saved = platform::save_ai_config(&app, &cfg)?;
-    let _ = app.emit(EVENT_AI_CONFIG_CHANGED, saved.clone());
     Ok(Some(saved))
 }
 
 #[tauri::command]
-fn workspace_git_status() -> Result<Vec<GitFileStatus>, String> {
-    let ws = PathBuf::from(platform::default_workspace_root());
+fn workspace_git_status(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+) -> Result<Vec<GitFileStatus>, String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
     workspace::git_status(&ws)
 }
 
 #[tauri::command]
-fn workspace_git_diff(rel_path: Option<String>) -> Result<String, String> {
-    let ws = PathBuf::from(platform::default_workspace_root());
+fn workspace_git_diff(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    rel_path: Option<String>,
+) -> Result<String, String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
     workspace::git_diff(&ws, rel_path.as_deref())
 }
 
 #[tauri::command]
-fn workspace_search(query: String, max_results: Option<usize>) -> Result<Vec<SearchMatch>, String> {
-    let ws = PathBuf::from(platform::default_workspace_root());
+fn workspace_search(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    query: String,
+    max_results: Option<usize>,
+) -> Result<Vec<SearchMatch>, String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
     workspace::search_workspace(&ws, &query, max_results.unwrap_or(150))
 }
 
 #[tauri::command]
-fn workspace_git_stage(rel_path: Option<String>) -> Result<(), String> {
-    let ws = PathBuf::from(platform::default_workspace_root());
+fn workspace_git_stage(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    rel_path: Option<String>,
+) -> Result<(), String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
     workspace::git_stage(&ws, rel_path.as_deref())
 }
 
 #[tauri::command]
-fn workspace_git_unstage(rel_path: Option<String>) -> Result<(), String> {
-    let ws = PathBuf::from(platform::default_workspace_root());
+fn workspace_git_unstage(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    rel_path: Option<String>,
+) -> Result<(), String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
     workspace::git_unstage(&ws, rel_path.as_deref())
 }
 
 #[tauri::command]
-fn workspace_git_discard(rel_path: String) -> Result<(), String> {
-    let ws = PathBuf::from(platform::default_workspace_root());
+fn workspace_git_discard(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    rel_path: String,
+) -> Result<(), String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
     workspace::git_discard(&ws, &rel_path)
 }
 
 #[tauri::command]
-fn workspace_git_commit(message: String) -> Result<String, String> {
-    let ws = PathBuf::from(platform::default_workspace_root());
+fn workspace_git_commit(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    message: String,
+) -> Result<String, String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
     workspace::git_commit(&ws, &message)
 }
 
 #[tauri::command]
-fn workspace_git_branches() -> Result<GitBranchesInfo, String> {
-    let ws = PathBuf::from(platform::default_workspace_root());
+fn workspace_git_branches(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+) -> Result<GitBranchesInfo, String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
     workspace::git_branches(&ws)
 }
 
 #[tauri::command]
-fn workspace_git_checkout(branch: String) -> Result<String, String> {
-    let ws = PathBuf::from(platform::default_workspace_root());
+fn workspace_git_checkout(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    branch: String,
+) -> Result<String, String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
     workspace::git_checkout(&ws, &branch)
 }
 
 #[tauri::command]
 async fn workspace_git_generate_commit_message(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
     provider: Option<String>,
 ) -> Result<String, String> {
-    let ws = PathBuf::from(platform::default_workspace_root());
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
     let diff = tokio::task::spawn_blocking(move || workspace::git_diff_for_commit(&ws))
         .await
         .map_err(|err| format!("Gagal membaca diff: {err}"))??;
@@ -1359,8 +1679,12 @@ async fn workspace_git_generate_commit_message(
 }
 
 #[tauri::command]
-async fn workspace_git_review_diff(provider: Option<String>) -> Result<String, String> {
-    let ws = PathBuf::from(platform::default_workspace_root());
+async fn workspace_git_review_diff(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    provider: Option<String>,
+) -> Result<String, String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
     let diff = tokio::task::spawn_blocking(move || workspace::git_diff_for_commit(&ws))
         .await
         .map_err(|err| format!("Gagal membaca diff: {err}"))??;
@@ -1413,20 +1737,29 @@ fn workspace_get_recent(app: AppHandle) -> Vec<String> {
 }
 
 #[tauri::command]
-fn workspace_switch_to(app: AppHandle, path: String) -> Result<platform::AiConfig, String> {
+fn workspace_switch_to(
+    app: AppHandle,
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    path: String,
+) -> Result<platform::AiConfig, String> {
     let expanded = platform::expand_tilde_path(&path);
     if expanded.is_empty() || !PathBuf::from(&expanded).is_dir() {
         return Err(format!("Folder workspace tidak ditemukan: '{expanded}'"));
     }
+    studio_windows.set_workspace(window.label(), expanded.clone());
+    let _ = window.set_title(&format_studio_title(&expanded));
+
     let mut cfg = platform::read_ai_config();
     cfg.workspace_root = expanded;
     let saved = platform::save_ai_config(&app, &cfg)?;
-    let _ = app.emit(EVENT_AI_CONFIG_CHANGED, saved.clone());
     Ok(saved)
 }
 
 #[tauri::command]
 async fn studio_ai_chat(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
     shared: State<'_, SharedAppState>,
     memory: State<'_, SharedChatMemory>,
     prompt: String,
@@ -1445,7 +1778,7 @@ async fn studio_ai_chat(
         .map(|mut g| g.snapshot())
         .unwrap_or_default();
 
-    let ws = PathBuf::from(platform::default_workspace_root());
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
     let mentioned_ctx = workspace::build_mentioned_context(&ws, trimmed);
     let ws_ctx = match (
         include_workspace_context
@@ -1494,6 +1827,8 @@ struct ChatStreamPayload {
 #[tauri::command]
 async fn studio_ai_chat_stream(
     app: AppHandle,
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
     shared: State<'_, SharedAppState>,
     memory: State<'_, SharedChatMemory>,
     approvals: State<'_, SharedApprovalHub>,
@@ -1509,7 +1844,8 @@ async fn studio_ai_chat_stream(
         return Err("Prompt tidak boleh kosong.".to_string());
     }
 
-    let ws_root_str = platform::default_workspace_root();
+    let window_label = window.label().to_string();
+    let ws_root_str = resolve_window_workspace(&window, studio_windows.inner());
 
     // ponytail: guard ringan agar prompt coding panjang/multi-baris, web-search (`cari`),
     // path file (`buka src/lib.rs`), kalimat panjang (`tutup modal ...`), dan `Suggest` tetap
@@ -1540,7 +1876,8 @@ async fn studio_ai_chat_stream(
         .await
         .map_err(|err| format!("Gagal menjalankan aksi lokal: {err}"))?;
 
-        let _ = app.emit(
+        let _ = app.emit_to(
+            &window_label,
             EVENT_CHAT_STREAM,
             ChatStreamPayload {
                 stream_id: stream_id.clone(),
@@ -1601,7 +1938,8 @@ async fn studio_ai_chat_stream(
         } else {
             res.answer.clone()
         };
-        let _ = app.emit(
+        let _ = app.emit_to(
+            &window_label,
             EVENT_CHAT_STREAM,
             ChatStreamPayload {
                 stream_id: stream_id.clone(),
@@ -1625,6 +1963,7 @@ async fn studio_ai_chat_stream(
 
         let emit_app = app.clone();
         let emit_id = stream_id.clone();
+        let emit_target = window_label.clone();
         let res = ai::ask_llm_stream(
             trimmed,
             &history,
@@ -1634,7 +1973,8 @@ async fn studio_ai_chat_stream(
             true,
             provider_override,
             |delta| {
-                let _ = emit_app.emit(
+                let _ = emit_app.emit_to(
+                    &emit_target,
                     EVENT_CHAT_STREAM,
                     ChatStreamPayload {
                         stream_id: emit_id.clone(),
@@ -1649,7 +1989,8 @@ async fn studio_ai_chat_stream(
 
         match res {
             Ok(full) => {
-                let _ = app.emit(
+                let _ = app.emit_to(
+                    &window_label,
                     EVENT_CHAT_STREAM,
                     ChatStreamPayload {
                         stream_id: stream_id.clone(),
@@ -1661,7 +2002,8 @@ async fn studio_ai_chat_stream(
                 full
             }
             Err(err) => {
-                let _ = app.emit(
+                let _ = app.emit_to(
+                    &window_label,
                     EVENT_CHAT_STREAM,
                     ChatStreamPayload {
                         stream_id: stream_id.clone(),
@@ -1684,20 +2026,26 @@ async fn studio_ai_chat_stream(
 }
 
 #[tauri::command]
-fn studio_chat_history(app: AppHandle) -> Vec<StudioChatMessage> {
-    let ws_root = platform::default_workspace_root();
+fn studio_chat_history(
+    app: AppHandle,
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+) -> Vec<StudioChatMessage> {
+    let ws_root = resolve_window_workspace(&window, studio_windows.inner());
     platform::load_studio_chat_history(&app, &ws_root)
 }
 
 #[tauri::command]
 fn studio_chat_clear(
     app: AppHandle,
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
     memory: State<'_, SharedChatMemory>,
 ) -> Result<(), String> {
     if let Ok(mut guard) = memory.lock() {
         guard.clear();
     }
-    let ws_root = platform::default_workspace_root();
+    let ws_root = resolve_window_workspace(&window, studio_windows.inner());
     platform::clear_studio_chat_history(&app, &ws_root)
 }
 
@@ -1756,6 +2104,8 @@ fn macros_delete(app: AppHandle, id: String) -> Result<Vec<CustomMacro>, String>
 #[tauri::command]
 async fn macros_run(
     app: AppHandle,
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
     shared: State<'_, SharedAppState>,
     term: State<'_, SharedTerminalManager>,
     id: String,
@@ -1771,9 +2121,9 @@ async fn macros_run(
         .map(|g| g.settings().proactive_reactions)
         .unwrap_or(true);
 
-    let cwd = platform::default_workspace_root();
+    let cwd = resolve_window_workspace(&window, studio_windows.inner());
     if item.run_in_terminal {
-        term.run_command(app.clone(), &cwd, &item.command)?;
+        term.run_command(app.clone(), window.label(), &cwd, &item.command)?;
         if proactive_enabled {
             trigger_proactive_reaction(
                 &app,
@@ -1860,6 +2210,30 @@ fn set_auto_check_updates(
 }
 
 #[tauri::command]
+fn open_updater_modal(
+    app: AppHandle,
+    shared: State<'_, SharedAppState>,
+    manager: State<'_, SharedUpdaterManager>,
+) -> Result<(), String> {
+    let was_open = app
+        .webview_windows()
+        .keys()
+        .any(|label| label.starts_with("studio"));
+    open_studio_window_internal(&app)?;
+    let app_clone = app.clone();
+    let state_clone = shared.inner().clone();
+    let mgr_clone = manager.inner().clone();
+    tauri::async_runtime::spawn(async move {
+        if !was_open {
+            tokio::time::sleep(Duration::from_millis(550)).await;
+        }
+        let _ = app_clone.emit(state::EVENT_OPEN_UPDATER, ());
+        let _ = updater::check_for_updates(&app_clone, &state_clone, &mgr_clone, true).await;
+    });
+    Ok(())
+}
+
+#[tauri::command]
 fn updater_get_status(
     manager: State<'_, SharedUpdaterManager>,
 ) -> Result<UpdaterStatusSnapshot, String> {
@@ -1879,9 +2253,140 @@ async fn updater_check(
 #[tauri::command]
 async fn updater_download_and_install(
     app: AppHandle,
+    shared: State<'_, SharedAppState>,
+    approval_hub: State<'_, SharedApprovalHub>,
+    terminal: State<'_, SharedTerminalManager>,
     manager: State<'_, SharedUpdaterManager>,
+    force: Option<bool>,
 ) -> Result<(), String> {
-    updater::download_and_install(&app, manager.inner()).await
+    updater::download_and_install(
+        &app,
+        shared.inner(),
+        approval_hub.inner(),
+        terminal.inner(),
+        manager.inner(),
+        force.unwrap_or(false),
+    )
+    .await
+}
+
+#[tauri::command]
+fn updater_open_releases() -> Result<(), String> {
+    actions::open_url("https://github.com/GilangMF11/darkdev-assistant/releases/latest")
+}
+
+#[tauri::command]
+fn squad_list_sessions(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+) -> Result<Vec<squad::SquadBoard>, String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
+    squad::list_sessions(&ws)
+}
+
+#[tauri::command]
+fn squad_list_skills(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+) -> Result<Vec<squad::SquadSkillInfo>, String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
+    Ok(squad::discover_skills(&ws))
+}
+
+#[tauri::command]
+fn squad_create_session(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    title: String,
+    brief: String,
+    preset: Option<squad::SquadPreset>,
+    role_models: Option<std::collections::HashMap<String, String>>,
+    role_skills: Option<std::collections::HashMap<String, Vec<String>>>,
+) -> Result<squad::SquadBoard, String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
+    squad::create_session(
+        &ws,
+        &title,
+        &brief,
+        preset.unwrap_or_default(),
+        role_models,
+        role_skills,
+    )
+}
+
+#[tauri::command]
+fn squad_get_session(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    slug: String,
+) -> Result<squad::SquadSessionDetail, String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
+    squad::get_session_detail(&ws, &slug)
+}
+
+#[tauri::command]
+async fn squad_run_stage(
+    app: AppHandle,
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    approval_hub: State<'_, SharedApprovalHub>,
+    slug: String,
+    role: squad::SquadRole,
+    instruction: Option<String>,
+) -> Result<squad::SquadStageResult, String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
+    squad::run_stage(
+        &app,
+        window.label(),
+        approval_hub.inner(),
+        &ws,
+        &slug,
+        role,
+        instruction.as_deref(),
+    )
+    .await
+}
+
+#[tauri::command]
+fn squad_approve_stage(
+    app: AppHandle,
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    slug: String,
+    role: squad::SquadRole,
+) -> Result<squad::SquadBoard, String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
+    squad::approve_stage(Some(&app), Some(window.label()), &ws, &slug, role)
+}
+
+#[tauri::command]
+async fn squad_ask_role(
+    app: AppHandle,
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    approval_hub: State<'_, SharedApprovalHub>,
+    slug: String,
+    role: squad::SquadRole,
+    question: String,
+) -> Result<squad::SquadAskResult, String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
+    squad::ask_role(
+        &app,
+        window.label(),
+        approval_hub.inner(),
+        &ws,
+        &slug,
+        role,
+        &question,
+    )
+    .await
+}
+
+#[tauri::command]
+fn squad_cancel(approval_hub: State<'_, SharedApprovalHub>) -> Result<(), String> {
+    squad::request_cancel();
+    approval_hub.cancel_all();
+    Ok(())
 }
 
 #[tauri::command]
@@ -1933,6 +2438,7 @@ pub fn run() {
                 .build(),
         )
         .manage(shared_state)
+        .manage(new_shared_studio_windows())
         .manage(audio_engine)
         .manage(new_shared_chat_memory())
         .manage(new_shared_approval_hub())
@@ -1940,6 +2446,28 @@ pub fn run() {
         .manage(clipboard_store)
         .manage(new_shared_terminal_manager())
         .manage(updater_manager)
+        .on_window_event(|window, event| {
+            let label = window.label();
+            if !label.starts_with("studio") {
+                return;
+            }
+            match event {
+                WindowEvent::Focused(true) => {
+                    if let Some(sw) = window.app_handle().try_state::<SharedStudioWindows>() {
+                        sw.set_last_focused(label);
+                    }
+                }
+                WindowEvent::Destroyed => {
+                    if let Some(term) = window.app_handle().try_state::<SharedTerminalManager>() {
+                        term.kill(label);
+                    }
+                    if let Some(sw) = window.app_handle().try_state::<SharedStudioWindows>() {
+                        sw.remove(label);
+                    }
+                }
+                _ => {}
+            }
+        })
         .setup(move |app| {
             let handle = app.handle().clone();
             platform::load_dotenv(Some(&handle));
@@ -2044,6 +2572,9 @@ pub fn run() {
             set_ignore_cursor_events,
             clamp_window_to_screen,
             open_studio_window,
+            workspace_list_projects,
+            studio_focus_window,
+            workspace_remove_recent,
             terminal_status,
             terminal_start,
             terminal_write,
@@ -2090,11 +2621,21 @@ pub fn run() {
             copilot_auth_status,
             copilot_start_login,
             set_auto_check_updates,
+            open_updater_modal,
             updater_get_status,
             updater_check,
             updater_download_and_install,
+            updater_open_releases,
             updater_skip_version,
             updater_restart_app,
+            squad_list_sessions,
+            squad_list_skills,
+            squad_create_session,
+            squad_get_session,
+            squad_run_stage,
+            squad_approve_stage,
+            squad_ask_role,
+            squad_cancel,
         ])
         .run(tauri::generate_context!());
 

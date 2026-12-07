@@ -127,10 +127,14 @@ export function renderEditorSidePane(): void {
 
   if (!pane || !titleEl || !bodyEl) return;
 
-  previewBtn?.classList.toggle("btn-primary", studioState.sidePaneMode === "markdown");
-  previewBtn?.classList.toggle("btn-neutral", studioState.sidePaneMode !== "markdown");
-  splitBtn?.classList.toggle("btn-primary", studioState.sidePaneMode === "split");
-  splitBtn?.classList.toggle("btn-neutral", studioState.sidePaneMode !== "split");
+  const isMd = studioState.sidePaneMode === "markdown";
+  const isSplit = studioState.sidePaneMode === "split";
+  previewBtn?.setAttribute("aria-pressed", String(isMd));
+  previewBtn?.classList.toggle("btn-primary", isMd);
+  previewBtn?.classList.toggle("btn-neutral", !isMd);
+  splitBtn?.setAttribute("aria-pressed", String(isSplit));
+  splitBtn?.classList.toggle("btn-primary", isSplit);
+  splitBtn?.classList.toggle("btn-neutral", !isSplit);
 
   if (studioState.sidePaneMode === "none") {
     pane.classList.add("hidden");
@@ -328,7 +332,8 @@ export function toggleWordWrap(): void {
     highlight.classList.toggle("break-words", studioState.wordWrapEnabled);
   }
   if (btn) {
-    btn.textContent = `Wrap: ${studioState.wordWrapEnabled ? "ON" : "OFF"}`;
+    btn.setAttribute("aria-pressed", String(studioState.wordWrapEnabled));
+    btn.title = studioState.wordWrapEnabled ? "Word Wrap: Aktif" : "Word Wrap: Nonaktif";
     btn.classList.toggle("btn-primary", studioState.wordWrapEnabled);
     btn.classList.toggle("btn-neutral", !studioState.wordWrapEnabled);
   }
@@ -346,6 +351,10 @@ export function openFindBar(): void {
   if (!bar || !input) return;
   bar.classList.remove("hidden");
   bar.classList.add("flex");
+  const findBtn = document.getElementById("editor-find-btn");
+  findBtn?.setAttribute("aria-pressed", "true");
+  findBtn?.classList.add("btn-primary");
+  findBtn?.classList.remove("btn-neutral");
   input.focus();
   input.select();
   recomputeFindMatches(false);
@@ -356,6 +365,10 @@ export function closeFindBar(): void {
   if (!bar) return;
   bar.classList.add("hidden");
   bar.classList.remove("flex");
+  const findBtn = document.getElementById("editor-find-btn");
+  findBtn?.setAttribute("aria-pressed", "false");
+  findBtn?.classList.remove("btn-primary");
+  findBtn?.classList.add("btn-neutral");
   studioState.findMatches = [];
   studioState.findCurrentIdx = -1;
 }

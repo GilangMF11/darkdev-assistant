@@ -127,6 +127,48 @@ export interface WorkspaceInfo {
   isGitRepo: boolean;
 }
 
+export interface StudioWindowInfo {
+  label: string;
+  workspaceRoot: string;
+  projectName: string;
+  isCurrent: boolean;
+  focusedExisting: boolean;
+}
+
+export interface RecentProjectInfo {
+  path: string;
+  name: string;
+  exists: boolean;
+}
+
+export interface ProjectSwitcherData {
+  currentWindowLabel: string;
+  currentWorkspaceRoot: string;
+  openWindows: StudioWindowInfo[];
+  recentProjects: RecentProjectInfo[];
+}
+
+export interface StudioWindowInfo {
+  label: string;
+  workspaceRoot: string;
+  projectName: string;
+  isCurrent: boolean;
+  focusedExisting: boolean;
+}
+
+export interface RecentProjectInfo {
+  path: string;
+  name: string;
+  exists: boolean;
+}
+
+export interface ProjectSwitcherData {
+  currentWindowLabel: string;
+  currentWorkspaceRoot: string;
+  openWindows: StudioWindowInfo[];
+  recentProjects: RecentProjectInfo[];
+}
+
 export interface WorkspaceEntry {
   name: string;
   path: string;
@@ -252,6 +294,8 @@ export interface UpdaterStatusSnapshot {
   totalBytes?: number | null;
   percent?: number | null;
   devMode: boolean;
+  canAutoInstall?: boolean;
+  platformHint?: string | null;
 }
 
 export interface UpdaterProgressPayload {
@@ -274,8 +318,106 @@ export interface CopilotAuthStatus {
   detail: string;
 }
 
+export type SquadRole = "pm" | "ui_ux" | "architect" | "engineer" | "reviewer" | "qa";
+
+export type StageStatus =
+  | "pending"
+  | "running"
+  | "waiting_approval"
+  | "changes_requested"
+  | "approved"
+  | "skipped";
+
+export type SquadPreset = "full" | "backend" | "quick_bugfix";
+
+export interface SquadStageInfo {
+  role: SquadRole;
+  status: StageStatus;
+  artifactFile: string;
+  verdict?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface SquadIssue {
+  id: string;
+  reporterRole: SquadRole;
+  severity: string;
+  title: string;
+  detail: string;
+  status: string;
+  createdAt: string;
+}
+
+export interface SquadSkillInfo {
+  name: string;
+  description: string;
+  source: string;
+  path: string;
+}
+
+export interface SquadBoard {
+  slug: string;
+  title: string;
+  brief: string;
+  preset: SquadPreset;
+  activeStage: SquadRole;
+  stages: SquadStageInfo[];
+  roleModels: Record<string, string>;
+  roleSkills: Record<string, string[]>;
+  autoLoopCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SquadSessionDetail {
+  board: SquadBoard;
+  artifacts: Record<string, string>;
+  decisions: string;
+  issues: SquadIssue[];
+}
+
+export type SquadStreamKind = "ask" | "stage" | "handoff";
+
+export interface SquadHandoffInfo {
+  fromRole: SquadRole;
+  toRole: SquadRole;
+  reason: string;
+  issueId: string;
+  loopCount: number;
+  engineerOutput?: string | null;
+}
+
+export interface SquadStageResult {
+  board: SquadBoard;
+  role: SquadRole;
+  output: string;
+  verdict?: string | null;
+  handoff?: SquadHandoffInfo | null;
+  loopLimitReached?: boolean;
+}
+
+export interface SquadAskResult {
+  board: SquadBoard;
+  role: SquadRole;
+  answer: string;
+  handoff?: SquadHandoffInfo | null;
+  loopLimitReached: boolean;
+}
+
+export interface SquadStreamPayload {
+  slug: string;
+  role: SquadRole;
+  chunk: string;
+  done: boolean;
+  kind?: SquadStreamKind;
+  fromRole?: SquadRole | null;
+  loopCount?: number | null;
+}
+
 export const EVENT_TERMINAL_OUTPUT = "darkdev://terminal-output";
 export const EVENT_TERMINAL_EXIT = "darkdev://terminal-exit";
 export const EVENT_UPDATER_STATUS = "darkdev://updater-status";
 export const EVENT_UPDATER_PROGRESS = "darkdev://updater-progress";
 export const EVENT_OPEN_UPDATER = "darkdev://open-updater";
+export const EVENT_SQUAD_UPDATE = "darkdev://squad-update";
+export const EVENT_SQUAD_STREAM = "darkdev://squad-stream";

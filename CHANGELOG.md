@@ -6,6 +6,29 @@ Format mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id-ID/1.1
 
 ---
 
+## [0.1.2] - 2026-12-07
+
+### Ditambahkan
+- **Darkdev Senior Squad — Kolaborasi Multi-Role AI (PM → UI/UX → Architect → Engineer → Reviewer → QA)** (`src-tauri/src/squad.rs`, `src/studio/squad.ts`, `src/studio/squadChatHelpers.ts`, `docs/SENIOR_SQUAD_PRD.md`):
+  - Pipeline kolaboratif berbasis **Shared Context Hub** (`.darkdev/squad/<slug>/`: `board.json`, `decisions.md`, `issues.json`, `01_prd.md` s/d `07_qa_report.md`) dengan preset alur (`Full Professional Squad`, `Backend / API Squad`, `Quick Bugfix`).
+  - **Skill Discovery & Loader (`SKILL.md` & `.agents/rules/*.md`):** otomatis memuat skill dari workspace & global (`obra/superpowers`, `cloudflare/security-audit-skill` / `security-audit`, `unslop`, `ponytail`, `ponytail-review`, `ponytail-audit`, `ponytail-debt`) per peran dengan fallback aman.
+  - **Closed-Loop Auto-Handoff & Diskusi `@mention`:** Two-Stage Review (*Spec Compliance* → *Code Quality & Security*), *Evidence Before Claims* di QA, auto-handoff lintas peran (dibatasi maks. 3 loop), live streaming per jendela, serta integrasi langsung **Buka di Editor**.
+- **Akses Update Lebih Mudah & Hardening Auto-Updater Windows/Linux** (`src-tauri/src/updater.rs`, `src-tauri/tauri.conf.json`, `src/studio/updater.ts`, `src/index.html`, `src/main.ts`):
+  - Tombol **`v0.1.2 · Update`** kini selalu terlihat di Top Bar Darkdev Studio, ditambah menu **`Cek Pembaruan...`** di klik kanan Pet dan tombol **`Cek Update`** di modal Pet Settings (tidak lagi bergantung pada System Tray yang tersembunyi di Windows/GNOME).
+  - **Windows:** mode instalasi NSIS `passive`, Pre-Install Safety Guard untuk AI Agent aktif & tab belum disimpan, serta pembersihan child process sebelum installer menimpa file.
+  - **Linux:** deteksi otomatis `.AppImage` vs `.deb`/`.rpm` (menampilkan panduan ramah & tombol **Unduh dari GitHub Releases ↗** via browser OS native `xdg-open` untuk paket non-AppImage).
+- **Multi-Window Studio & GFM Table Markdown Preview** (`src-tauri/src/terminal.rs`, `src-tauri/src/state.rs`, `src/markdownPreview.ts`, `tests/`):
+  - Isolasi sesi terminal interaktif dan event Squad per label jendela Studio (`window_label`), dukungan tabel GFM dengan alignment di preview Markdown, serta unit test frontend (`node --test tests/*`).
+
+### Diperbaiki
+- **Senior Squad Hand-Off & Artefak `.md` Engineer (`src-tauri/src/squad.rs`, `src/studio/squad.ts`):**
+  - Forward handoff antar peran (mis. `PM → Architect`, `Architect → Engineer`, `Engineer → Reviewer`) kini otomatis menandai tahap asal sebagai **`Approved`** (tidak lagi tertahan di `Pending`), dan approval Reviewer/QA otomatis mempromosikan tahap **Engineer** menjadi **`Approved`**.
+  - Menambahkan `persist_stage_artifact()` agar file `.md` detail yang sudah ditulis langsung oleh Engineer/QA (mis. `05_dev_handoff.md`) tidak tertimpa oleh ringkasan singkat/kosong, serta auto-refresh artefak real-time di UI saat `EVENT_SQUAD_UPDATE` diterima.
+- **Keamanan & Isolasi Multi-Window (`src-tauri/src/agent.rs`, `src-tauri/src/lib.rs`):**
+  - Memblokir symlink directory escape saat pembuatan file baru di agent, serta menyelaraskan seluruh command terminal & squad di `lib.rs` dengan `window.label()`.
+
+---
+
 ## [0.1.1] - 2026-12-07
 
 ### Diperbaiki

@@ -34,7 +34,7 @@ async function saveAllDirtyTabs(): Promise<void> {
   const dirty = getDirtyTabs();
   for (const tab of dirty) {
     await invoke("workspace_write_file", {
-      relativePath: tab.path,
+      relPath: tab.path,
       content: tab.content,
     });
     tab.savedContent = tab.content;
@@ -106,16 +106,27 @@ function renderUpdaterUi(snap: UpdaterStatusSnapshot): void {
   currentSnapshot = snap;
   syncUpdaterSettingsUi(studioState.studioPetSettings);
 
-  // Header badge (only visible when an update is available or ready to restart)
+  // Header icon button: compact status dot + tooltip so Top Bar stays clean at 780px
   const badge = document.getElementById("updater-header-badge");
+  const dot = document.getElementById("updater-header-dot");
   if (badge) {
-    const showBadge = snap.state === "available" || snap.state === "ready_to_restart";
-    badge.classList.toggle("hidden", !showBadge);
-    if (snap.state === "ready_to_restart") {
-      badge.textContent = "Restart untuk Update";
-    } else if (snap.latestVersion) {
-      badge.textContent = `Update v${snap.latestVersion}`;
+    const highlight = snap.state === "available" || snap.state === "ready_to_restart";
+    badge.classList.toggle("text-emerald-300", highlight);
+    if (dot) {
+      dot.classList.toggle("hidden", !highlight && snap.state !== "downloading");
     }
+    let label = `Cek pembaruan Darkdev Assistant (v${snap.currentVersion})`;
+    if (snap.state === "ready_to_restart") {
+      label = "Restart untuk menerapkan pembaruan";
+    } else if (snap.state === "available" && snap.latestVersion) {
+      label = `Pembaruan tersedia: v${snap.latestVersion}`;
+    } else if (snap.state === "checking") {
+      label = "Mengecek pembaruan...";
+    } else if (snap.state === "downloading") {
+      label = `Mengunduh pembaruan (${snap.percent ?? 0}%)`;
+    }
+    badge.title = label;
+    badge.setAttribute("aria-label", label);
   }
 
   const versionLine = document.getElementById("updater-version-line");
@@ -155,6 +166,8 @@ function renderUpdaterUi(snap: UpdaterStatusSnapshot): void {
   if (installBtn) {
     installBtn.classList.toggle("hidden", snap.state !== "available");
     installBtn.disabled = isBusy;
+    installBtn.textContent =
+      snap.canAutoInstall === false ? "Unduh dari GitHub Releases ↗" : "Unduh & Pasang";
   }
   if (restartBtn) {
     restartBtn.classList.toggle("hidden", snap.state !== "ready_to_restart");
@@ -182,7 +195,10 @@ function renderUpdaterUi(snap: UpdaterStatusSnapshot): void {
       statusText.textContent = `Darkdev Assistant sudah versi terbaru (v${snap.currentVersion}).`;
       break;
     case "available":
-      statusText.textContent = `Pembaruan v${snap.latestVersion ?? ""} tersedia dan siap diunduh.`;
+      statusText.textContent =
+        snap.canAutoInstall === false && snap.platformHint
+          ? `Pembaruan v${snap.latestVersion ?? ""} tersedia. ${snap.platformHint}`
+          : `Pembaruan v${snap.latestVersion ?? ""} tersedia dan siap diunduh.`;
       break;
     case "downloading":
       statusText.textContent = "Mengunduh & memverifikasi tanda tangan Ed25519...";
@@ -208,6 +224,14 @@ async function runManualCheck(): Promise<void> {
 
 async function runInstall(bypassDirtyGuard = false): Promise<void> {
   hideGuard();
+  if (currentSnapshot?.canAutoInstall === false) {
+    try {
+      await invoke("updater_open_releases");
+    } catch (err) {
+      showToast(String(err), true);
+    }
+    return;
+  }
   // On Windows, NSIS auto-exits the app during installation, so run the dirty-tab guard before install.
   if (!bypassDirtyGuard && isWindowsClient()) {
     const dirty = getDirtyTabs();
@@ -221,9 +245,14 @@ async function runInstall(bypassDirtyGuard = false): Promise<void> {
     }
   }
   try {
-    await invoke("updater_download_and_install");
+    await invoke("updater_download_and_install", { force: bypassDirtyGuard });
   } catch (err) {
-    showToast(String(err), true);
+    const msg = String(err);
+    if (isWindowsClient() && msg.includes("AI Agent masih aktif")) {
+      showGuard("install", msg, false);
+    } else {
+      showToast(msg, true);
+    }
   }
 }
 
@@ -260,6 +289,9 @@ export async function loadUpdaterStatus(): Promise<void> {
 export async function setupUpdaterEvents(): Promise<void> {
   document.getElementById("updater-header-badge")?.addEventListener("click", () => {
     openUpdaterModal();
+    if (!currentSnapshot || currentSnapshot.state === "idle") {
+      void runManualCheck();
+    }
   });
 
   document.getElementById("settings-check-update-btn")?.addEventListener("click", () => {
@@ -287,6 +319,15 @@ export async function setupUpdaterEvents(): Promise<void> {
 
   document.getElementById("updater-close-btn")?.addEventListener("click", () => {
     closeUpdaterModal();
+  });
+
+  document.getElementById("updater-releases-link")?.addEventListener("click", async (event) => {
+    event.preventDefault();
+    try {
+      await invoke("updater_open_releases");
+    } catch (err) {
+      showToast(String(err), true);
+    }
   });
 
   document.getElementById("updater-check-btn")?.addEventListener("click", () => {

@@ -1,7 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
   AiConfig,
+  ProjectSwitcherData,
   SearchMatch,
+  StudioWindowInfo,
   TerminalStatus,
   WorkspaceEntry,
   WorkspaceInfo,
@@ -15,15 +17,50 @@ import {
   renderEditorSidePane,
 } from "./editor";
 import { refreshGitStatus } from "./git";
-import { openPromptModal, restoreStudioViewportAfterModal } from "./modals";
+import { STUDIO_ICONS } from "./icons";
+import { openConfirmModal, openPromptModal, restoreStudioViewportAfterModal } from "./modals";
+import { loadSquadData } from "./squad";
 import { escapeHtml, normalizeWorkspacePath, showToast, studioState } from "./state";
 import { updateTerminalBadge } from "./terminal";
+
+function projectNameFromPath(root: string): string {
+  const clean = normalizeWorkspacePath(root);
+  if (!clean) return "Darkdev Studio";
+  const parts = clean.split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] ?? clean;
+}
+
+function updateProjectTitleUi(root: string): void {
+  const clean = normalizeWorkspacePath(root);
+  const name = clean ? projectNameFromPath(clean) : "(Workspace belum diatur)";
+  const labelEl = document.getElementById("project-switcher-label");
+  if (labelEl) {
+    labelEl.textContent = name;
+    labelEl.title = clean || name;
+  }
+  const btnEl = document.getElementById("project-switcher-btn");
+  if (btnEl && clean) {
+    btnEl.title = `${clean} — Klik untuk ganti proyek`;
+  }
+  document.title = clean ? `${name} — Darkdev Studio` : "Darkdev Studio";
+}
+
+async function confirmDirtyTabsBeforeSwitch(): Promise<boolean> {
+  const dirtyCount = Array.from(studioState.openTabs.values()).filter(
+    (tab) => tab.content !== tab.savedContent
+  ).length;
+  if (dirtyCount === 0) return true;
+  return openConfirmModal(
+    "Pindah Proyek?",
+    `Ada ${dirtyCount} file dengan perubahan yang belum disimpan. Jika pindah proyek sekarang, perubahan tersebut akan dibuang.`,
+    "Tetap Pindah"
+  );
+}
 
 export async function applyWorkspaceSwitch(nextCfg: AiConfig, notify = true): Promise<void> {
   applyAiConfigToUi(nextCfg);
 
   const normalizedNext = normalizeWorkspacePath(nextCfg.workspaceRoot ?? "");
-  // Deduplicate if both direct invoke() and EVENT_AI_CONFIG_CHANGED fire for the same target
   if (
     normalizedNext === studioState.activeWorkspaceRoot ||
     normalizedNext === studioState.workspaceSwitchInFlight
@@ -37,6 +74,7 @@ export async function applyWorkspaceSwitch(nextCfg: AiConfig, notify = true): Pr
     studioState.openTabs.clear();
     studioState.expandedDirs.clear();
     studioState.explorerFilterQuery = "";
+    updateProjectTitleUi(normalizedNext);
 
     const filterInput = document.getElementById("explorer-filter") as HTMLInputElement | null;
     if (filterInput) filterInput.value = "";
@@ -48,23 +86,26 @@ export async function applyWorkspaceSwitch(nextCfg: AiConfig, notify = true): Pr
     renderEditorSidePane();
     closeFindBar();
 
-    // Clear stale Search & Diff panels from previous workspace
+    // Clear stale Search, Diff, and Terminal output from previous workspace
     const searchResultsEl = document.getElementById("global-search-results");
     if (searchResultsEl) {
       searchResultsEl.innerHTML = `<div class="p-3 text-slate-500">Masukkan kata kunci untuk mencari di seluruh workspace.</div>`;
     }
+    const searchCountEl = document.getElementById("global-search-count");
+    if (searchCountEl) searchCountEl.textContent = "";
     const diffViewerEl = document.getElementById("diff-viewer");
     if (diffViewerEl) diffViewerEl.innerHTML = "";
     const diffTitleEl = document.getElementById("diff-title");
     if (diffTitleEl) diffTitleEl.textContent = "Git Diff (Seluruh Workspace)";
     const gitReviewBox = document.getElementById("git-review-box");
     if (gitReviewBox) gitReviewBox.classList.add("hidden");
+    const termOutEl = document.getElementById("terminal-output");
+    if (termOutEl) termOutEl.innerHTML = "";
 
     // Clear active editor without firing an unawaited concurrent renderFileTree()
     activateEditorTab(null, true);
 
-    await refreshWorkspace();
-    await loadStudioChatHistory();
+    await Promise.all([refreshWorkspace(), loadStudioChatHistory(), loadSquadData()]);
 
     try {
       const st = await invoke<TerminalStatus>("terminal_start", {
@@ -77,7 +118,7 @@ export async function applyWorkspaceSwitch(nextCfg: AiConfig, notify = true): Pr
 
     restoreStudioViewportAfterModal();
     if (notify) {
-      showToast(`Workspace diperbarui: ${studioState.activeWorkspaceRoot || "(Default)"}`);
+      showToast(`Proyek aktif: ${projectNameFromPath(studioState.activeWorkspaceRoot)}`);
     }
   } finally {
     if (studioState.workspaceSwitchInFlight === normalizedNext) {
@@ -91,15 +132,18 @@ export async function refreshWorkspace(): Promise<void> {
   try {
     const info = await invoke<WorkspaceInfo>("workspace_get_info");
     studioState.activeWorkspaceRoot = normalizeWorkspacePath(info.root);
-    const rootEl = document.getElementById("ws-root-label");
+    updateProjectTitleUi(info.root);
+
     const branchEl = document.getElementById("ws-branch-badge");
-    if (rootEl) rootEl.textContent = info.root || "(Workspace belum diatur)";
     if (branchEl) {
       if (info.gitBranch) {
-        branchEl.textContent = `git:${info.gitBranch}`;
+        branchEl.textContent = info.gitBranch;
+        branchEl.title = `Branch Git aktif: ${info.gitBranch}`;
         branchEl.classList.remove("hidden");
+        branchEl.classList.add("inline-flex");
       } else {
         branchEl.classList.add("hidden");
+        branchEl.classList.remove("inline-flex");
       }
     }
   } catch (err) {
@@ -108,27 +152,6 @@ export async function refreshWorkspace(): Promise<void> {
 
   await refreshGitStatus();
   await renderFileTree();
-  await loadRecentWorkspaces();
-}
-
-export async function loadRecentWorkspaces(): Promise<void> {
-  const select = document.getElementById("recent-ws-select") as HTMLSelectElement | null;
-  if (!select) return;
-  try {
-    const items = await invoke<string[]>("workspace_get_recent");
-    const current = studioState.aiConfig?.workspaceRoot ?? "";
-    select.innerHTML = `<option value="">Recent (${items.length})...</option>`;
-    for (const dir of items) {
-      const opt = document.createElement("option");
-      opt.value = dir;
-      const folderName = dir.split("/").filter(Boolean).pop() ?? dir;
-      opt.textContent = dir === current ? `● ${folderName}` : folderName;
-      opt.title = dir;
-      select.appendChild(opt);
-    }
-  } catch {
-    // ignore
-  }
 }
 
 export async function runGlobalSearch(query: string): Promise<void> {
@@ -143,7 +166,7 @@ export async function runGlobalSearch(query: string): Promise<void> {
     return;
   }
 
-  resultsEl.innerHTML = `<div class="text-cyan-300">Mencari '${escapeHtml(trimmed)}'...</div>`;
+  resultsEl.innerHTML = `<div class="text-slate-300">Mencari '${escapeHtml(trimmed)}'...</div>`;
   try {
     const matches = await invoke<SearchMatch[]>("workspace_search", {
       query: trimmed,
@@ -160,10 +183,10 @@ export async function runGlobalSearch(query: string): Promise<void> {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className =
-        "flex w-full flex-col rounded border border-slate-800/80 bg-slate-900/60 px-2.5 py-1.5 text-left transition hover:border-cyan-500/50 hover:bg-slate-800/80";
+        "flex w-full flex-col rounded border border-slate-800/80 bg-slate-900/60 px-2.5 py-1.5 text-left transition hover:border-slate-600 hover:bg-slate-800/80";
       btn.innerHTML = `
         <div class="flex items-center justify-between gap-2">
-          <span class="font-semibold text-cyan-300">${escapeHtml(m.path)}</span>
+          <span class="font-semibold text-slate-100">${escapeHtml(m.path)}</span>
           <span class="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-amber-300">Ln ${m.line}</span>
         </div>
         <div class="mt-0.5 truncate text-slate-300">${escapeHtml(m.preview)}</div>
@@ -183,9 +206,18 @@ export async function renderFileTree(): Promise<void> {
   if (!treeEl) return;
   const seq = ++studioState.renderTreeSeq;
   const fragment = document.createDocumentFragment();
-  await appendDirEntries(fragment, ".", 0, seq);
+  const hadError = await appendDirEntries(fragment, ".", 0, seq);
   if (seq !== studioState.renderTreeSeq) return;
   treeEl.innerHTML = "";
+  if (!hadError && fragment.childNodes.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "px-2 py-3 text-center text-[11px] text-slate-500";
+    empty.textContent = studioState.explorerFilterQuery.trim()
+      ? "Tidak ada file yang cocok"
+      : "Folder ini kosong";
+    treeEl.appendChild(empty);
+    return;
+  }
   treeEl.appendChild(fragment);
 }
 
@@ -194,20 +226,20 @@ async function appendDirEntries(
   relPath: string,
   depth: number,
   seq: number
-): Promise<void> {
+): Promise<boolean> {
   let entries: WorkspaceEntry[] = [];
   try {
     entries = await invoke<WorkspaceEntry[]>("workspace_list_tree", { relPath });
   } catch (err) {
-    if (seq !== studioState.renderTreeSeq) return;
+    if (seq !== studioState.renderTreeSeq) return true;
     const errDiv = document.createElement("div");
-    errDiv.className = "px-2 py-1 text-rose-400";
-    errDiv.textContent = String(err);
+    errDiv.className = "px-2 py-1.5 text-[11px] text-rose-400";
+    errDiv.textContent = `Gagal membaca folder: ${String(err)}`;
     container.appendChild(errDiv);
-    return;
+    return true;
   }
 
-  if (seq !== studioState.renderTreeSeq) return;
+  if (seq !== studioState.renderTreeSeq) return false;
 
   const filterLc = studioState.explorerFilterQuery.trim().toLowerCase();
 
@@ -224,21 +256,32 @@ async function appendDirEntries(
     const row = document.createElement("button");
     row.type = "button";
     const isSelected = studioState.activeFilePath === entry.path;
-    row.className = `flex w-full items-center gap-1.5 rounded px-1.5 py-0.5 text-left transition ${
+    row.className = `flex min-h-[28px] w-full items-center gap-1.5 rounded px-1.5 py-1 text-left transition ${
       isSelected
-        ? "bg-cyan-500/25 text-cyan-200"
-        : "text-slate-300 hover:bg-slate-800/80"
+        ? "bg-white/10 text-white font-medium"
+        : "text-slate-300 hover:bg-white/[0.06] hover:text-slate-100"
     }`;
     row.style.paddingLeft = `${depth * 12 + 6}px`;
 
     const isExpanded = studioState.expandedDirs.has(entry.path);
-    const icon = entry.isDir ? (isExpanded ? "▾" : "▸") : "·";
+    const chevronHtml = entry.isDir
+      ? `<span class="flex h-3.5 w-3.5 shrink-0 items-center justify-center text-slate-500">${
+          isExpanded ? STUDIO_ICONS.chevronDown : STUDIO_ICONS.chevronRight
+        }</span>`
+      : `<span class="w-3.5 shrink-0"></span>`;
+    const typeIconHtml = entry.isDir
+      ? `<span class="flex h-3.5 w-3.5 shrink-0 items-center justify-center text-slate-400">${
+          isExpanded ? STUDIO_ICONS.folderOpen : STUDIO_ICONS.folder
+        }</span>`
+      : `<span class="flex h-3.5 w-3.5 shrink-0 items-center justify-center text-slate-500">${STUDIO_ICONS.file}</span>`;
     const gitMark = studioState.gitStatusMap.get(entry.path);
     const gitBadge = gitMark
-      ? `<span class="ml-auto text-[10px] font-bold text-amber-300">${escapeHtml(gitMark)}</span>`
+      ? `<span class="ml-auto shrink-0 text-[10px] font-bold text-amber-300">${escapeHtml(gitMark)}</span>`
       : "";
 
-    row.innerHTML = `<span class="w-3 shrink-0 text-slate-500">${icon}</span><span class="truncate ${entry.isDir ? "font-medium text-cyan-100" : ""}">${escapeHtml(entry.name)}</span>${gitBadge}`;
+    row.innerHTML = `${chevronHtml}${typeIconHtml}<span class="truncate ${
+      entry.isDir ? "font-medium text-slate-100" : ""
+    }">${escapeHtml(entry.name)}</span>${gitBadge}`;
 
     row.addEventListener("click", () => {
       if (entry.isDir) {
@@ -259,21 +302,307 @@ async function appendDirEntries(
       await appendDirEntries(container, entry.path, depth + 1, seq);
     }
   }
+  return false;
+}
+
+// --- Project Switcher Popover & Multi-Window Actions ---
+
+function closeProjectSwitcher(restoreFocus = false): void {
+  const popover = document.getElementById("project-switcher-popover");
+  const btn = document.getElementById("project-switcher-btn");
+  if (!popover || popover.classList.contains("hidden")) return;
+  popover.classList.add("hidden");
+  btn?.setAttribute("aria-expanded", "false");
+  if (restoreFocus) btn?.focus();
+}
+
+async function switchProjectInCurrentWindow(targetPath: string): Promise<void> {
+  closeProjectSwitcher();
+  if (normalizeWorkspacePath(targetPath) === studioState.activeWorkspaceRoot) return;
+  if (!(await confirmDirtyTabsBeforeSwitch())) return;
+  try {
+    const saved = await invoke<AiConfig>("workspace_switch_to", { path: targetPath });
+    await applyWorkspaceSwitch(saved);
+  } catch (err) {
+    showToast(String(err), true);
+  }
+}
+
+async function openProjectInNewWindow(targetPath: string): Promise<void> {
+  closeProjectSwitcher();
+  try {
+    const info = await invoke<StudioWindowInfo>("open_studio_window", {
+      workspacePath: targetPath,
+      forceNew: false,
+    });
+    if (info.focusedExisting) {
+      showToast(`Memfokuskan window ${info.projectName}`);
+    } else {
+      showToast(`Membuka ${info.projectName} di window baru`);
+    }
+  } catch (err) {
+    showToast(String(err), true);
+  }
+}
+
+async function pickFolderForCurrentWindow(): Promise<void> {
+  closeProjectSwitcher();
+  if (!(await confirmDirtyTabsBeforeSwitch())) return;
+  try {
+    const saved = await invoke<AiConfig | null>("workspace_pick_folder");
+    if (!saved) return;
+    await applyWorkspaceSwitch(saved);
+  } catch {
+    // Fallback to in-page path modal when native folder picker is unavailable
+    const currentRoot = studioState.activeWorkspaceRoot;
+    const nextRoot = await openPromptModal(
+      "Pilih Folder Proyek",
+      "Masukkan path lengkap folder proyek:",
+      currentRoot,
+      "Buka Proyek"
+    );
+    if (!nextRoot || normalizeWorkspacePath(nextRoot) === currentRoot) return;
+    try {
+      const saved = await invoke<AiConfig>("workspace_switch_to", { path: nextRoot });
+      await applyWorkspaceSwitch(saved);
+    } catch (err) {
+      if (!studioState.aiConfig) await loadAiProviderConfig();
+      showToast(String(err), true);
+    }
+  }
+}
+
+async function renderProjectSwitcherPopover(): Promise<void> {
+  const popover = document.getElementById("project-switcher-popover");
+  if (!popover) return;
+  popover.innerHTML = `<div class="px-2 py-3 text-center text-[11px] text-slate-400">Memuat proyek...</div>`;
+
+  let data: ProjectSwitcherData;
+  try {
+    data = await invoke<ProjectSwitcherData>("workspace_list_projects");
+    studioState.currentWindowLabel = data.currentWindowLabel;
+  } catch (err) {
+    popover.innerHTML = `<div class="px-2 py-2 text-[11px] text-rose-400">${escapeHtml(String(err))}</div>`;
+    return;
+  }
+
+  popover.innerHTML = "";
+  const currentNorm = normalizeWorkspacePath(data.currentWorkspaceRoot);
+
+  // 1. Active Project
+  const activeSec = document.createElement("div");
+  activeSec.className = "mb-2";
+  activeSec.innerHTML = `
+    <div class="px-2 py-1 text-[11px] font-medium text-slate-400">Proyek aktif</div>
+    <div class="flex items-center justify-between gap-2 rounded-md bg-white/[0.06] px-2 py-1.5">
+      <div class="min-w-0">
+        <div class="truncate text-[12px] font-medium text-white">${escapeHtml(projectNameFromPath(currentNorm))}</div>
+        <div class="truncate font-mono text-[10px] text-slate-400" title="${escapeHtml(currentNorm)}">${escapeHtml(currentNorm || "(Belum diatur)")}</div>
+      </div>
+      <span class="shrink-0 text-emerald-400">${STUDIO_ICONS.check}</span>
+    </div>
+  `;
+  popover.appendChild(activeSec);
+
+  // 2. Other Open Windows (only shown when > 1 window is open)
+  const otherWindows = data.openWindows.filter((w) => !w.isCurrent);
+  if (otherWindows.length > 0) {
+    const winSec = document.createElement("div");
+    winSec.className = "mb-2 border-t border-white/10 pt-2";
+    const hdr = document.createElement("div");
+    hdr.className = "px-2 py-1 text-[11px] font-medium text-slate-400";
+    hdr.textContent = "Window terbuka lainnya";
+    winSec.appendChild(hdr);
+
+    for (const win of otherWindows) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.dataset.switcherItem = "true";
+      btn.className =
+        "flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left hover:bg-white/[0.08] focus:bg-white/[0.08]";
+      btn.innerHTML = `
+        <div class="min-w-0">
+          <div class="truncate text-[12px] text-slate-100">${escapeHtml(win.projectName)}</div>
+          <div class="truncate font-mono text-[10px] text-slate-500">${escapeHtml(win.workspaceRoot)}</div>
+        </div>
+        <span class="shrink-0 rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-slate-400">${escapeHtml(win.label)}</span>
+      `;
+      btn.addEventListener("click", async () => {
+        closeProjectSwitcher();
+        try {
+          await invoke("studio_focus_window", { label: win.label });
+        } catch (err) {
+          showToast(String(err), true);
+        }
+      });
+      winSec.appendChild(btn);
+    }
+    popover.appendChild(winSec);
+  }
+
+  // 3. Recent Projects
+  const recentList = data.recentProjects.filter(
+    (p) => normalizeWorkspacePath(p.path) !== currentNorm
+  );
+  if (recentList.length > 0) {
+    const recSec = document.createElement("div");
+    recSec.className = "mb-2 border-t border-white/10 pt-2";
+    const hdr = document.createElement("div");
+    hdr.className = "px-2 py-1 text-[11px] font-medium text-slate-400";
+    hdr.textContent = "Proyek terbaru";
+    recSec.appendChild(hdr);
+
+    for (const proj of recentList) {
+      const row = document.createElement("div");
+      row.className = "flex items-center gap-1 rounded-md hover:bg-white/[0.06]";
+
+      if (proj.exists) {
+        const mainBtn = document.createElement("button");
+        mainBtn.type = "button";
+        mainBtn.dataset.switcherItem = "true";
+        mainBtn.dataset.projectPath = proj.path;
+        mainBtn.title = `${proj.path} (Enter: window ini · Shift+Enter: window baru)`;
+        mainBtn.className = "min-w-0 flex-1 rounded-md px-2 py-1.5 text-left focus:bg-white/[0.08]";
+        mainBtn.innerHTML = `
+          <div class="truncate text-[12px] text-slate-100">${escapeHtml(proj.name)}</div>
+          <div class="truncate font-mono text-[10px] text-slate-500">${escapeHtml(proj.path)}</div>
+        `;
+        mainBtn.addEventListener("click", () => {
+          void switchProjectInCurrentWindow(proj.path);
+        });
+
+        const newWinBtn = document.createElement("button");
+        newWinBtn.type = "button";
+        newWinBtn.title = `Buka ${proj.name} di window baru`;
+        newWinBtn.setAttribute("aria-label", `Buka ${proj.name} di window baru`);
+        newWinBtn.className =
+          "mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-white/10 hover:text-white";
+        newWinBtn.innerHTML = STUDIO_ICONS.externalWindow;
+        newWinBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          void openProjectInNewWindow(proj.path);
+        });
+
+        row.appendChild(mainBtn);
+        row.appendChild(newWinBtn);
+      } else {
+        const missingInfo = document.createElement("div");
+        missingInfo.className = "min-w-0 flex-1 px-2 py-1.5 opacity-60";
+        missingInfo.innerHTML = `
+          <div class="flex items-center gap-1.5">
+            <span class="truncate text-[12px] text-slate-400 line-through">${escapeHtml(proj.name)}</span>
+            <span class="shrink-0 rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] text-rose-300">Tidak ditemukan</span>
+          </div>
+          <div class="truncate font-mono text-[10px] text-slate-500">${escapeHtml(proj.path)}</div>
+        `;
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.title = "Hapus dari daftar proyek terbaru";
+        delBtn.setAttribute("aria-label", `Hapus ${proj.name} dari daftar`);
+        delBtn.className =
+          "mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-rose-500/20 hover:text-rose-300";
+        delBtn.innerHTML = STUDIO_ICONS.trash;
+        delBtn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          try {
+            await invoke("workspace_remove_recent", { path: proj.path });
+            await renderProjectSwitcherPopover();
+          } catch (err) {
+            showToast(String(err), true);
+          }
+        });
+
+        row.appendChild(missingInfo);
+        row.appendChild(delBtn);
+      }
+
+      recSec.appendChild(row);
+    }
+    popover.appendChild(recSec);
+  }
+
+  // 4. Footer: Pick Folder
+  const footer = document.createElement("div");
+  footer.className = "border-t border-white/10 pt-2";
+  const pickBtn = document.createElement("button");
+  pickBtn.type = "button";
+  pickBtn.dataset.switcherItem = "true";
+  pickBtn.className =
+    "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] font-medium text-slate-200 hover:bg-white/[0.08] focus:bg-white/[0.08]";
+  pickBtn.innerHTML = `${STUDIO_ICONS.plus}<span>Pilih Folder Proyek...</span>`;
+  pickBtn.addEventListener("click", () => {
+    void pickFolderForCurrentWindow();
+  });
+  footer.appendChild(pickBtn);
+  popover.appendChild(footer);
+
+  // Focus first actionable item for keyboard ergonomics
+  const firstItem = popover.querySelector<HTMLButtonElement>('[data-switcher-item="true"]');
+  firstItem?.focus();
 }
 
 export function setupWorkspaceEvents(): void {
-  // Recent workspaces switcher
-  const recentSelect = document.getElementById("recent-ws-select") as HTMLSelectElement | null;
-  recentSelect?.addEventListener("change", async () => {
-    const targetDir = recentSelect.value;
-    if (!targetDir) return;
+  // Project Switcher toggle + keyboard navigation + outside click
+  const switcherBtn = document.getElementById("project-switcher-btn");
+  const popover = document.getElementById("project-switcher-popover");
+
+  switcherBtn?.addEventListener("click", () => {
+    if (!popover) return;
+    const isHidden = popover.classList.contains("hidden");
+    if (isHidden) {
+      popover.classList.remove("hidden");
+      switcherBtn.setAttribute("aria-expanded", "true");
+      void renderProjectSwitcherPopover();
+    } else {
+      closeProjectSwitcher();
+    }
+  });
+
+  popover?.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeProjectSwitcher(true);
+      return;
+    }
+    const items = Array.from(
+      popover.querySelectorAll<HTMLButtonElement>('[data-switcher-item="true"]')
+    );
+    if (items.length === 0) return;
+    const idx = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      items[(idx + 1) % items.length]?.focus();
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      items[(idx - 1 + items.length) % items.length]?.focus();
+    } else if (event.key === "Enter" && event.shiftKey) {
+      const active = document.activeElement as HTMLElement | null;
+      const projPath = active?.dataset.projectPath;
+      if (projPath) {
+        event.preventDefault();
+        void openProjectInNewWindow(projPath);
+      }
+    }
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!popover || popover.classList.contains("hidden")) return;
+    const target = event.target as Node | null;
+    if (target && !popover.contains(target) && !switcherBtn?.contains(target)) {
+      closeProjectSwitcher();
+    }
+  });
+
+  // New Studio Window button
+  document.getElementById("new-window-btn")?.addEventListener("click", async () => {
     try {
-      const saved = await invoke<AiConfig>("workspace_switch_to", { path: targetDir });
-      recentSelect.value = "";
-      await applyWorkspaceSwitch(saved);
+      await invoke<StudioWindowInfo>("open_studio_window", {
+        workspacePath: null,
+        forceNew: true,
+      });
     } catch (err) {
       showToast(String(err), true);
-      recentSelect.value = "";
     }
   });
 
@@ -282,34 +611,6 @@ export function setupWorkspaceEvents(): void {
     event.preventDefault();
     const input = document.getElementById("global-search-input") as HTMLInputElement | null;
     if (input) void runGlobalSearch(input.value);
-  });
-
-  document.getElementById("change-ws-btn")?.addEventListener("click", async () => {
-    try {
-      const saved = await invoke<AiConfig | null>("workspace_pick_folder");
-      if (!saved) return;
-      await applyWorkspaceSwitch(saved);
-    } catch {
-      // Fallback to in-page path modal on non-macOS or if native dialog unavailable
-      const currentRoot = studioState.aiConfig?.workspaceRoot ?? "";
-      const nextRoot = await openPromptModal(
-        "Ganti Folder Workspace",
-        "Masukkan path lengkap folder proyek:",
-        currentRoot,
-        "Buka Workspace"
-      );
-      if (!nextRoot || nextRoot === currentRoot) return;
-      if (!studioState.aiConfig) await loadAiProviderConfig();
-      if (!studioState.aiConfig) return;
-      try {
-        const saved = await invoke<AiConfig>("save_ai_config", {
-          config: { ...studioState.aiConfig, workspaceRoot: nextRoot },
-        });
-        await applyWorkspaceSwitch(saved);
-      } catch (err) {
-        showToast(String(err), true);
-      }
-    }
   });
 
   document.getElementById("refresh-ws-btn")?.addEventListener("click", () => {

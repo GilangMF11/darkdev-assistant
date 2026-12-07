@@ -18,6 +18,7 @@ Untuk mengoptimalkan konteks saat mengerjakan tugas tertentu, baca dokumen sesua
 | [SPOTIFY_FEATURE.md](./SPOTIFY_FEATURE.md) | Desain fitur Spotify: kelayakan API gratis, batasan Dev Mode 2026, OAuth PKCE, kontrak IPC, UI, dan milestone. | Saat mengerjakan integrasi Spotify atau fitur musik. |
 | [FOCUS_SCHEDULE_PRD.md](./FOCUS_SCHEDULE_PRD.md) | PRD Fokus & Jadwal: Silent Hours otomatis, Pomodoro + pengingat istirahat, Calendar DND, prioritas DND, dan arsitektur. | Saat mengerjakan fitur fokus, jadwal, atau integrasi kalender. |
 | [SYSTEM_UPDATE_PRD.md](./SYSTEM_UPDATE_PRD.md) | PRD System Update / Auto-Updater in-app: `tauri-plugin-updater`, verifikasi Ed25519, Safety Guard, IPC, dan CI/CD GitHub Releases. | Saat mengerjakan fitur auto-update, mekanisme rilis, atau pipeline CI/CD. |
+| [SENIOR_SQUAD_PRD.md](./SENIOR_SQUAD_PRD.md) | PRD Darkdev Senior Squad: kolaborasi multi-role AI (`PM → UI/UX → Architect → Engineer → Reviewer → QA`) berbasis Shared Context Board `.darkdev/squad/`. | Saat mengerjakan fitur kolaborasi multi-role, pipeline SDLC, atau shared context antar agen di Darkdev Studio. |
 
 ---
 

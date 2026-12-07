@@ -19,16 +19,17 @@ Dokumentasi arsitektur, spesifikasi, dan riwayat perubahan tersedia di [docs/REA
 * **Reaksi Proaktif & Kustomisasi Visual:** Reaksi kontekstual otomatis saat macro build/test selesai atau gagal, meeting dimulai, serta pengingat istirahat setelah 50 menit coding terus-menerus. Tersedia **4 skin sprite kucing** dan **4 aksesoris kepala** yang sinkron secara live.
 
 ### 2. Darkdev Studio (Workbench Terpisah)
-Dapat dibuka dari menu klik kanan pet (**Darkdev Studio**) atau System Tray (**Open Darkdev Studio...**) dalam jendela *resizable* terpisah:
-* **Workspace, Editor & Global Search:** File explorer pohon direktori dengan filter, multi-tab editor dengan *syntax highlighting*, Find & Replace (`Cmd/Ctrl+F`), comment toggle (`Cmd/Ctrl+/`), Word Wrap, **Preview Markdown** live side-by-side, **Split View**, **Global Search (`Cmd/Ctrl+Shift+F`)**, serta **Recent Workspaces Switcher**.
-* **Terminal Interaktif:** Sesi shell CLI real-time dengan streaming output, riwayat perintah (`ArrowUp`/`ArrowDown`), dan kontrol `Start/Restart`, `Stop`, `Clear`.
+Dapat dibuka dari menu klik kanan pet (**Darkdev Studio**) atau System Tray (**Open Darkdev Studio...**) dalam jendela *resizable* terpisah (mendukung multi-window dengan sesi terminal terisolasi per jendela):
+* **Darkdev Senior Squad (PM → UI/UX → Architect → Engineer → Reviewer → QA):** Pipeline kolaborasi multi-role profesional berbasis *Shared Context Hub* (`.darkdev/squad/<slug>/`), *Skill Discovery* (`SKILL.md` / `.agents/rules/`, mendukung `obra/superpowers`, `cloudflare/security-audit-skill`, `unslop`, dan `ponytail`), *Two-Stage Code Review*, *Evidence Before Claims*, diskusi lintas peran `@mention`, dan auto-handoff terkontrol.
+* **Workspace, Editor & Global Search:** File explorer pohon direktori dengan filter, multi-tab editor dengan *syntax highlighting*, Find & Replace (`Cmd/Ctrl+F`), comment toggle (`Cmd/Ctrl+/`), Word Wrap, **Preview Markdown** live side-by-side (termasuk tabel GFM), **Split View**, **Global Search (`Cmd/Ctrl+Shift+F`)**, serta **Recent Workspaces Switcher**.
+* **Terminal Interaktif:** Sesi shell CLI real-time terisolasi per window dengan streaming output, riwayat perintah (`ArrowUp`/`ArrowDown`), dan kontrol `Start/Restart`, `Stop`, `Clear`.
 * **Git Workflow & AI Review:** Stage/Unstage/Discard, Branch Switcher, Commit, **AI Commit Message**, serta **AI Pre-Push Code Review** lengkap dengan tombol perbaikan otomatis menggunakan AI agent.
 * **AI Inline Refactor & Chat Workspace:** Render Markdown, streaming response real-time, riwayat sesi chat persisten per proyek (`studio_chats.json`), **Slash Commands & Prompt Library** (`/review`, `/test`, `/explain`, `/security`, `/docs`, + prompt kustom), dan tab **Agent Log**.
 * **Macro & Clipboard History:** Perintah rutin (`macros.json`, bawaan *Cargo Test*, *Frontend Build*, *Git Status*, *Git Push*) dengan pintasan `Cmd+Shift+1..4`, serta **Clipboard History** (maks. 30 item) dengan tombol 1-klik **Jelaskan Error** dan **Perbaiki**.
-* **Tema Studio:** 4 pilihan tema warna (`Cyber Cyan`, `Matrix Emerald`, `Synthwave Violet`, `Amber Forge`).
+* **Auto-Updater In-App & Tema Studio:** Cek pembaruan langsung dari Top Bar Studio (**`v0.1.2 · Update`**), menu klik kanan pet, modal Settings, maupun System Tray (verifikasi tanda tangan Ed25519 + Safety Guard untuk Windows NSIS, macOS `.app`, & Linux `.AppImage`), ditambah 4 pilihan tema warna (`Cyber Cyan`, `Matrix Emerald`, `Synthwave Violet`, `Amber Forge`).
 
 ### 3. AI Multi-Provider & Native Agent Mode
-* **5 Provider AI:** Mendukung **Gemini**, **Antigravity (`agy` CLI)** (termasuk streaming `stream-json` & sesi berkelanjutan `--resume` per proyek), **OpenAI**, **Anthropic (Claude)**, dan **Ollama (Lokal)**.
+* **6 Provider AI:** Mendukung **Gemini**, **Antigravity (`agy` CLI)** (streaming `stream-json`, `--resume` per proyek, & dropdown daftar model langsung dari `agy models`), **GitHub Copilot (`copilot` CLI)** (OAuth login resmi & cek status auth), **OpenAI**, **Anthropic (Claude)**, dan **Ollama (Lokal)**.
 * **Native Agent Mode (12 Tools Bawaan):**
   * **6 Developer Tools** (terisolasi di dalam workspace): `list_dir`, `read_file`, `search_text`, `write_file`, `edit_file`, `run_command`.
   * **6 Browser Tools (macOS)** (Chrome, Arc, Brave, Edge, Safari): `browser_list_tabs`, `browser_read_page`, `browser_open_url`, `browser_switch_tab`, `browser_run_js`, `browser_play_youtube`.
@@ -75,7 +76,10 @@ Dapat dibuka dari menu klik kanan pet (**Darkdev Studio**) atau System Tray (**O
 
 ```bash
 # Jalankan unit test backend Rust
-cargo test --manifest-path src-tauri/Cargo.toml
+cargo test --manifest-path src-tauri/Cargo.toml --all-targets
+
+# Jalankan unit test frontend (Markdown & Squad helpers)
+node --test tests/*
 
 # Cek tipe TypeScript dan build frontend (index.html & studio.html)
 npm run build

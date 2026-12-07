@@ -48,6 +48,8 @@ pub struct UpdaterStatusSnapshot {
     pub total_bytes: Option<u64>,
     pub percent: Option<u8>,
     pub dev_mode: bool,
+    pub can_auto_install: bool,
+    pub platform_hint: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -69,8 +71,36 @@ pub fn new_shared_updater_manager() -> SharedUpdaterManager {
     Arc::new(UpdaterManager::new(env!("CARGO_PKG_VERSION").to_string()))
 }
 
+/// Determines whether in-app binary replacement is supported on the current runtime.
+/// On Linux, `tauri-plugin-updater` only supports AppImage (`APPIMAGE` env var set);
+/// `.deb`/`.rpm` installs are managed by OS package managers and should open GitHub Releases.
+pub fn detect_auto_install_support(
+    is_linux: bool,
+    has_appimage_env: bool,
+) -> (bool, Option<String>) {
+    if is_linux && !has_appimage_env {
+        (
+            false,
+            Some(
+                "Instalasi Linux via .deb/.rpm tidak mendukung auto-replace in-app. Gunakan tombol 'Unduh dari GitHub Releases' atau jalankan versi .AppImage untuk auto-update otomatis."
+                    .to_string(),
+            ),
+        )
+    } else {
+        (true, None)
+    }
+}
+
+fn current_auto_install_support() -> (bool, Option<String>) {
+    detect_auto_install_support(
+        cfg!(target_os = "linux"),
+        std::env::var_os("APPIMAGE").is_some(),
+    )
+}
+
 impl UpdaterManager {
     pub fn new(current_version: String) -> Self {
+        let (can_auto_install, platform_hint) = current_auto_install_support();
         Self {
             status: Mutex::new(UpdaterStatusSnapshot {
                 state: UpdaterState::Idle,
@@ -83,6 +113,8 @@ impl UpdaterManager {
                 total_bytes: None,
                 percent: None,
                 dev_mode: cfg!(debug_assertions),
+                can_auto_install,
+                platform_hint,
             }),
             pending_update: tokio::sync::Mutex::new(None),
         }
@@ -92,17 +124,22 @@ impl UpdaterManager {
         self.status
             .lock()
             .map(|g| g.clone())
-            .unwrap_or_else(|_| UpdaterStatusSnapshot {
-                state: UpdaterState::Error,
-                current_version: env!("CARGO_PKG_VERSION").to_string(),
-                latest_version: None,
-                notes: None,
-                pub_date: None,
-                error: Some("Updater state lock poisoned".to_string()),
-                downloaded_bytes: 0,
-                total_bytes: None,
-                percent: None,
-                dev_mode: cfg!(debug_assertions),
+            .unwrap_or_else(|_| {
+                let (can_auto_install, platform_hint) = current_auto_install_support();
+                UpdaterStatusSnapshot {
+                    state: UpdaterState::Error,
+                    current_version: env!("CARGO_PKG_VERSION").to_string(),
+                    latest_version: None,
+                    notes: None,
+                    pub_date: None,
+                    error: Some("Updater state lock poisoned".to_string()),
+                    downloaded_bytes: 0,
+                    total_bytes: None,
+                    percent: None,
+                    dev_mode: cfg!(debug_assertions),
+                    can_auto_install,
+                    platform_hint,
+                }
             })
     }
 
@@ -315,8 +352,39 @@ pub async fn check_for_updates(
 
 pub async fn download_and_install(
     app: &AppHandle,
+    shared_state: &SharedAppState,
+    approval_hub: &SharedApprovalHub,
+    terminal: &SharedTerminalManager,
     manager: &SharedUpdaterManager,
+    force: bool,
 ) -> Result<(), String> {
+    let (can_auto_install, platform_hint) = current_auto_install_support();
+    if !can_auto_install {
+        let msg = platform_hint.unwrap_or_else(|| {
+            "Auto-update in-app tidak didukung pada paket instalasi ini. Unduh dari GitHub Releases."
+                .to_string()
+        });
+        return Err(msg);
+    }
+
+    // On Windows, NSIS terminates the running process automatically during installation,
+    // so enforce the active-agent Safety Guard before downloading/installing.
+    #[cfg(target_os = "windows")]
+    if !force {
+        let pet_working = shared_state
+            .lock()
+            .map(|g| g.current() == PetState::Working)
+            .unwrap_or(false);
+        if approval_hub.has_active_work() || pet_working {
+            return Err(
+                "AI Agent masih aktif menjalankan tugas. Hentikan Agent atau tunggu selesai sebelum memasang pembaruan di Windows."
+                    .to_string(),
+            );
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = (shared_state, force);
+
     // Atomically guard against concurrent downloads or re-downloading when already ReadyToRestart.
     let entered_downloading = {
         let mut guard = manager
@@ -384,6 +452,8 @@ pub async fn download_and_install(
 
     let app_for_chunk = app.clone();
     let manager_for_chunk = manager.clone();
+    let approval_for_finish = approval_hub.clone();
+    let terminal_for_finish = terminal.clone();
     let mut downloaded: u64 = 0;
     let mut last_emit = Instant::now() - Duration::from_millis(PROGRESS_EMIT_INTERVAL_MS);
 
@@ -409,7 +479,17 @@ pub async fn download_and_install(
                     );
                 }
             },
-            || {},
+            move || {
+                // On Windows, NSIS starts immediately after download verification; terminate child
+                // processes first so nothing holds file locks on the install directory.
+                #[cfg(target_os = "windows")]
+                {
+                    approval_for_finish.cancel_all();
+                    terminal_for_finish.kill_all();
+                }
+                #[cfg(not(target_os = "windows"))]
+                let _ = (&approval_for_finish, &terminal_for_finish);
+            },
         )
         .await;
 
@@ -500,7 +580,7 @@ pub fn restart_app(
 
     // Graceful cleanup before restarting the process.
     approval_hub.cancel_all();
-    terminal.kill();
+    terminal.kill_all();
     app.restart();
 }
 
@@ -577,5 +657,20 @@ mod tests {
         assert_eq!(snap.state, UpdaterState::Idle);
         assert_eq!(snap.current_version, "0.1.0");
         assert!(snap.latest_version.is_none());
+    }
+
+    #[test]
+    fn linux_non_appimage_disables_in_app_auto_install_with_hint() {
+        let (deb_ok, deb_hint) = detect_auto_install_support(true, false);
+        assert!(!deb_ok);
+        assert!(deb_hint.is_some());
+
+        let (appimage_ok, appimage_hint) = detect_auto_install_support(true, true);
+        assert!(appimage_ok);
+        assert!(appimage_hint.is_none());
+
+        let (win_mac_ok, win_mac_hint) = detect_auto_install_support(false, false);
+        assert!(win_mac_ok);
+        assert!(win_mac_hint.is_none());
     }
 }

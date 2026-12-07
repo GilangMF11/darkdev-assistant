@@ -28,15 +28,41 @@ export function appendTerminalLine(data: string, stream: TerminalOutputPayload["
 
 export function updateTerminalBadge(status: TerminalStatus): void {
   const badge = document.getElementById("terminal-status-badge");
+  const cwdEl = document.getElementById("terminal-cwd-label");
+  if (cwdEl && status.cwd) {
+    const clean = status.cwd.replace(/[\\/]+$/, "");
+    const parts = clean.split(/[\\/]/).filter(Boolean);
+    cwdEl.textContent = parts.slice(-2).join("/") || clean;
+    cwdEl.title = status.cwd;
+  }
   if (!badge) return;
   if (status.running) {
-    badge.textContent = `Running (${status.shell.split("/").pop() ?? "shell"})`;
+    badge.textContent = `Running (${status.shell.split(/[\\/]/).pop() ?? "shell"})`;
     badge.className =
       "rounded bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300";
   } else {
     badge.textContent = "Stopped";
     badge.className =
       "rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-400";
+  }
+}
+
+export function toggleTerminalDrawer(): void {
+  const drawer = document.getElementById("terminal-drawer");
+  const resizer = document.getElementById("terminal-resizer");
+  const btn = document.getElementById("toggle-terminal-btn");
+  const dot = document.getElementById("toggle-terminal-dot");
+  if (!drawer) return;
+  const isNowHidden = drawer.classList.toggle("hidden");
+  resizer?.classList.toggle("hidden", isNowHidden);
+  if (btn) {
+    btn.setAttribute("aria-pressed", isNowHidden ? "false" : "true");
+    btn.classList.toggle("text-white", !isNowHidden);
+    btn.classList.toggle("text-slate-400", isNowHidden);
+  }
+  if (dot) {
+    dot.classList.toggle("bg-emerald-400", !isNowHidden);
+    dot.classList.toggle("bg-slate-600", isNowHidden);
   }
 }
 
@@ -60,17 +86,7 @@ export async function initTerminal(): Promise<void> {
 
 export function setupTerminalEvents(): void {
   document.getElementById("toggle-terminal-btn")?.addEventListener("click", () => {
-    const drawer = document.getElementById("terminal-drawer");
-    const resizer = document.getElementById("terminal-resizer");
-    const btn = document.getElementById("toggle-terminal-btn");
-    if (!drawer) return;
-    const isNowHidden = drawer.classList.toggle("hidden");
-    resizer?.classList.toggle("hidden", isNowHidden);
-    if (btn) {
-      btn.textContent = isNowHidden ? "Terminal: OFF" : "Terminal: ON";
-      btn.classList.toggle("btn-primary", !isNowHidden);
-      btn.classList.toggle("btn-neutral", isNowHidden);
-    }
+    toggleTerminalDrawer();
   });
 
   // Draggable up/down resizer between Editor and Terminal drawer

@@ -376,6 +376,26 @@ pub fn record_recent_workspace(app: &AppHandle, workspace_path: &str) -> Result<
     Ok(list)
 }
 
+pub fn remove_recent_workspace(app: &AppHandle, workspace_path: &str) -> Result<Vec<String>, String> {
+    let target = normalize_workspace_key(workspace_path);
+    let path = recent_workspaces_path(app)
+        .ok_or_else(|| "Gagal menentukan direktori konfigurasi".to_string())?;
+    let mut list: Vec<String> = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
+        .unwrap_or_default();
+    list.retain(|item| normalize_workspace_key(item) != target);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|err| format!("Gagal membuat direktori konfigurasi: {err}"))?;
+    }
+    let json = serde_json::to_string_pretty(&list)
+        .map_err(|err| format!("Gagal serialisasi recent workspaces: {err}"))?;
+    std::fs::write(path, json)
+        .map_err(|err| format!("Gagal menyimpan recent workspaces: {err}"))?;
+    Ok(list)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StudioChatMessage {

@@ -1,4 +1,5 @@
 use serde::Serialize;
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -44,7 +45,7 @@ struct ActiveShell {
 #[derive(Default)]
 pub struct TerminalManager {
     next_id: AtomicU64,
-    active: Mutex<Option<ActiveShell>>,
+    sessions: Mutex<HashMap<String, ActiveShell>>,
 }
 
 pub type SharedTerminalManager = Arc<TerminalManager>;
@@ -71,9 +72,9 @@ pub fn default_shell() -> (String, Vec<String>) {
 }
 
 impl TerminalManager {
-    pub fn status(&self, fallback_cwd: &str) -> TerminalStatus {
-        if let Ok(mut guard) = self.active.lock() {
-            if let Some(shell) = guard.as_mut() {
+    pub fn status(&self, window_label: &str, fallback_cwd: &str) -> TerminalStatus {
+        if let Ok(mut guard) = self.sessions.lock() {
+            if let Some(shell) = guard.get_mut(window_label) {
                 if let Ok(None) = shell.child.try_wait() {
                     return TerminalStatus {
                         running: true,
@@ -83,7 +84,7 @@ impl TerminalManager {
                     };
                 }
                 // Process already exited
-                *guard = None;
+                guard.remove(window_label);
             }
         }
         let (shell, _) = default_shell();
@@ -95,8 +96,13 @@ impl TerminalManager {
         }
     }
 
-    pub fn start(&self, app: AppHandle, cwd: &str) -> Result<TerminalStatus, String> {
-        self.kill();
+    pub fn start(
+        &self,
+        app: AppHandle,
+        window_label: &str,
+        cwd: &str,
+    ) -> Result<TerminalStatus, String> {
+        self.kill(window_label);
 
         let dir = PathBuf::from(cwd);
         if !dir.is_dir() {
@@ -133,8 +139,20 @@ impl TerminalManager {
 
         let session_id = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
 
-        spawn_stream_reader(app.clone(), session_id, "stdout", stdout);
-        spawn_stream_reader(app.clone(), session_id, "stderr", stderr);
+        spawn_stream_reader(
+            app.clone(),
+            window_label.to_string(),
+            session_id,
+            "stdout",
+            stdout,
+        );
+        spawn_stream_reader(
+            app.clone(),
+            window_label.to_string(),
+            session_id,
+            "stderr",
+            stderr,
+        );
 
         let cwd_str = dir.to_string_lossy().to_string();
         let status = TerminalStatus {
@@ -144,18 +162,22 @@ impl TerminalManager {
             shell: shell_bin.clone(),
         };
 
-        if let Ok(mut guard) = self.active.lock() {
-            *guard = Some(ActiveShell {
-                session_id,
-                cwd: cwd_str,
-                shell: shell_bin,
-                stdin,
-                child,
-            });
+        if let Ok(mut guard) = self.sessions.lock() {
+            guard.insert(
+                window_label.to_string(),
+                ActiveShell {
+                    session_id,
+                    cwd: cwd_str,
+                    shell: shell_bin,
+                    stdin,
+                    child,
+                },
+            );
         }
 
         // Send an initial greeting banner so the terminal shows the active directory immediately
-        let _ = app.emit(
+        let _ = app.emit_to(
+            window_label,
             EVENT_TERMINAL_OUTPUT,
             TerminalOutputPayload {
                 session_id,
@@ -167,13 +189,13 @@ impl TerminalManager {
         Ok(status)
     }
 
-    pub fn write_input(&self, data: &str) -> Result<(), String> {
+    pub fn write_input(&self, window_label: &str, data: &str) -> Result<(), String> {
         let mut guard = self
-            .active
+            .sessions
             .lock()
             .map_err(|_| "Terminal lock poisoned".to_string())?;
         let shell = guard
-            .as_mut()
+            .get_mut(window_label)
             .ok_or_else(|| "Sesi terminal belum berjalan.".to_string())?;
 
         shell
@@ -183,21 +205,28 @@ impl TerminalManager {
             .map_err(|err| format!("Gagal menulis ke terminal: {err}"))
     }
 
-    pub fn run_command(&self, app: AppHandle, cwd: &str, command: &str) -> Result<TerminalStatus, String> {
+    pub fn run_command(
+        &self,
+        app: AppHandle,
+        window_label: &str,
+        cwd: &str,
+        command: &str,
+    ) -> Result<TerminalStatus, String> {
         let trimmed = command.trim();
         if trimmed.is_empty() {
             return Err("Perintah tidak boleh kosong.".to_string());
         }
 
-        let current = self.status(cwd);
+        let current = self.status(window_label, cwd);
         let status = if current.running {
             current
         } else {
-            self.start(app.clone(), cwd)?
+            self.start(app.clone(), window_label, cwd)?
         };
 
         if let Some(session_id) = status.session_id {
-            let _ = app.emit(
+            let _ = app.emit_to(
+                window_label,
                 EVENT_TERMINAL_OUTPUT,
                 TerminalOutputPayload {
                     session_id,
@@ -207,13 +236,22 @@ impl TerminalManager {
             );
         }
 
-        self.write_input(&format!("{trimmed}\n"))?;
+        self.write_input(window_label, &format!("{trimmed}\n"))?;
         Ok(status)
     }
 
-    pub fn kill(&self) {
-        if let Ok(mut guard) = self.active.lock() {
-            if let Some(mut shell) = guard.take() {
+    pub fn kill(&self, window_label: &str) {
+        if let Ok(mut guard) = self.sessions.lock() {
+            if let Some(mut shell) = guard.remove(window_label) {
+                let _ = shell.child.kill();
+                let _ = shell.child.wait();
+            }
+        }
+    }
+
+    pub fn kill_all(&self) {
+        if let Ok(mut guard) = self.sessions.lock() {
+            for (_, mut shell) in guard.drain() {
                 let _ = shell.child.kill();
                 let _ = shell.child.wait();
             }
@@ -223,6 +261,7 @@ impl TerminalManager {
 
 fn spawn_stream_reader<R: Read + Send + 'static>(
     app: AppHandle,
+    window_label: String,
     session_id: u64,
     stream: &'static str,
     mut reader: R,
@@ -234,7 +273,8 @@ fn spawn_stream_reader<R: Read + Send + 'static>(
                 Ok(0) => break,
                 Ok(n) => {
                     let chunk = String::from_utf8_lossy(&buf[..n]).to_string();
-                    let _ = app.emit(
+                    let _ = app.emit_to(
+                        &window_label,
                         EVENT_TERMINAL_OUTPUT,
                         TerminalOutputPayload {
                             session_id,
@@ -247,7 +287,8 @@ fn spawn_stream_reader<R: Read + Send + 'static>(
             }
         }
         if stream == "stdout" {
-            let _ = app.emit(
+            let _ = app.emit_to(
+                &window_label,
                 EVENT_TERMINAL_EXIT,
                 TerminalExitPayload {
                     session_id,
@@ -269,11 +310,19 @@ mod tests {
     }
 
     #[test]
-    fn initial_status_is_not_running() {
+    fn initial_status_is_not_running_and_isolated_per_window() {
         let mgr = TerminalManager::default();
-        let status = mgr.status("/tmp");
-        assert!(!status.running);
-        assert_eq!(status.cwd, "/tmp");
-        assert!(status.session_id.is_none());
+        let status_a = mgr.status("studio-1", "/tmp/a");
+        let status_b = mgr.status("studio-2", "/tmp/b");
+        assert!(!status_a.running);
+        assert_eq!(status_a.cwd, "/tmp/a");
+        assert!(status_a.session_id.is_none());
+        assert!(!status_b.running);
+        assert_eq!(status_b.cwd, "/tmp/b");
+        assert!(status_b.session_id.is_none());
+
+        assert!(mgr.write_input("studio-1", "echo hi\n").is_err());
+        mgr.kill("studio-1");
+        mgr.kill_all();
     }
 }

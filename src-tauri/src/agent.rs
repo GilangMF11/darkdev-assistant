@@ -233,26 +233,34 @@ impl AgentApprovalHub {
         }
 
         // Target only one window so the approval modal never appears twice:
-        // prefer Studio when it is open and visible; otherwise show on the main pet window.
-        let target_label = if app
-            .get_webview_window("studio")
-            .and_then(|w| w.is_visible().ok())
-            .unwrap_or(false)
-        {
-            "studio"
-        } else {
-            "main"
-        };
+        // prefer the last-focused visible Studio window, then any visible Studio window, else "main".
+        let target_label = app
+            .try_state::<crate::state::SharedStudioWindows>()
+            .and_then(|sw| sw.last_focused())
+            .filter(|label| {
+                app.get_webview_window(label)
+                    .and_then(|w| w.is_visible().ok())
+                    .unwrap_or(false)
+            })
+            .or_else(|| {
+                app.webview_windows()
+                    .iter()
+                    .find(|(label, w)| {
+                        label.starts_with("studio") && w.is_visible().ok().unwrap_or(false)
+                    })
+                    .map(|(label, _)| label.clone())
+            })
+            .unwrap_or_else(|| "main".to_string());
 
         let payload = ApprovalRequestPayload {
             id: id.clone(),
             tool: tool.to_string(),
             summary,
             detail,
-            target_window: target_label.to_string(),
+            target_window: target_label.clone(),
         };
 
-        let _ = app.emit_to(target_label, EVENT_AGENT_APPROVAL, payload);
+        let _ = app.emit_to(&target_label, EVENT_AGENT_APPROVAL, payload);
 
         match tokio::time::timeout(Duration::from_secs(APPROVAL_TIMEOUT_SECS), rx).await {
             Ok(Ok(approved)) => approved,
@@ -335,6 +343,24 @@ pub fn resolve_workspace_path(workspace: &Path, raw_path: &str) -> Result<PathBu
             ));
         }
         return Ok(canonical_target);
+    }
+
+    // For non-existent targets, verify the nearest existing ancestor to block symlink directory escapes.
+    let mut ancestor = normalized.parent();
+    while let Some(dir) = ancestor {
+        if dir.exists() {
+            let canonical_dir = dir
+                .canonicalize()
+                .map_err(|err| format!("Gagal memverifikasi direktori parent: {err}"))?;
+            if !canonical_dir.starts_with(&canonical_root) {
+                return Err(format!(
+                    "Akses ditolak: symlink parent pada '{}' keluar dari workspace.",
+                    raw_path
+                ));
+            }
+            break;
+        }
+        ancestor = dir.parent();
     }
 
     Ok(normalized)
@@ -2412,6 +2438,23 @@ mod tests {
         assert!(resolve_workspace_path(&dir, "notes.txt").is_ok());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn blocks_symlink_directory_escape_for_new_file() {
+        let base = std::env::temp_dir().join(format!("darkdev_symlink_escape_{}", std::process::id()));
+        let ws = base.join("ws");
+        let outside = base.join("outside");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&ws).expect("create ws");
+        std::fs::create_dir_all(&outside).expect("create outside");
+        std::os::unix::fs::symlink(&outside, ws.join("escape")).expect("create symlink");
+
+        assert!(resolve_workspace_path(&ws, "escape/new_file.txt").is_err());
+        assert!(resolve_workspace_path(&ws, "escape/nested/new_file.txt").is_err());
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

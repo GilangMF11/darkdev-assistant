@@ -126,6 +126,12 @@
           Settings (AI &amp; Key)
         </button>
         <button
+          id="check-updates-btn"
+          class="w-full rounded-md px-2 py-1 text-left text-emerald-300 hover:bg-emerald-500/20"
+        >
+          Cek Pembaruan...
+        </button>
+        <button
           id="open-focus-btn"
           class="w-full rounded-md px-2 py-1 text-left text-slate-200 hover:bg-cyan-500/20"
         >
@@ -296,20 +302,29 @@
           </label>
         </div>
 
-        <div class="flex items-center justify-end gap-1.5">
+        <div class="flex items-center justify-between gap-1.5">
           <button
-            id="settings-cancel-btn"
+            id="settings-check-updates-btn"
             type="button"
-            class="rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-slate-800"
+            class="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/30"
           >
-            Batal
+            Cek Update
           </button>
-          <button
-            type="submit"
-            class="rounded-lg bg-cyan-500/25 px-3 py-1 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/40"
-          >
-            Simpan
-          </button>
+          <div class="flex items-center gap-1.5">
+            <button
+              id="settings-cancel-btn"
+              type="button"
+              class="rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-slate-800"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              class="rounded-lg bg-cyan-500/25 px-3 py-1 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/40"
+            >
+              Simpan
+            </button>
+          </div>
         </div>
       </form>
 

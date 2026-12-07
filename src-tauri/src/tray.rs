@@ -260,7 +260,10 @@ pub fn setup_tray(
                     let _ = app.emit(EVENT_OPEN_SETTINGS, ());
                 }
                 ID_CHECK_UPDATES => {
-                    let was_open = app.get_webview_window("studio").is_some();
+                    let was_open = app
+                        .webview_windows()
+                        .keys()
+                        .any(|label| label.starts_with("studio"));
                     let app_clone = app.clone();
                     let state_clone = shared_state.clone();
                     tauri::async_runtime::spawn(async move {

@@ -21,6 +21,7 @@ export const studioState = {
   macrosList: [] as CustomMacro[],
   aiConfig: null as AiConfig | null,
   activeWorkspaceRoot: "",
+  currentWindowLabel: "",
   renderTreeSeq: 0,
   workspaceSwitchInFlight: "",
   termHistory: [] as string[],
@@ -57,12 +58,25 @@ let toastTimer: number | null = null;
 export function showToast(msg: string, isError = false): void {
   const toastEl = document.getElementById("studio-toast");
   if (!toastEl) return;
-  toastEl.textContent = msg;
-  toastEl.className = `truncate text-[11px] ${isError ? "text-rose-300" : "text-cyan-300"}`;
+  const trimmed = msg.trim();
+  if (!trimmed) {
+    toastEl.textContent = "";
+    toastEl.classList.add("hidden");
+    return;
+  }
+  toastEl.textContent = trimmed;
+  toastEl.className = `pointer-events-none fixed bottom-3 right-3 z-40 max-w-[360px] truncate rounded-md border px-3 py-1.5 text-[11px] font-medium shadow-lg ${
+    isError
+      ? "border-rose-500/40 bg-[#0f172a] text-rose-300"
+      : "border-white/15 bg-[#0f172a] text-slate-100"
+  }`;
   if (toastTimer !== null) window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => {
     const el = document.getElementById("studio-toast");
-    if (el) el.textContent = "";
+    if (el) {
+      el.textContent = "";
+      el.classList.add("hidden");
+    }
   }, 4500);
 }
 
@@ -87,8 +101,8 @@ export function normalizeWorkspacePath(raw: string): string {
 export function switchTab(tabName: string): void {
   document.querySelectorAll<HTMLButtonElement>(".studio-tab").forEach((btn) => {
     const active = btn.dataset.tab === tabName;
-    btn.classList.toggle("btn-primary", active);
-    btn.classList.toggle("btn-neutral", !active);
+    btn.classList.toggle("studio-tab-active", active);
+    btn.setAttribute("aria-selected", active ? "true" : "false");
   });
 
   document.querySelectorAll<HTMLElement>(".studio-panel").forEach((panel) => {

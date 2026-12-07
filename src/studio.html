@@ -71,6 +71,54 @@
         background-color: var(--studio-primary-hover);
         color: #ffffff;
       }
+      html[data-theme="amber-forge"] .btn-primary:hover:not(:disabled) {
+        color: #0f172a;
+      }
+      .icon-btn {
+        height: 28px;
+        width: 28px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 6px;
+        color: #94a3b8;
+        background: transparent;
+        border: 1px solid transparent;
+      }
+      .icon-btn:hover:not(:disabled) {
+        background: rgba(255, 255, 255, 0.06);
+        color: #f1f5f9;
+      }
+      .studio-tab {
+        position: relative;
+        height: 36px;
+        width: 36px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 6px;
+        color: #94a3b8;
+        background: transparent;
+        border: 1px solid transparent;
+      }
+      .studio-tab:hover:not(:disabled) {
+        background: rgba(255, 255, 255, 0.06);
+        color: #f1f5f9;
+      }
+      .studio-tab.studio-tab-active {
+        background: rgba(255, 255, 255, 0.1);
+        color: #f1f5f9;
+      }
+      .studio-tab.studio-tab-active::before {
+        content: "";
+        position: absolute;
+        left: -4px;
+        top: 6px;
+        bottom: 6px;
+        width: 2px;
+        border-radius: 2px;
+        background: var(--studio-primary-border);
+      }
       .btn-success {
         background-color: #059669;
         border: 1px solid #34d399;
@@ -89,14 +137,21 @@
       .btn-danger:hover:not(:disabled) {
         background-color: #e11d48;
       }
-      .btn-accent {
-        background-color: #a21caf;
-        border: 1px solid #e879f9;
-        color: #ffffff;
-        font-weight: 600;
+      button:focus-visible,
+      input:focus-visible,
+      select:focus-visible,
+      textarea:focus-visible {
+        outline: 2px solid var(--studio-primary-border);
+        outline-offset: 1px;
       }
-      .btn-accent:hover:not(:disabled) {
-        background-color: #c026d3;
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation-duration: 0.01ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: 0.01ms !important;
+        }
       }
       ::-webkit-scrollbar {
         width: 7px;
@@ -126,7 +181,7 @@
       }
       #editor-textarea {
         color: transparent;
-        caret-color: #22d3ee;
+        caret-color: var(--studio-caret);
         background: transparent;
       }
       #editor-textarea::selection {
@@ -135,202 +190,414 @@
       #editor-textarea:disabled {
         color: #64748b;
       }
+      #sidebar-resizer {
+        width: 4px;
+        cursor: col-resize;
+        background: transparent;
+        border-right: 1px solid rgba(255, 255, 255, 0.08);
+        transition: background-color 0.15s ease;
+      }
+      #sidebar-resizer:hover,
+      #sidebar-resizer.dragging,
+      #sidebar-resizer:focus-visible {
+        background: var(--studio-primary);
+        outline: none;
+      }
       #terminal-resizer {
         height: 6px;
         cursor: row-resize;
-        background: #0f172a;
-        border-top: 1px solid #1e293b;
-        border-bottom: 1px solid #1e293b;
+        background: #0b1120;
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
         transition: background-color 0.15s ease;
       }
       #terminal-resizer:hover,
       #terminal-resizer.dragging {
-        background: #0891b2;
+        background: var(--studio-primary);
       }
     </style>
   </head>
   <body class="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-xs text-slate-100">
-    <!-- Top Bar -->
-    <header class="flex h-11 shrink-0 items-center justify-between border-b border-slate-800 bg-slate-900/90 px-3">
-      <div class="flex min-w-0 items-center gap-2.5">
-        <span class="rounded-md bg-cyan-500/20 px-2 py-0.5 text-[11px] font-bold tracking-wide text-cyan-300">
-          DARKDEV STUDIO
-        </span>
-        <span id="ws-root-label" class="max-w-[220px] truncate font-mono text-[11px] text-slate-300">
-          Memuat workspace...
-        </span>
-        <select
-          id="recent-ws-select"
-          title="Pindah cepat ke proyek terakhir"
-          class="max-w-[160px] rounded-md border border-slate-600 bg-slate-900 px-2 py-0.5 font-mono text-[10px] text-white outline-none focus:border-cyan-400"
-        >
-          <option value="">Recent...</option>
-        </select>
+    <!-- Top Bar (2 clean zones, anti-overflow at 780px) -->
+    <header class="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#0b1120] px-2">
+      <!-- Left Zone: Toggle Sidebar, Project Switcher, Branch Pill -->
+      <div class="flex min-w-0 flex-1 items-center gap-2">
         <button
-          id="change-ws-btn"
+          id="toggle-sidebar-btn"
           type="button"
-          title="Pilih folder workspace lain"
-          class="btn-neutral shrink-0 rounded-md px-2 py-0.5 text-[10px]"
+          title="Sembunyikan / Tampilkan Sidebar (⌘B)"
+          aria-label="Sembunyikan / Tampilkan Sidebar"
+          aria-pressed="true"
+          class="icon-btn shrink-0"
         >
-          Ganti Folder
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect width="18" height="18" x="3" y="3" rx="2" />
+            <path d="M9 3v18" />
+          </svg>
         </button>
+
+        <div class="relative min-w-0">
+          <button
+            id="project-switcher-btn"
+            type="button"
+            title="Ganti atau kelola proyek"
+            aria-label="Ganti atau kelola proyek"
+            aria-haspopup="dialog"
+            aria-expanded="false"
+            aria-controls="project-switcher-popover"
+            class="flex h-7 max-w-[240px] items-center gap-1.5 rounded-md border border-white/10 bg-white/[0.03] px-2 text-xs font-medium text-slate-100 hover:bg-white/[0.08]"
+          >
+            <svg class="h-3.5 w-3.5 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+            </svg>
+            <span id="project-switcher-label" class="truncate">Memuat proyek...</span>
+            <svg class="h-3 w-3 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
+
+          <div
+            id="project-switcher-popover"
+            role="dialog"
+            aria-label="Pilih atau kelola proyek"
+            class="hidden absolute left-0 top-full z-50 mt-1.5 max-h-96 w-80 overflow-y-auto rounded-lg border border-white/15 bg-[#0f172a] p-2 shadow-xl"
+          ></div>
+        </div>
+
         <span
           id="ws-branch-badge"
-          class="hidden rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] text-emerald-300"
+          title="Branch Git aktif"
+          class="hidden max-w-[120px] shrink-0 items-center gap-1 truncate rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[11px] text-slate-300"
         ></span>
       </div>
 
-      <div class="flex items-center gap-2">
-        <div id="quick-macros-bar" class="hidden items-center gap-1 md:flex"></div>
+      <!-- Right Zone: Quick Macros (lg+), New Window, Refresh, Toggle Terminal, Update -->
+      <div class="flex shrink-0 items-center gap-1.5">
+        <div id="quick-macros-bar" class="hidden items-center gap-1 lg:flex"></div>
+
         <button
-          id="updater-header-badge"
+          id="new-window-btn"
           type="button"
-          title="Pembaruan Darkdev Assistant tersedia"
-          class="hidden rounded-md border border-emerald-400/60 bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/30"
+          title="Buka Window Studio Baru (⌘⇧N)"
+          aria-label="Buka Window Studio Baru"
+          class="icon-btn"
         >
-          Update Tersedia
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect width="14" height="14" x="3" y="3" rx="2" />
+            <path d="M7 21h12a2 2 0 0 0 2-2V7" />
+            <path d="M10 7v6" />
+            <path d="M7 10h6" />
+          </svg>
         </button>
+
         <button
           id="refresh-ws-btn"
           type="button"
-          class="btn-neutral rounded-md px-2.5 py-1 text-[11px]"
+          title="Muat ulang workspace"
+          aria-label="Muat ulang workspace"
+          class="icon-btn"
         >
-          Refresh
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+            <path d="M21 3v6h-6" />
+          </svg>
         </button>
+
         <button
           id="toggle-terminal-btn"
           type="button"
-          class="btn-primary rounded-md px-2.5 py-1 text-[11px]"
+          title="Tampilkan / Sembunyikan Terminal (⌘J)"
+          aria-label="Tampilkan / Sembunyikan Terminal"
+          aria-pressed="true"
+          class="icon-btn relative"
         >
-          Terminal: ON
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="4 17 10 11 4 5" />
+            <line x1="12" x2="20" y1="19" y2="19" />
+          </svg>
+          <span
+            id="toggle-terminal-dot"
+            class="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-emerald-400"
+            aria-hidden="true"
+          ></span>
+        </button>
+
+        <button
+          id="updater-header-badge"
+          type="button"
+          title="Cek pembaruan Darkdev Assistant"
+          aria-label="Cek pembaruan Darkdev Assistant"
+          class="icon-btn relative"
+        >
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 8v8" />
+            <path d="m8.5 12.5 3.5 3.5 3.5-3.5" />
+          </svg>
+          <span
+            id="updater-header-dot"
+            class="hidden absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-emerald-400"
+            aria-hidden="true"
+          ></span>
         </button>
       </div>
     </header>
 
-    <!-- Main Split Layout -->
+    <!-- Main Split Layout: Activity Bar + Collapsible Sidebar + Main Workspace -->
     <div class="flex min-h-0 flex-1 overflow-hidden">
-      <!-- Left Sidebar: File Explorer & Git Status -->
-      <aside class="flex w-64 shrink-0 flex-col border-r border-slate-800 bg-slate-900/50">
-        <div class="flex items-center justify-between border-b border-slate-800 px-2.5 py-2">
-          <span class="text-[10px] font-semibold uppercase tracking-wider text-cyan-300">
-            Workspace Explorer
-          </span>
+      <!-- Vertical Activity Bar (44px) -->
+      <nav
+        aria-label="Navigasi Studio"
+        class="flex w-11 shrink-0 flex-col items-center border-r border-white/10 bg-[#0b1120] py-2"
+      >
+        <div role="tablist" aria-orientation="vertical" class="flex flex-1 flex-col items-center gap-1">
+          <!-- Group 1: Core Workspace -->
+          <button
+            type="button"
+            role="tab"
+            data-tab="editor"
+            aria-selected="true"
+            aria-controls="panel-editor"
+            title="Editor"
+            aria-label="Editor"
+            class="studio-tab studio-tab-active"
+          >
+            <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+              <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+              <path d="m10 13-2 2 2 2" />
+              <path d="m14 17 2-2-2-2" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            data-tab="search"
+            aria-selected="false"
+            aria-controls="panel-search"
+            title="Pencarian Global (⌘⇧F)"
+            aria-label="Pencarian Global"
+            class="studio-tab"
+          >
+            <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            data-tab="diff"
+            aria-selected="false"
+            aria-controls="panel-diff"
+            title="Git & Diff"
+            aria-label="Git & Diff"
+            class="studio-tab"
+          >
+            <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="6" x2="6" y1="3" y2="15" />
+              <circle cx="18" cy="6" r="3" />
+              <circle cx="6" cy="18" r="3" />
+              <path d="M18 9a9 9 0 0 1-9 9" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            data-tab="chat"
+            aria-selected="false"
+            aria-controls="panel-chat"
+            title="AI Workspace Chat"
+            aria-label="AI Workspace Chat"
+            class="studio-tab"
+          >
+            <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            data-tab="squad"
+            aria-selected="false"
+            aria-controls="panel-squad"
+            title="Senior Squad (PM → UI/UX → Architect → Dev → Reviewer → QA)"
+            aria-label="Senior Squad"
+            class="studio-tab"
+          >
+            <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+              <circle cx="9" cy="7" r="4" />
+              <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+              <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+            </svg>
+          </button>
+
+          <div class="my-1 h-px w-6 bg-white/10" role="separator"></div>
+
+          <!-- Group 2: Utilities -->
+          <button
+            type="button"
+            role="tab"
+            data-tab="agentlog"
+            aria-selected="false"
+            aria-controls="panel-agentlog"
+            title="Agent Log"
+            aria-label="Agent Log"
+            class="studio-tab"
+          >
+            <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 6h13" />
+              <path d="M8 12h13" />
+              <path d="M8 18h13" />
+              <path d="M3 6h.01" />
+              <path d="M3 12h.01" />
+              <path d="M3 18h.01" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            data-tab="clipboard"
+            aria-selected="false"
+            aria-controls="panel-clipboard"
+            title="Clipboard"
+            aria-label="Clipboard"
+            class="studio-tab"
+          >
+            <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect width="8" height="4" x="8" y="2" rx="1" />
+              <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            data-tab="macros"
+            aria-selected="false"
+            aria-controls="panel-macros"
+            title="Macros & Shortcuts"
+            aria-label="Macros & Shortcuts"
+            class="studio-tab"
+          >
+            <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
+            </svg>
+          </button>
+
+          <!-- Group 3: Settings (bottom) -->
+          <div class="mt-auto flex flex-col items-center gap-1 pt-2">
+            <div class="mb-1 h-px w-6 bg-white/10" role="separator"></div>
+            <button
+              type="button"
+              role="tab"
+              data-tab="appearance"
+              aria-selected="false"
+              aria-controls="panel-appearance"
+              title="Tema & Skin"
+              aria-label="Tema & Skin"
+              class="studio-tab"
+            >
+              <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="13.5" cy="6.5" r=".5" fill="currentColor" />
+                <circle cx="17.5" cy="10.5" r=".5" fill="currentColor" />
+                <circle cx="8.5" cy="7.5" r=".5" fill="currentColor" />
+                <circle cx="6.5" cy="12.5" r=".5" fill="currentColor" />
+                <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </nav>
+
+      <!-- Collapsible & Resizable Left Sidebar: File Explorer & Git Status -->
+      <aside
+        id="studio-sidebar"
+        style="width: 240px;"
+        class="flex shrink-0 flex-col bg-[#0b1120]/70"
+      >
+        <div class="flex h-9 shrink-0 items-center justify-between border-b border-white/10 px-2.5">
+          <span class="text-xs font-medium text-slate-200">Explorer</span>
           <div class="flex items-center gap-1">
             <button
               id="new-file-btn"
               type="button"
               title="Buat File Baru"
-              class="btn-neutral rounded px-1.5 py-0.5 text-[10px]"
+              aria-label="Buat File Baru"
+              class="flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-white/[0.08] hover:text-slate-100"
             >
-              + File
+              <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+                <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+                <path d="M9 15h6" />
+                <path d="M12 12v6" />
+              </svg>
             </button>
             <button
               id="new-folder-btn"
               type="button"
               title="Buat Folder Baru"
-              class="btn-neutral rounded px-1.5 py-0.5 text-[10px]"
+              aria-label="Buat Folder Baru"
+              class="flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-white/[0.08] hover:text-slate-100"
             >
-              + Dir
+              <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 10v6" />
+                <path d="M9 13h6" />
+                <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
+              </svg>
             </button>
           </div>
         </div>
 
-        <div class="border-b border-slate-800/70 px-2 py-1.5">
+        <div class="border-b border-white/[0.06] px-2 py-1.5">
           <input
             id="explorer-filter"
             type="text"
             autocomplete="off"
             placeholder="Filter file..."
-            class="w-full rounded border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-slate-200 placeholder-slate-500 outline-none focus:border-cyan-500/60"
+            class="w-full rounded border border-white/10 bg-slate-950 px-2 py-1 text-[11px] text-slate-200 placeholder-slate-500 outline-none"
           />
         </div>
 
         <div id="file-tree" class="min-h-0 flex-1 overflow-y-auto p-1.5 font-mono text-[11px]"></div>
 
         <!-- Git Changed Files -->
-        <div class="border-t border-slate-800">
+        <div class="border-t border-white/10">
           <div class="flex items-center justify-between px-2.5 py-1.5">
-            <span class="text-[10px] font-semibold uppercase tracking-wider text-amber-400">
-              Git Changes
-            </span>
+            <span class="text-[11px] font-medium text-slate-300">Perubahan Git</span>
             <button
               id="view-all-diff-btn"
               type="button"
-              class="text-[10px] text-cyan-300 hover:underline"
+              class="text-[11px] text-slate-400 hover:text-slate-100 hover:underline"
             >
-              Full Diff
+              Semua Diff
             </button>
           </div>
           <div id="git-status-list" class="max-h-36 overflow-y-auto px-1.5 pb-2 font-mono text-[11px]"></div>
         </div>
       </aside>
 
+      <!-- Sidebar Resizer (4px) -->
+      <div
+        id="sidebar-resizer"
+        role="separator"
+        aria-orientation="vertical"
+        tabindex="0"
+        aria-label="Ubah lebar sidebar"
+        aria-valuemin="180"
+        aria-valuemax="420"
+        aria-valuenow="240"
+        title="Seret untuk mengubah lebar sidebar (klik ganda untuk reset)"
+      ></div>
+
       <!-- Center & Bottom Stack -->
       <main class="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <!-- View Tabs -->
-        <div class="flex h-10 shrink-0 items-center justify-between border-b border-slate-800 bg-slate-900/90 px-2">
-          <div class="flex items-center gap-1.5">
-            <button
-              type="button"
-              data-tab="editor"
-              class="studio-tab btn-primary rounded-md px-3 py-1 text-[11px]"
-            >
-              Editor
-            </button>
-            <button
-              type="button"
-              data-tab="search"
-              title="Pencarian Global Workspace (Cmd/Ctrl+Shift+F)"
-              class="studio-tab btn-neutral rounded-md px-3 py-1 text-[11px]"
-            >
-              Search
-            </button>
-            <button
-              type="button"
-              data-tab="diff"
-              class="studio-tab btn-neutral rounded-md px-3 py-1 text-[11px]"
-            >
-              Git &amp; Diff
-            </button>
-            <button
-              type="button"
-              data-tab="chat"
-              class="studio-tab btn-neutral rounded-md px-3 py-1 text-[11px]"
-            >
-              AI Workspace Chat
-            </button>
-            <button
-              type="button"
-              data-tab="agentlog"
-              class="studio-tab btn-neutral rounded-md px-3 py-1 text-[11px]"
-            >
-              Agent Log
-            </button>
-            <button
-              type="button"
-              data-tab="clipboard"
-              class="studio-tab btn-neutral rounded-md px-3 py-1 text-[11px]"
-            >
-              Clipboard
-            </button>
-            <button
-              type="button"
-              data-tab="macros"
-              class="studio-tab btn-neutral rounded-md px-3 py-1 text-[11px]"
-            >
-              Macros &amp; Shortcuts
-            </button>
-            <button
-              type="button"
-              data-tab="appearance"
-              class="studio-tab btn-neutral rounded-md px-3 py-1 text-[11px]"
-            >
-              Tema &amp; Skin
-            </button>
-          </div>
-          <div id="studio-toast" class="max-w-[320px] truncate text-[11px] font-medium text-cyan-300"></div>
-        </div>
-
         <!-- Tab Panels -->
         <div class="relative min-h-0 flex-1 overflow-hidden">
           <!-- 1. Editor Panel -->
@@ -338,102 +605,129 @@
             <!-- Open File Tabs -->
             <div
               id="editor-tabs"
-              class="flex min-h-[30px] shrink-0 items-center gap-1 overflow-x-auto border-b border-slate-800 bg-slate-950/90 px-2 py-1"
+              class="flex h-8 shrink-0 items-center gap-1 overflow-x-auto border-b border-slate-800 bg-slate-950/90 px-2"
             >
               <span class="text-[10px] text-slate-500">Belum ada file terbuka</span>
             </div>
 
-            <!-- Editor Action Toolbar -->
-            <div class="flex flex-wrap items-center justify-between gap-1.5 border-b border-slate-800 bg-slate-900/60 px-3 py-1.5">
-              <div class="flex min-w-0 items-center gap-2">
+            <!-- Editor Action Toolbar (ponytail: inline SVG minimal tanpa library ikon eksternal) -->
+            <div class="flex min-h-[36px] shrink-0 flex-nowrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/60 px-3 py-1">
+              <div class="flex min-w-0 flex-1 items-center gap-2">
                 <span id="editor-file-path" class="truncate font-mono text-[11px] font-medium text-slate-100">
                   Pilih file dari sidebar untuk mulai mengedit
                 </span>
-                <span id="editor-dirty-dot" class="hidden h-2 w-2 rounded-full bg-amber-400" title="Belum disimpan"></span>
+                <span id="editor-dirty-dot" class="hidden h-2 w-2 shrink-0 rounded-full bg-amber-400" title="Belum disimpan"></span>
               </div>
-              <div class="flex flex-wrap items-center gap-1.5">
+              <div class="flex shrink-0 items-center gap-1">
+                <!-- Grup 1: View -->
                 <button
                   id="editor-find-btn"
                   type="button"
-                  title="Cari & Ganti (Cmd/Ctrl+F)"
-                  class="btn-neutral rounded px-2 py-0.5 text-[11px]"
+                  aria-label="Cari & Ganti (⌘F)"
+                  aria-pressed="false"
+                  title="Cari & Ganti (⌘F)"
+                  class="btn-neutral inline-flex h-7 w-7 items-center justify-center rounded"
                 >
-                  Cari
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
                 </button>
                 <button
                   id="editor-wrap-btn"
                   type="button"
-                  title="Toggle Word Wrap"
-                  class="btn-neutral rounded px-2 py-0.5 text-[11px]"
+                  aria-label="Toggle Word Wrap"
+                  aria-pressed="false"
+                  title="Word Wrap: Nonaktif"
+                  class="btn-neutral inline-flex h-7 w-7 items-center justify-center rounded"
                 >
-                  Wrap: OFF
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M3 12h15a3 3 0 1 1 0 6h-4"/><path d="m16 16-2 2 2 2"/><path d="M3 18h7"/></svg>
                 </button>
                 <button
                   id="editor-preview-btn"
                   type="button"
-                  title="Live Preview Markdown berdampingan"
-                  class="btn-neutral rounded px-2 py-0.5 text-[11px]"
+                  aria-label="Live Preview Markdown"
+                  aria-pressed="false"
+                  title="Live Preview Markdown"
+                  class="btn-neutral inline-flex h-7 w-7 items-center justify-center rounded"
                 >
-                  Preview MD
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
                 </button>
                 <button
                   id="editor-split-btn"
                   type="button"
-                  title="Pin file aktif ke panel kanan (Split Editor)"
-                  class="btn-neutral rounded px-2 py-0.5 text-[11px]"
+                  aria-label="Split Editor"
+                  aria-pressed="false"
+                  title="Split View (Pin Panel Kanan)"
+                  class="btn-neutral inline-flex h-7 w-7 items-center justify-center rounded"
                 >
-                  Split View
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg>
                 </button>
+                <span class="mx-1 h-4 w-px bg-slate-800" aria-hidden="true"></span>
+                <!-- Grup 2: File -->
                 <button
                   id="editor-reload-btn"
                   type="button"
+                  aria-label="Muat ulang dari disk"
                   title="Muat ulang dari disk"
-                  class="btn-neutral rounded px-2 py-0.5 text-[11px]"
+                  class="btn-neutral inline-flex h-7 w-7 items-center justify-center rounded"
                 >
-                  Reload
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
                 </button>
                 <button
                   id="editor-rename-btn"
                   type="button"
-                  class="btn-neutral rounded px-2 py-0.5 text-[11px]"
+                  aria-label="Ubah nama file"
+                  title="Ubah nama / pindah file"
+                  class="btn-neutral inline-flex h-7 w-7 items-center justify-center rounded"
                 >
-                  Rename
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
                 </button>
                 <button
                   id="editor-diff-btn"
                   type="button"
-                  class="btn-neutral rounded px-2 py-0.5 text-[11px]"
+                  aria-label="Lihat perubahan (Git Diff)"
+                  title="Lihat perubahan (Git Diff)"
+                  class="btn-neutral inline-flex h-7 w-7 items-center justify-center rounded"
                 >
-                  Diff
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5V18a2 2 0 0 0 2 2h4"/><path d="M13 6h3a2 2 0 0 1 2 2v7.5"/></svg>
                 </button>
+                <span class="mx-1 h-4 w-px bg-slate-800" aria-hidden="true"></span>
+                <!-- Grup 3: AI -->
                 <button
                   id="editor-ask-ai-btn"
                   type="button"
-                  class="btn-accent rounded px-2 py-0.5 text-[11px]"
+                  title="Tanya AI tentang file ini"
+                  class="btn-neutral inline-flex h-7 items-center gap-1 rounded px-2 text-[11px]"
                 >
-                  Tanya AI
+                  <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></svg>
+                  <span>Tanya AI</span>
                 </button>
                 <button
                   id="editor-refactor-btn"
                   type="button"
-                  title="AI Inline Refactor & Apply Code (seleksi atau seluruh file)"
-                  class="btn-accent rounded px-2 py-0.5 text-[11px]"
+                  title="AI Inline Refactor (seleksi atau seluruh file)"
+                  class="btn-neutral inline-flex h-7 items-center gap-1 rounded px-2 text-[11px]"
                 >
-                  AI Refactor
+                  <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg>
+                  <span>Refactor</span>
                 </button>
+                <span class="mx-1 h-4 w-px bg-slate-800" aria-hidden="true"></span>
+                <!-- Grup 4: Commit -->
                 <button
                   id="editor-save-btn"
                   type="button"
-                  class="btn-primary rounded px-2.5 py-0.5 text-[11px]"
+                  title="Simpan file (⌘S)"
+                  class="btn-primary inline-flex h-7 items-center gap-1 rounded px-2.5 text-[11px]"
                 >
-                  Simpan
+                  <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></svg>
+                  <span>Simpan</span>
                 </button>
                 <button
                   id="editor-delete-btn"
                   type="button"
-                  class="btn-danger rounded px-2 py-0.5 text-[11px]"
+                  aria-label="Hapus file"
+                  title="Hapus file"
+                  class="btn-neutral inline-flex h-7 w-7 items-center justify-center rounded hover:!border-rose-500/70 hover:!bg-rose-950/70 hover:!text-rose-200"
                 >
-                  Hapus
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
                 </button>
               </div>
             </div>
@@ -609,10 +903,10 @@
                   placeholder="Pesan commit (contoh: feat: tambah global search)..."
                   class="min-w-[240px] flex-1 rounded border border-slate-600 bg-slate-950 px-2.5 py-1 text-xs text-white outline-none focus:border-cyan-400"
                 />
-                <button id="git-ai-review-btn" type="button" class="btn-accent rounded px-2.5 py-1 text-[11px]">
+                <button id="git-ai-review-btn" type="button" class="btn-neutral rounded px-2.5 py-1 text-[11px]">
                   AI Review Diff
                 </button>
-                <button id="git-ai-msg-btn" type="button" class="btn-accent rounded px-2.5 py-1 text-[11px]">
+                <button id="git-ai-msg-btn" type="button" class="btn-neutral rounded px-2.5 py-1 text-[11px]">
                   AI Commit Msg
                 </button>
                 <button id="git-commit-btn" type="submit" class="btn-primary rounded px-3 py-1 text-[11px]">
@@ -1086,7 +1380,7 @@
                       System Update (Auto-Updater)
                     </h2>
                     <p id="settings-updater-meta" class="font-mono text-[11px] text-slate-400">
-                      Versi terpasang: v0.1.1
+                      Versi terpasang: v0.1.2
                     </p>
                   </div>
                   <button
@@ -1114,6 +1408,191 @@
               </div>
             </div>
           </section>
+
+          <!-- 6. Senior Squad Multi-Role Pipeline (PM -> UI/UX -> Architect -> Engineer -> Reviewer -> QA) -->
+          <section id="panel-squad" class="studio-panel hidden h-full flex-col">
+            <!-- Top Session Bar -->
+            <div class="space-y-2 border-b border-slate-800 bg-slate-900/75 px-3 py-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-[11px] font-semibold text-cyan-300">Sesi Squad:</span>
+                  <select
+                    id="squad-session-select"
+                    class="min-w-[200px] max-w-[280px] rounded border border-slate-600 bg-slate-950 px-2 py-1 text-[11px] text-white outline-none focus:border-cyan-400"
+                  >
+                    <option value="">Belum ada sesi...</option>
+                  </select>
+                  <button id="squad-new-toggle-btn" type="button" class="btn-primary rounded px-2.5 py-1 text-[11px]">
+                    + Sesi Baru
+                  </button>
+                  <button id="squad-config-toggle-btn" type="button" class="btn-neutral rounded px-2.5 py-1 text-[11px]">
+                    Skills &amp; Model
+                  </button>
+                  <button id="squad-refresh-btn" type="button" class="btn-neutral rounded px-2 py-1 text-[11px]">
+                    Refresh
+                  </button>
+                </div>
+                <div class="flex items-center gap-2">
+                  <span id="squad-loop-badge" class="hidden rounded border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] text-amber-200"></span>
+                  <button id="squad-stop-btn" type="button" class="btn-danger hidden rounded px-2.5 py-1 text-[11px]">
+                    Stop Squad
+                  </button>
+                </div>
+              </div>
+
+              <!-- Collapsible New Session Form -->
+              <form
+                id="squad-create-form"
+                class="hidden space-y-2 rounded-lg border border-cyan-500/35 bg-slate-950/90 p-2.5"
+              >
+                <div class="grid grid-cols-1 gap-2 md:grid-cols-3">
+                  <input
+                    id="squad-new-title"
+                    type="text"
+                    required
+                    placeholder="Judul fitur / aplikasi (mis. Sistem Autentikasi OAuth)"
+                    class="rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white outline-none focus:border-cyan-400 md:col-span-2"
+                  />
+                  <select
+                    id="squad-new-preset"
+                    class="rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
+                  >
+                    <option value="full">Full Professional Squad (PM → QA)</option>
+                    <option value="backend">Backend / API Squad (Skip UI/UX)</option>
+                    <option value="quick_bugfix">Quick Bugfix (Architect → QA)</option>
+                  </select>
+                </div>
+                <textarea
+                  id="squad-new-brief"
+                  rows="2"
+                  required
+                  placeholder="Jelaskan tujuan, konteks, dan batasan fitur secara singkat..."
+                  class="w-full rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
+                ></textarea>
+                <div class="flex items-center justify-end gap-2">
+                  <button id="squad-new-cancel-btn" type="button" class="btn-neutral rounded px-3 py-1 text-[11px]">
+                    Batal
+                  </button>
+                  <button type="submit" class="btn-success rounded px-3.5 py-1 text-[11px]">
+                    Buat Sesi Squad
+                  </button>
+                </div>
+              </form>
+
+              <!-- Collapsible Skills & Model-per-Role Drawer -->
+              <div
+                id="squad-config-drawer"
+                class="hidden space-y-2 rounded-lg border border-slate-800 bg-slate-950/85 p-2.5 text-[11px]"
+              >
+                <div class="flex items-center justify-between">
+                  <span class="font-semibold text-cyan-300">Agent Skills Terdeteksi (.agents/ &amp; Global)</span>
+                  <span id="squad-skills-count" class="font-mono text-[10px] text-slate-400">0 skill</span>
+                </div>
+                <div id="squad-skills-list" class="flex flex-wrap gap-1.5"></div>
+                <p class="text-[10px] text-slate-400">
+                  Tip: Pasang skill tambahan opsional via <code class="text-cyan-300">npx skills add obra/superpowers</code> &amp; <code class="text-cyan-300">npx skills add cloudflare/security-audit-skill</code>.
+                </p>
+              </div>
+
+              <!-- 6-Role Pipeline Stepper -->
+              <div id="squad-stepper" class="grid grid-cols-2 gap-1.5 md:grid-cols-6"></div>
+            </div>
+
+            <!-- 2-Column Workspace: Left Artifact/Decisions/Issues | Right Live Stream & Cross-Role Chat -->
+            <div class="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-12">
+              <!-- Left Column (7 cols): Artifact Viewer & Shared Board -->
+              <div class="flex min-h-0 flex-col border-r border-slate-800 bg-slate-950 lg:col-span-7">
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/60 px-3 py-1.5">
+                  <div class="flex items-center gap-1.5">
+                    <button type="button" data-squad-view="artifact" class="squad-view-btn btn-primary rounded px-2 py-0.5 text-[10px]">
+                      Artefak Peran
+                    </button>
+                    <button type="button" data-squad-view="decisions" class="squad-view-btn btn-neutral rounded px-2 py-0.5 text-[10px]">
+                      Decisions
+                    </button>
+                    <button type="button" data-squad-view="issues" class="squad-view-btn btn-neutral rounded px-2 py-0.5 text-[10px]">
+                      Issues
+                    </button>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <button id="squad-open-editor-btn" type="button" disabled class="btn-neutral rounded px-2 py-0.5 text-[10px]">
+                      Buka di Editor
+                    </button>
+                    <button id="squad-run-stage-btn" type="button" disabled class="btn-primary rounded px-2.5 py-0.5 text-[10px]">
+                      Jalankan Peran
+                    </button>
+                    <button id="squad-approve-stage-btn" type="button" disabled class="btn-success rounded px-2.5 py-0.5 text-[10px]">
+                      Approve &amp; Lanjut
+                    </button>
+                  </div>
+                </div>
+                <div
+                  id="squad-viewer-body"
+                  class="min-h-0 flex-1 overflow-y-auto p-3 text-xs leading-relaxed text-slate-200"
+                >
+                  <p class="text-slate-400">Buat atau pilih sesi Senior Squad untuk memulai kolaborasi PM → UI/UX → Architect → Engineer → Reviewer → QA.</p>
+                </div>
+              </div>
+
+              <!-- Right Column (5 cols): Live Chat & Cross-Role @mention -->
+              <div class="flex min-h-0 flex-col bg-slate-950/90 lg:col-span-5">
+                <div class="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/60 px-3">
+                  <span id="squad-active-role-label" class="truncate text-xs font-semibold text-slate-100">
+                    Diskusi &amp; Aktivitas Squad
+                  </span>
+                  <span id="squad-stream-status" class="shrink-0 font-mono text-[11px] text-slate-400">
+                    Idle
+                  </span>
+                </div>
+                <div class="border-b border-slate-800 bg-slate-900/40 px-3 py-2">
+                  <input
+                    id="squad-stage-instruction"
+                    type="text"
+                    autocomplete="off"
+                    aria-label="Instruksi tambahan opsional untuk eksekusi stage"
+                    placeholder="Instruksi tambahan opsional sebelum klik 'Jalankan Peran'..."
+                    class="h-8 w-full rounded border border-slate-700 bg-slate-950 px-2 text-xs text-slate-100 outline-none focus:border-cyan-400"
+                  />
+                </div>
+                <div
+                  id="squad-stream-body"
+                  role="log"
+                  aria-live="polite"
+                  aria-relevant="additions text"
+                  aria-label="Riwayat percakapan dan aktivitas Senior Squad"
+                  class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 text-xs leading-5 text-slate-100"
+                >
+                  <p class="text-slate-400">Pilih atau buat sesi Senior Squad untuk memulai diskusi lintas peran.</p>
+                </div>
+                <!-- ponytail: single-line text input retained for fast Enter submit with @mention prefix parsing -->
+                <form id="squad-ask-form" class="flex items-center gap-2 border-t border-slate-800 bg-slate-900/70 p-2">
+                  <select
+                    id="squad-ask-role"
+                    aria-label="Pilih peran tujuan"
+                    class="h-8 rounded border border-slate-700 bg-slate-950 px-2 font-mono text-[11px] text-slate-200 outline-none focus:border-cyan-400"
+                  >
+                    <option value="pm">@pm</option>
+                    <option value="ui_ux">@ui_ux</option>
+                    <option value="architect">@architect</option>
+                    <option value="engineer">@engineer</option>
+                    <option value="reviewer">@reviewer</option>
+                    <option value="qa">@qa</option>
+                  </select>
+                  <input
+                    id="squad-ask-input"
+                    type="text"
+                    autocomplete="off"
+                    aria-label="Pertanyaan atau klarifikasi untuk peran Squad"
+                    placeholder="Tanya @pm... (bisa ketik @role di awal pesan)"
+                    class="h-8 min-w-0 flex-1 rounded border border-slate-700 bg-slate-950 px-2 text-xs text-slate-100 outline-none focus:border-cyan-400"
+                  />
+                  <button id="squad-ask-btn" type="submit" class="btn-primary h-8 shrink-0 rounded px-3 text-xs">
+                    Tanya
+                  </button>
+                </form>
+              </div>
+            </div>
+          </section>
         </div>
 
         <!-- Draggable Resize Handle (Editor <-> Terminal) -->
@@ -1125,36 +1604,55 @@
           style="height: 200px;"
           class="flex shrink-0 flex-col bg-slate-950"
         >
-          <div class="flex items-center justify-between border-b border-slate-800 bg-slate-900/80 px-3 py-1">
-            <div class="flex items-center gap-2">
-              <span class="text-[10px] font-semibold uppercase tracking-wider text-cyan-400">
-                Interactive Terminal
+          <div class="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#0b1120] px-2.5">
+            <div class="flex min-w-0 items-center gap-2">
+              <span class="shrink-0 text-[11px] font-medium text-slate-200">
+                Terminal
               </span>
-              <span id="terminal-status-badge" class="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
-                Idle
+              <span id="terminal-status-badge" class="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+                Nonaktif
               </span>
+              <span
+                id="terminal-cwd-label"
+                class="hidden min-w-0 truncate font-mono text-[10px] text-slate-500 sm:inline"
+              ></span>
             </div>
-            <div class="flex items-center gap-1.5">
+            <div class="flex shrink-0 items-center gap-1">
               <button
                 id="term-start-btn"
                 type="button"
-                class="btn-success rounded px-2 py-0.5 text-[10px]"
+                title="Mulai / Mulai Ulang Terminal"
+                aria-label="Mulai atau Mulai Ulang Terminal"
+                class="flex h-6 w-6 items-center justify-center rounded text-emerald-300 hover:bg-white/[0.08]"
               >
-                Start / Restart
+                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                  <path d="M21 3v6h-6" />
+                </svg>
               </button>
               <button
                 id="term-stop-btn"
                 type="button"
-                class="btn-danger rounded px-2 py-0.5 text-[10px]"
+                title="Hentikan Terminal"
+                aria-label="Hentikan Terminal"
+                class="flex h-6 w-6 items-center justify-center rounded text-rose-300 hover:bg-white/[0.08]"
               >
-                Stop
+                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect width="12" height="12" x="6" y="6" rx="1.5" />
+                </svg>
               </button>
               <button
                 id="term-clear-btn"
                 type="button"
-                class="btn-neutral rounded px-2 py-0.5 text-[10px]"
+                title="Bersihkan Output Terminal"
+                aria-label="Bersihkan Output Terminal"
+                class="flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-white/[0.08] hover:text-slate-100"
               >
-                Clear
+                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 6h18" />
+                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+                  <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                </svg>
               </button>
             </div>
           </div>
@@ -1187,12 +1685,15 @@
     <!-- Custom In-Page Modal (replaces native window.prompt / window.confirm for macOS WKWebView compatibility) -->
     <div
       id="studio-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="studio-modal-title"
       style="display: none;"
       class="fixed inset-0 z-50 items-center justify-center bg-slate-950/80"
     >
       <form
         id="studio-modal-form"
-        class="w-full max-w-md space-y-3 rounded-xl border border-cyan-500/40 bg-slate-900 p-4 shadow-2xl shadow-cyan-500/15"
+        class="w-full max-w-md space-y-3 rounded-xl border border-slate-700/80 bg-slate-900 p-4 shadow-xl shadow-black/50"
       >
         <div class="flex items-center justify-between gap-2">
           <h3 id="studio-modal-title" class="text-sm font-semibold text-cyan-200">Konfirmasi</h3>
@@ -1235,13 +1736,16 @@
     <!-- AI Inline Refactor & Apply Modal -->
     <div
       id="refactor-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="refactor-modal-title"
       style="display: none;"
       class="fixed inset-0 z-50 items-center justify-center bg-slate-950/85 p-4"
     >
-      <div class="flex max-h-[88vh] w-full max-w-4xl flex-col space-y-3 rounded-xl border border-fuchsia-500/50 bg-slate-900 p-4 shadow-2xl">
+      <div class="flex max-h-[88vh] w-full max-w-4xl flex-col space-y-3 rounded-xl border border-slate-700/80 bg-slate-900 p-4 shadow-xl shadow-black/50">
         <div class="flex items-center justify-between">
           <div>
-            <h3 class="text-sm font-semibold text-fuchsia-200">AI Inline Refactor &amp; Apply</h3>
+            <h3 id="refactor-modal-title" class="text-sm font-semibold text-slate-100">AI Inline Refactor &amp; Apply</h3>
             <p id="refactor-scope-label" class="font-mono text-[11px] text-slate-400"></p>
           </div>
           <button id="refactor-close-btn" type="button" class="btn-neutral rounded px-2.5 py-1 text-[11px]">
@@ -1255,9 +1759,9 @@
             type="text"
             autocomplete="off"
             placeholder="Instruksi refactor (mis. rapikan error handling, ubah ke async/await, tambahkan tipe)..."
-            class="flex-1 rounded-lg border border-slate-600 bg-slate-950 px-3 py-1.5 text-xs text-white outline-none focus:border-fuchsia-400"
+            class="flex-1 rounded-lg border border-slate-600 bg-slate-950 px-3 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
           />
-          <button id="refactor-generate-btn" type="submit" class="btn-accent shrink-0 rounded-lg px-3.5 py-1.5 text-xs">
+          <button id="refactor-generate-btn" type="submit" class="btn-primary shrink-0 rounded-lg px-3.5 py-1.5 text-xs">
             Generate
           </button>
         </form>
@@ -1291,13 +1795,16 @@
     <!-- System Update Modal -->
     <div
       id="updater-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="updater-modal-title"
       style="display: none;"
       class="fixed inset-0 z-50 items-center justify-center bg-slate-950/85 p-4"
     >
-      <div class="flex max-h-[85vh] w-full max-w-lg flex-col space-y-3 rounded-xl border border-cyan-500/40 bg-slate-900 p-4 shadow-2xl shadow-cyan-500/15">
+      <div class="flex max-h-[85vh] w-full max-w-lg flex-col space-y-3 rounded-xl border border-slate-700/80 bg-slate-900 p-4 shadow-xl shadow-black/50">
         <div class="flex items-start justify-between gap-2">
           <div>
-            <h3 class="text-sm font-semibold text-cyan-200">Pembaruan Darkdev Assistant</h3>
+            <h3 id="updater-modal-title" class="text-sm font-semibold text-slate-100">Pembaruan Darkdev Assistant</h3>
             <p id="updater-version-line" class="font-mono text-[11px] text-slate-400">v0.1.1</p>
           </div>
           <button id="updater-close-btn" type="button" class="btn-neutral rounded px-2 py-0.5 text-[11px]">
@@ -1305,7 +1812,7 @@
           </button>
         </div>
 
-        <p id="updater-status-text" class="text-xs text-slate-200">Siap memeriksa pembaruan.</p>
+        <p id="updater-status-text" aria-live="polite" class="text-xs text-slate-200">Siap memeriksa pembaruan.</p>
 
         <div id="updater-progress-wrap" class="hidden space-y-1">
           <div class="h-2 w-full overflow-hidden rounded-full bg-slate-800">
@@ -1365,6 +1872,14 @@
         </div>
       </div>
     </div>
+
+    <!-- Floating Non-Blocking Toast -->
+    <div
+      id="studio-toast"
+      role="status"
+      aria-live="polite"
+      class="pointer-events-none fixed bottom-3 right-3 z-40 hidden max-w-[360px] truncate rounded-md border border-white/15 bg-[#0f172a] px-3 py-1.5 text-[11px] font-medium text-slate-100 shadow-lg"
+    ></div>
 
     <script type="module" src="./studio.ts"></script>
   </body>

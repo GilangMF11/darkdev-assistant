@@ -560,7 +560,7 @@ export async function setupChatEvents(): Promise<void> {
   let approvalQueue: Promise<void> = Promise.resolve();
   await listen<ApprovalRequestPayload>(EVENT_AGENT_APPROVAL, (event) => {
     const req = event.payload;
-    if (req.targetWindow && req.targetWindow !== "studio") {
+    if (req.targetWindow && req.targetWindow !== studioState.currentWindowLabel) {
       return;
     }
     approvalQueue = approvalQueue.then(async () => {

@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Darkdev Assistant",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "identifier": "com.darkdev.assistant",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -55,7 +55,10 @@
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDhCMTM0QkQ2MzIzOUM0RjkKUldUNXhEa3kxa3NUaTNIUDZYSzVsa2UzOWJIOStDRE9TNWZtV3ZxTkpSWE53UEZ2SktBdHBnd3cK",
       "endpoints": [
         "https://github.com/GilangMF11/darkdev-assistant/releases/latest/download/latest.json"
-      ]
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }
