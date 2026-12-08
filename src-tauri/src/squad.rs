@@ -25,8 +25,26 @@ pub fn is_cancel_requested() -> bool {
     SQUAD_CANCEL_FLAG.load(Ordering::SeqCst)
 }
 
-/// Maximum automatic Reviewer/QA → Engineer revision loops before escalating to user.
-pub const MAX_AUTO_LOOPS: u8 = 3;
+/// Default and bounded automatic revision loops (backward handoffs) before escalating to user.
+pub const DEFAULT_MAX_REVISION_LOOPS: u8 = 5;
+pub const MIN_REVISION_LOOPS: u8 = 1;
+pub const MAX_REVISION_LOOPS: u8 = 10;
+
+pub fn clamp_max_revision_loops(value: u8) -> u8 {
+    value.clamp(MIN_REVISION_LOOPS, MAX_REVISION_LOOPS)
+}
+
+fn default_max_revision_loops() -> u8 {
+    DEFAULT_MAX_REVISION_LOOPS
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum HandoffMode {
+    #[default]
+    Auto,
+    ManualGate,
+}
 
 /// Character budget for injected `SKILL.md` contents per role execution.
 const MAX_SKILL_INJECTION_CHARS: usize = 12_000;
@@ -198,8 +216,22 @@ pub struct SquadBoard {
     pub role_skills: HashMap<String, Vec<String>>,
     #[serde(default)]
     pub auto_loop_count: u8,
+    #[serde(default)]
+    pub handoff_mode: HandoffMode,
+    #[serde(default = "default_max_revision_loops")]
+    pub max_revision_loops: u8,
     pub created_at: String,
     pub updated_at: String,
+}
+
+impl SquadBoard {
+    pub fn effective_max_loops(&self) -> u8 {
+        clamp_max_revision_loops(if self.max_revision_loops == 0 {
+            DEFAULT_MAX_REVISION_LOOPS
+        } else {
+            self.max_revision_loops
+        })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -219,6 +251,10 @@ pub struct SquadHandoffInfo {
     pub reason: String,
     pub issue_id: String,
     pub loop_count: u8,
+    #[serde(default)]
+    pub is_revision: bool,
+    #[serde(default = "default_max_revision_loops")]
+    pub max_loops: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engineer_output: Option<String>,
 }
@@ -262,6 +298,10 @@ pub struct SquadStreamPayload {
     pub from_role: Option<SquadRole>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loop_count: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direction: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_loops: Option<u8>,
 }
 
 /// Normalizes a feature title/slug into a safe directory name (`a-z0-9-`).
@@ -342,6 +382,8 @@ pub fn create_session(
     preset: SquadPreset,
     role_models: Option<HashMap<String, String>>,
     role_skills: Option<HashMap<String, Vec<String>>>,
+    handoff_mode: Option<HandoffMode>,
+    max_revision_loops: Option<u8>,
 ) -> Result<SquadBoard, String> {
     let title_trimmed = title.trim();
     if title_trimmed.is_empty() {
@@ -376,6 +418,10 @@ pub fn create_session(
         role_models: role_models.unwrap_or_default(),
         role_skills: role_skills.unwrap_or_else(default_role_skills_map),
         auto_loop_count: 0,
+        handoff_mode: handoff_mode.unwrap_or_default(),
+        max_revision_loops: clamp_max_revision_loops(
+            max_revision_loops.unwrap_or(DEFAULT_MAX_REVISION_LOOPS),
+        ),
         created_at: now.clone(),
         updated_at: now,
     };
@@ -545,6 +591,45 @@ pub fn approve_stage(
         board.active_stage = next_role;
     }
     board.updated_at = now;
+    save_board(&dir, &board)?;
+
+    if let Some(app_handle) = app {
+        if let Some(label) = target_window {
+            let _ = app_handle.emit_to(label, EVENT_SQUAD_UPDATE, board.clone());
+        } else {
+            let _ = app_handle.emit(EVENT_SQUAD_UPDATE, board.clone());
+        }
+    }
+    Ok(board)
+}
+
+pub fn update_session_settings(
+    app: Option<&AppHandle>,
+    target_window: Option<&str>,
+    workspace: &Path,
+    slug: &str,
+    handoff_mode: Option<HandoffMode>,
+    max_revision_loops: Option<u8>,
+    reset_loop_count: Option<bool>,
+) -> Result<SquadBoard, String> {
+    let dir = session_dir(workspace, slug)?;
+    let mut board = load_board(&dir)?;
+    if SquadRole::ALL
+        .iter()
+        .any(|&r| is_stage_actively_running(&board.slug, r))
+    {
+        return Err("Pengaturan sesi tidak dapat diubah saat tahap sedang berjalan.".to_string());
+    }
+    if let Some(mode) = handoff_mode {
+        board.handoff_mode = mode;
+    }
+    if let Some(max_loops) = max_revision_loops {
+        board.max_revision_loops = clamp_max_revision_loops(max_loops);
+    }
+    if reset_loop_count == Some(true) {
+        board.auto_loop_count = 0;
+    }
+    board.updated_at = Utc::now().to_rfc3339();
     save_board(&dir, &board)?;
 
     if let Some(app_handle) = app {
@@ -970,10 +1055,12 @@ fn rollback_running_stage(
     board: &mut SquadBoard,
     role: SquadRole,
     rollback_status: StageStatus,
+    rollback_verdict: Option<String>,
 ) {
     let now = Utc::now().to_rfc3339();
     if let Some(stage) = board.stages.iter_mut().find(|s| s.role == role) {
         stage.status = rollback_status;
+        stage.verdict = rollback_verdict;
         stage.updated_at = Some(now.clone());
     }
     board.updated_at = now;
@@ -990,12 +1077,100 @@ fn rollback_running_stage(
             kind: Some("stage".to_string()),
             from_role: None,
             loop_count: None,
+            direction: None,
+            max_loops: None,
         },
     );
 }
 
-/// Records an open issue to `issues.json` and advances `auto_loop_count` up to `MAX_AUTO_LOOPS`.
-/// Returns `Ok(None)` when the hard loop cap (`3/3`) has already been reached.
+fn next_non_skipped_role(board: &SquadBoard, after: SquadRole) -> Option<SquadRole> {
+    board
+        .stages
+        .iter()
+        .find(|s| s.role.order() > after.order() && s.status != StageStatus::Skipped)
+        .map(|s| s.role)
+}
+
+/// Invalidates target role, reporting role, and all affected downstream stages on backward revision.
+fn invalidate_for_backward_handoff(
+    board: &mut SquadBoard,
+    from_role: SquadRole,
+    to_role: SquadRole,
+    now: &str,
+) {
+    invalidate_downstream_stages(board, to_role, now);
+    for stage in &mut board.stages {
+        if stage.status != StageStatus::Skipped && (stage.role == to_role || stage.role == from_role)
+        {
+            stage.status = StageStatus::ChangesRequested;
+            stage.verdict = None;
+            stage.updated_at = Some(now.to_string());
+        }
+    }
+}
+
+/// Invalidates all non-skipped downstream stages when an already-approved stage is re-run.
+fn invalidate_downstream_stages(board: &mut SquadBoard, from_role: SquadRole, now: &str) {
+    for stage in &mut board.stages {
+        if stage.status == StageStatus::Skipped {
+            continue;
+        }
+        if stage.role.order() > from_role.order()
+            && matches!(
+                stage.status,
+                StageStatus::Approved
+                    | StageStatus::WaitingApproval
+                    | StageStatus::ChangesRequested
+            )
+        {
+            stage.status = StageStatus::Pending;
+            stage.verdict = None;
+            stage.updated_at = Some(now.to_string());
+        }
+    }
+}
+
+/// Marks open issues reported by `reporter` as `resolved` after verification passes.
+fn resolve_issues_for_reporter(dir: &Path, reporter: SquadRole) -> Result<usize, String> {
+    let mut issues = load_issues(dir);
+    let mut resolved = 0usize;
+    for issue in &mut issues {
+        if issue.reporter_role == reporter && issue.status == "open" {
+            issue.status = "resolved".to_string();
+            resolved += 1;
+        }
+    }
+    if resolved > 0 {
+        save_issues(dir, &issues)?;
+    }
+    Ok(resolved)
+}
+
+/// Advances pipeline forward without consuming revision loop quota or writing fake issues.
+fn apply_forward_handoff(
+    dir: &Path,
+    board: &mut SquadBoard,
+    from_role: SquadRole,
+    to_role: SquadRole,
+    now: &str,
+) -> Result<(), String> {
+    if let Some(stage) = board.stages.iter_mut().find(|s| s.role == from_role) {
+        if !matches!(
+            stage.status,
+            StageStatus::Skipped | StageStatus::ChangesRequested
+        ) {
+            stage.status = StageStatus::Approved;
+            stage.updated_at = Some(now.to_string());
+        }
+    }
+    board.active_stage = to_role;
+    board.updated_at = now.to_string();
+    save_board(dir, board)
+}
+
+/// Records an open revision issue to `issues.json`, invalidates affected stages, and advances
+/// `auto_loop_count` up to `board.effective_max_loops()`.
+/// Returns `Ok(None)` when the revision loop cap has already been reached.
 fn record_handoff_issue(
     dir: &Path,
     board: &mut SquadBoard,
@@ -1019,32 +1194,17 @@ fn record_handoff_issue(
     issues.push(issue.clone());
     save_issues(dir, &issues)?;
 
-    if board.auto_loop_count >= MAX_AUTO_LOOPS {
-        board.updated_at = now.to_string();
+    invalidate_for_backward_handoff(board, from_role, to_role, now);
+    board.active_stage = to_role;
+    board.updated_at = now.to_string();
+
+    let max_loops = board.effective_max_loops();
+    if board.auto_loop_count >= max_loops {
         save_board(dir, board)?;
         return Ok(None);
     }
 
     board.auto_loop_count = board.auto_loop_count.saturating_add(1);
-    // Forward handoff (e.g. PM -> Architect, Architect -> Engineer, Engineer -> Reviewer)
-    // means the handing-off role completed its work and should be marked Approved, not left Pending.
-    if to_role.order() > from_role.order() {
-        if let Some(stage) = board.stages.iter_mut().find(|s| s.role == from_role) {
-            if !matches!(stage.status, StageStatus::Skipped | StageStatus::ChangesRequested) {
-                stage.status = StageStatus::Approved;
-                stage.updated_at = Some(now.to_string());
-            }
-        }
-    } else if to_role.order() < from_role.order() {
-        if let Some(stage) = board.stages.iter_mut().find(|s| s.role == from_role) {
-            if matches!(stage.status, StageStatus::Pending | StageStatus::WaitingApproval) {
-                stage.status = StageStatus::ChangesRequested;
-                stage.updated_at = Some(now.to_string());
-            }
-        }
-    }
-    board.active_stage = to_role;
-    board.updated_at = now.to_string();
     save_board(dir, board)?;
     Ok(Some((issue, board.auto_loop_count)))
 }
@@ -1099,12 +1259,12 @@ async fn execute_single_stage(
     extra_instruction: Option<&str>,
 ) -> Result<(String, Option<String>, StageStatus), String> {
     let now = Utc::now().to_rfc3339();
-    let prev_status = board
+    let (prev_status, prev_verdict) = board
         .stages
         .iter()
         .find(|s| s.role == role)
-        .map(|s| s.status)
-        .unwrap_or(StageStatus::Pending);
+        .map(|s| (s.status, s.verdict.clone()))
+        .unwrap_or((StageStatus::Pending, None));
     let rollback_status = if prev_status == StageStatus::Running {
         StageStatus::Pending
     } else {
@@ -1114,6 +1274,7 @@ async fn execute_single_stage(
     let _active_guard = ActiveStageGuard::enter(&board.slug, role);
     if let Some(stage) = board.stages.iter_mut().find(|s| s.role == role) {
         stage.status = StageStatus::Running;
+        stage.verdict = None;
         stage.updated_at = Some(now.clone());
     }
     board.active_stage = role;
@@ -1124,7 +1285,15 @@ async fn execute_single_stage(
     let context_pack = match build_role_context_pack(workspace, board, role, extra_instruction) {
         Ok(ctx) => ctx,
         Err(err) => {
-            rollback_running_stage(app, target_window, dir, board, role, rollback_status);
+            rollback_running_stage(
+                app,
+                target_window,
+                dir,
+                board,
+                role,
+                rollback_status,
+                prev_verdict,
+            );
             return Err(err);
         }
     };
@@ -1161,6 +1330,8 @@ async fn execute_single_stage(
                     kind: Some("stage".to_string()),
                     from_role: None,
                     loop_count: None,
+                    direction: None,
+                    max_loops: None,
                 },
             );
             res.answer
@@ -1192,6 +1363,8 @@ async fn execute_single_stage(
                         kind: Some("stage".to_string()),
                         from_role: None,
                         loop_count: None,
+                        direction: None,
+                        max_loops: None,
                     },
                 );
             },
@@ -1209,6 +1382,8 @@ async fn execute_single_stage(
                     kind: Some("stage".to_string()),
                     from_role: None,
                     loop_count: None,
+                    direction: None,
+                    max_loops: None,
                 },
             );
             ans
@@ -1219,13 +1394,29 @@ async fn execute_single_stage(
         Ok(text) => text,
         Err(err) => {
             // ponytail: in-place rollback without a separate state-machine wrapper
-            rollback_running_stage(app, target_window, dir, board, role, rollback_status);
+            rollback_running_stage(
+                app,
+                target_window,
+                dir,
+                board,
+                role,
+                rollback_status,
+                prev_verdict,
+            );
             return Err(err);
         }
     };
 
     if is_cancel_requested() {
-        rollback_running_stage(app, target_window, dir, board, role, rollback_status);
+        rollback_running_stage(
+            app,
+            target_window,
+            dir,
+            board,
+            role,
+            rollback_status,
+            prev_verdict,
+        );
         return Err("Eksekusi Squad dibatalkan oleh pengguna.".to_string());
     }
 
@@ -1233,7 +1424,15 @@ async fn execute_single_stage(
     let output = match persist_stage_artifact(&artifact_path, role, &output, artifact_before_mtime) {
         Ok(saved) => saved,
         Err(err) => {
-            rollback_running_stage(app, target_window, dir, board, role, rollback_status);
+            rollback_running_stage(
+                app,
+                target_window,
+                dir,
+                board,
+                role,
+                rollback_status,
+                prev_verdict,
+            );
             return Err(err);
         }
     };
@@ -1251,13 +1450,18 @@ async fn execute_single_stage(
         _ => StageStatus::WaitingApproval,
     };
 
+    if prev_status == StageStatus::Approved {
+        invalidate_downstream_stages(board, role, &finished_at);
+    }
+
     if let Some(stage) = board.stages.iter_mut().find(|s| s.role == role) {
         stage.status = next_status;
         stage.verdict = verdict.clone();
         stage.updated_at = Some(finished_at.clone());
     }
 
-    // When Reviewer approves or QA passes, mark Engineer as Approved too if it was waiting/revising.
+    // When Reviewer approves or QA passes, mark Engineer as Approved, resolve reporter issues,
+    // and reset revision loop counter for fresh verification cycles.
     if next_status == StageStatus::Approved && matches!(role, SquadRole::Reviewer | SquadRole::Qa) {
         if let Some(eng) = board.stages.iter_mut().find(|s| s.role == SquadRole::Engineer) {
             if matches!(
@@ -1268,6 +1472,11 @@ async fn execute_single_stage(
                 eng.updated_at = Some(finished_at.clone());
             }
         }
+        let _ = resolve_issues_for_reporter(dir, role);
+        // ponytail: single revision loop counter reset on verification pass
+        if board.auto_loop_count > 0 {
+            board.auto_loop_count = 0;
+        }
     }
 
     board.updated_at = finished_at;
@@ -1275,6 +1484,13 @@ async fn execute_single_stage(
     let _ = app.emit_to(target_window, EVENT_SQUAD_UPDATE, board.clone());
 
     Ok((output, verdict, next_status))
+}
+
+fn should_auto_advance_stage(role: SquadRole, status: StageStatus) -> bool {
+    match role {
+        SquadRole::Reviewer | SquadRole::Qa => status == StageStatus::Approved,
+        _ => status != StageStatus::ChangesRequested,
+    }
 }
 
 pub async fn run_stage(
@@ -1290,135 +1506,211 @@ pub async fn run_stage(
     let dir = session_dir(workspace, slug)?;
     let mut board = load_board(&dir)?;
 
-    let (mut output, mut verdict, mut next_status) = execute_single_stage(
-        app,
-        target_window,
-        approval_hub,
-        workspace,
-        &dir,
-        &mut board,
-        role,
-        extra_instruction,
-    )
-    .await?;
-
+    let mut current_role = role;
+    let mut current_instr: Option<String> = extra_instruction.map(str::to_string);
+    let mut pending_reverify_role: Option<SquadRole> = None;
+    let mut last_role = role;
+    let mut last_output = String::new();
+    let mut last_verdict: Option<String> = None;
     let mut handoff: Option<SquadHandoffInfo> = None;
     let mut loop_limit_reached = false;
 
-    // ponytail: iterative closed-loop ping-pong (Reviewer/QA <-> Engineer) capped at MAX_AUTO_LOOPS
-    while next_status == StageStatus::ChangesRequested && !is_cancel_requested() {
-        let now = Utc::now().to_rfc3339();
-        let reason = format!(
-            "{} mengembalikan {} — mengalihkan otomatis ke Senior Engineer.",
-            role.display_name(),
-            verdict.as_deref().unwrap_or("CHANGES_REQUESTED")
-        );
-        match record_handoff_issue(
+    // Hard safety cap against unexpected ping-pong while supporting full auto pipeline + revisions
+    let max_steps = 6usize + (board.effective_max_loops() as usize) * 6 + 2;
+    let mut steps = 0usize;
+
+    // ponytail: single iterative orchestration loop for auto-handoff & backward revision cycles
+    loop {
+        if is_cancel_requested() || steps >= max_steps {
+            break;
+        }
+        steps += 1;
+
+        let (out, ver, next_status) = execute_single_stage(
+            app,
+            target_window,
+            approval_hub,
+            workspace,
             &dir,
             &mut board,
-            role,
-            SquadRole::Engineer,
-            format!("Temuan {} perlu diperbaiki", role.display_name()),
-            &output,
-            &now,
-        )? {
-            Some((issue, loop_count)) => {
-                let _ = app.emit_to(target_window, EVENT_SQUAD_UPDATE, board.clone());
-                let _ = app.emit_to(
-                    target_window,
-                    EVENT_SQUAD_STREAM,
-                    SquadStreamPayload {
-                        slug: board.slug.clone(),
-                        role: SquadRole::Engineer,
-                        chunk: format!(
-                            "{reason} ({} · Loop {loop_count}/{MAX_AUTO_LOOPS})",
-                            issue.id
-                        ),
-                        done: true,
-                        kind: Some("handoff".to_string()),
-                        from_role: Some(role),
-                        loop_count: Some(loop_count),
-                    },
-                );
-                let handoff_instr = format!(
-                    "AUTO-HANDOFF dari {} ({}, Loop {loop_count}/{MAX_AUTO_LOOPS}): perbaiki seluruh temuan pada issues.json dan artefak terbaru secara langsung lalu jalankan verifikasi build/test.",
-                    role.display_name(),
-                    issue.id
-                );
-                let (eng_out, _, _) = execute_single_stage(
-                    app,
-                    target_window,
-                    approval_hub,
-                    workspace,
-                    &dir,
-                    &mut board,
-                    SquadRole::Engineer,
-                    Some(&handoff_instr),
-                )
-                .await?;
-                handoff = Some(SquadHandoffInfo {
-                    from_role: role,
-                    to_role: SquadRole::Engineer,
-                    reason,
-                    issue_id: issue.id.clone(),
-                    loop_count,
-                    engineer_output: Some(eng_out),
-                });
+            current_role,
+            current_instr.as_deref(),
+        )
+        .await?;
 
-                if is_cancel_requested() {
+        last_role = current_role;
+        last_output = out;
+        last_verdict = ver;
+        current_instr = None;
+
+        if is_cancel_requested() {
+            break;
+        }
+
+        // 1. Backward revision loop (Reviewer/QA -> Engineer)
+        if next_status == StageStatus::ChangesRequested {
+            let now = Utc::now().to_rfc3339();
+            let max_loops = board.effective_max_loops();
+            let reason = format!(
+                "{} mengembalikan {} — mengalihkan otomatis ke Senior Engineer.",
+                current_role.display_name(),
+                last_verdict.as_deref().unwrap_or("CHANGES_REQUESTED")
+            );
+            match record_handoff_issue(
+                &dir,
+                &mut board,
+                current_role,
+                SquadRole::Engineer,
+                format!("Temuan {} perlu diperbaiki", current_role.display_name()),
+                &last_output,
+                &now,
+            )? {
+                Some((issue, loop_count)) => {
+                    let _ = app.emit_to(target_window, EVENT_SQUAD_UPDATE, board.clone());
+                    let _ = app.emit_to(
+                        target_window,
+                        EVENT_SQUAD_STREAM,
+                        SquadStreamPayload {
+                            slug: board.slug.clone(),
+                            role: SquadRole::Engineer,
+                            chunk: format!(
+                                "{reason} ({} · Loop {loop_count}/{max_loops})",
+                                issue.id
+                            ),
+                            done: true,
+                            kind: Some("handoff".to_string()),
+                            from_role: Some(current_role),
+                            loop_count: Some(loop_count),
+                            direction: Some("revision".to_string()),
+                            max_loops: Some(max_loops),
+                        },
+                    );
+                    handoff = Some(SquadHandoffInfo {
+                        from_role: current_role,
+                        to_role: SquadRole::Engineer,
+                        reason,
+                        issue_id: issue.id.clone(),
+                        loop_count,
+                        is_revision: true,
+                        max_loops,
+                        engineer_output: None,
+                    });
+                    if board.handoff_mode == HandoffMode::ManualGate {
+                        pending_reverify_role = Some(match pending_reverify_role {
+                            Some(prev) if prev.order() > current_role.order() => prev,
+                            _ => current_role,
+                        });
+                    }
+                    current_instr = Some(format!(
+                        "AUTO-HANDOFF dari {} ({}, Loop {loop_count}/{max_loops}): perbaiki seluruh temuan pada issues.json dan artefak terbaru secara langsung lalu jalankan verifikasi build/test.",
+                        current_role.display_name(),
+                        issue.id
+                    ));
+                    current_role = SquadRole::Engineer;
+                    continue;
+                }
+                None => {
+                    let _ = app.emit_to(target_window, EVENT_SQUAD_UPDATE, board.clone());
+                    loop_limit_reached = true;
                     break;
                 }
+            }
+        }
 
-                // Automatically bounce back to the reporting Reviewer/QA for live re-verification
+        // Do not auto-approve or auto-advance verification gates when verdict is missing/ambiguous
+        if !should_auto_advance_stage(current_role, next_status) {
+            break;
+        }
+
+        // 2. Auto-Handoff forward pipeline (including Reviewer APPROVED -> QA & post-revision cascade)
+        if board.handoff_mode == HandoffMode::Auto {
+            if let Some(next_role) = next_non_skipped_role(&board, current_role) {
+                let now = Utc::now().to_rfc3339();
+                apply_forward_handoff(&dir, &mut board, current_role, next_role, &now)?;
+                let reason = format!(
+                    "{} selesai — melanjutkan otomatis ke {}.",
+                    current_role.display_name(),
+                    next_role.display_name()
+                );
+                let _ = app.emit_to(target_window, EVENT_SQUAD_UPDATE, board.clone());
                 let _ = app.emit_to(
                     target_window,
                     EVENT_SQUAD_STREAM,
                     SquadStreamPayload {
                         slug: board.slug.clone(),
-                        role,
-                        chunk: format!(
-                            "Senior Engineer selesai memperbaiki {} — mengembalikan otomatis ke @{} untuk verifikasi ulang (Loop {loop_count}/{MAX_AUTO_LOOPS}).",
-                            issue.id,
-                            role.as_str()
-                        ),
+                        role: next_role,
+                        chunk: reason.clone(),
                         done: true,
                         kind: Some("handoff".to_string()),
-                        from_role: Some(SquadRole::Engineer),
-                        loop_count: Some(loop_count),
+                        from_role: Some(current_role),
+                        loop_count: None,
+                        direction: Some("forward".to_string()),
+                        max_loops: None,
                     },
                 );
-                let reverify_instr = format!(
-                    "VERIFIKASI ULANG pasca perbaikan Senior Engineer untuk {} (Loop {loop_count}/{MAX_AUTO_LOOPS}): periksa ulang perubahan terbaru dan keluarkan verdict final.",
-                    issue.id
-                );
-                let (rev_out, rev_verdict, rev_status) = execute_single_stage(
-                    app,
-                    target_window,
-                    approval_hub,
-                    workspace,
-                    &dir,
-                    &mut board,
-                    role,
-                    Some(&reverify_instr),
-                )
-                .await?;
-                output = rev_out;
-                verdict = rev_verdict;
-                next_status = rev_status;
+                handoff = Some(SquadHandoffInfo {
+                    from_role: current_role,
+                    to_role: next_role,
+                    reason,
+                    issue_id: String::new(),
+                    loop_count: board.auto_loop_count,
+                    is_revision: false,
+                    max_loops: board.effective_max_loops(),
+                    engineer_output: None,
+                });
+                current_role = next_role;
+                continue;
             }
-            None => {
+            break;
+        }
+
+        // 3. ManualGate: advance through invalidated intermediate stages up to reporting Reviewer/QA
+        if let Some(target_reverify) = pending_reverify_role {
+            if current_role.order() < target_reverify.order() {
+                let next_step =
+                    next_non_skipped_role(&board, current_role).unwrap_or(target_reverify);
+                if next_step.order() >= target_reverify.order() {
+                    pending_reverify_role = None;
+                }
+                let now = Utc::now().to_rfc3339();
+                apply_forward_handoff(&dir, &mut board, current_role, next_step, &now)?;
+                let reason = format!(
+                    "{} selesai — melanjutkan otomatis ke @{} untuk verifikasi ulang.",
+                    current_role.display_name(),
+                    next_step.as_str()
+                );
                 let _ = app.emit_to(target_window, EVENT_SQUAD_UPDATE, board.clone());
-                loop_limit_reached = true;
-                break;
+                let _ = app.emit_to(
+                    target_window,
+                    EVENT_SQUAD_STREAM,
+                    SquadStreamPayload {
+                        slug: board.slug.clone(),
+                        role: next_step,
+                        chunk: reason,
+                        done: true,
+                        kind: Some("handoff".to_string()),
+                        from_role: Some(current_role),
+                        loop_count: None,
+                        direction: Some("forward".to_string()),
+                        max_loops: None,
+                    },
+                );
+                current_instr = Some(
+                    "VERIFIKASI ULANG pasca perbaikan Senior Engineer: periksa ulang perubahan terbaru dan keluarkan verdict final.".to_string()
+                );
+                current_role = next_step;
+                continue;
             }
         }
+
+        break;
     }
 
     Ok(SquadStageResult {
         board,
-        role,
-        output,
-        verdict,
+        role: last_role,
+        output: last_output,
+        verdict: last_verdict,
         handoff,
         loop_limit_reached,
     })
@@ -1476,6 +1768,8 @@ pub async fn ask_role(
                     kind: Some("ask".to_string()),
                     from_role: None,
                     loop_count: None,
+                    direction: None,
+                    max_loops: None,
                 },
             );
         },
@@ -1493,6 +1787,8 @@ pub async fn ask_role(
             kind: Some("ask".to_string()),
             from_role: None,
             loop_count: None,
+            direction: None,
+            max_loops: None,
         },
     );
 
@@ -1517,15 +1813,25 @@ pub async fn ask_role(
     let mut loop_limit_reached = false;
     let mut current_role = role;
     let mut current_output = answer.clone();
+    let mut forward_hops: u8 = 0;
 
-    // ponytail: iterative multi-role relay & ping-pong capped at MAX_AUTO_LOOPS
+    // ponytail: iterative multi-role relay (forward without loop quota; backward capped at effective_max_loops)
     while let Some((target_role, trigger)) = parse_ask_handoff(current_role, &current_output) {
         if is_cancel_requested() {
             break;
         }
         let step_now = Utc::now().to_rfc3339();
-        // Ensure handing-off role has a persisted `.md` artifact when handing off forward.
+        let reason = format!(
+            "@{} mengalihkan otomatis ke @{} ({trigger}).",
+            current_role.as_str(),
+            target_role.as_str()
+        );
+
         if target_role.order() > current_role.order() {
+            if forward_hops >= 6 {
+                break;
+            }
+            forward_hops += 1;
             let from_artifact = dir.join(current_role.artifact_file());
             let missing_or_empty = std::fs::read_to_string(&from_artifact)
                 .map(|s| s.trim().is_empty())
@@ -1533,19 +1839,70 @@ pub async fn ask_role(
             if missing_or_empty && !current_output.trim().is_empty() {
                 let _ = std::fs::write(&from_artifact, &current_output);
             }
+            apply_forward_handoff(&dir, &mut board, current_role, target_role, &step_now)?;
+            decisions.push_str(&format!(
+                "> **Handoff Maju:** @{} → @{}\n\n",
+                current_role.as_str(),
+                target_role.as_str()
+            ));
+            let _ = std::fs::write(dir.join("decisions.md"), &decisions);
+            let _ = app.emit_to(target_window, EVENT_SQUAD_UPDATE, board.clone());
+            let _ = app.emit_to(
+                target_window,
+                EVENT_SQUAD_STREAM,
+                SquadStreamPayload {
+                    slug: board.slug.clone(),
+                    role: target_role,
+                    chunk: reason.clone(),
+                    done: true,
+                    kind: Some("handoff".to_string()),
+                    from_role: Some(current_role),
+                    loop_count: None,
+                    direction: Some("forward".to_string()),
+                    max_loops: None,
+                },
+            );
+            let handoff_instr = format!(
+                "HANDOFF MAJU dari @{}:\nPertanyaan user: {q}\nRingkasan @{}: {}\nTindak lanjuti langsung sesuai peranmu.",
+                current_role.as_str(),
+                current_role.as_str(),
+                current_output.chars().take(1200).collect::<String>()
+            );
+            let (next_out, _, _) = execute_single_stage(
+                app,
+                target_window,
+                approval_hub,
+                workspace,
+                &dir,
+                &mut board,
+                target_role,
+                Some(&handoff_instr),
+            )
+            .await?;
+            handoff = Some(SquadHandoffInfo {
+                from_role: current_role,
+                to_role: target_role,
+                reason,
+                issue_id: String::new(),
+                loop_count: board.auto_loop_count,
+                is_revision: false,
+                max_loops: board.effective_max_loops(),
+                engineer_output: Some(next_out.clone()),
+            });
+            current_role = target_role;
+            current_output = next_out;
+            continue;
         }
-        let reason = format!(
-            "@{} mengalihkan otomatis ke @{} ({trigger}).",
-            current_role.as_str(),
-            target_role.as_str()
-        );
+
+        // Backward revision handoff: consumes revision loop quota & invalidates downstream stages
+        let max_loops = board.effective_max_loops();
         match record_handoff_issue(
             &dir,
             &mut board,
             current_role,
             target_role,
             format!(
-                "Tindak lanjut @{} → @{}",
+                "Revisi @{} → @{}",
                 current_role.as_str(),
                 target_role.as_str()
             ),
@@ -1554,7 +1911,7 @@ pub async fn ask_role(
         )? {
             Some((issue, loop_count)) => {
                 decisions.push_str(&format!(
-                    "> **Auto-Handoff:** @{} → @{} (Loop {loop_count}/{MAX_AUTO_LOOPS}, {})\n\n",
+                    "> **Loop Revisi:** @{} → @{} (Loop {loop_count}/{max_loops}, {})\n\n",
                     current_role.as_str(),
                     target_role.as_str(),
                     issue.id
@@ -1568,17 +1925,19 @@ pub async fn ask_role(
                         slug: board.slug.clone(),
                         role: target_role,
                         chunk: format!(
-                            "{reason} ({} · Loop {loop_count}/{MAX_AUTO_LOOPS})",
+                            "{reason} ({} · Loop {loop_count}/{max_loops})",
                             issue.id
                         ),
                         done: true,
                         kind: Some("handoff".to_string()),
                         from_role: Some(current_role),
                         loop_count: Some(loop_count),
+                        direction: Some("revision".to_string()),
+                        max_loops: Some(max_loops),
                     },
                 );
                 let handoff_instr = format!(
-                    "AUTO-HANDOFF dari @{} ({}, Loop {loop_count}/{MAX_AUTO_LOOPS}):\nPertanyaan user: {q}\nTemuan @{}: {}\nTindak lanjuti langsung sesuai peranmu.",
+                    "AUTO-HANDOFF dari @{} ({}, Loop {loop_count}/{max_loops}):\nPertanyaan user: {q}\nTemuan @{}: {}\nTindak lanjuti langsung sesuai peranmu.",
                     current_role.as_str(),
                     issue.id,
                     current_role.as_str(),
@@ -1601,6 +1960,8 @@ pub async fn ask_role(
                     reason,
                     issue_id: issue.id.clone(),
                     loop_count,
+                    is_revision: true,
+                    max_loops,
                     engineer_output: Some(next_out.clone()),
                 });
 
@@ -1608,49 +1969,68 @@ pub async fn ask_role(
                     break;
                 }
 
-                // If Reviewer/QA handed off to Engineer, automatically bounce back for live re-verification
+                // If Reviewer/QA handed off to Engineer, advance through any invalidated verifier up to current_role
                 if target_role == SquadRole::Engineer
                     && matches!(current_role, SquadRole::Reviewer | SquadRole::Qa)
                 {
-                    let _ = app.emit_to(
-                        target_window,
-                        EVENT_SQUAD_STREAM,
-                        SquadStreamPayload {
-                            slug: board.slug.clone(),
-                            role: current_role,
-                            chunk: format!(
-                                "Senior Engineer selesai memperbaiki {} — mengembalikan otomatis ke @{} untuk verifikasi ulang (Loop {loop_count}/{MAX_AUTO_LOOPS}).",
-                                issue.id,
-                                current_role.as_str()
-                            ),
-                            done: true,
-                            kind: Some("handoff".to_string()),
-                            from_role: Some(SquadRole::Engineer),
-                            loop_count: Some(loop_count),
-                        },
-                    );
-                    let reverify_instr = format!(
-                        "VERIFIKASI ULANG pasca perbaikan Senior Engineer untuk {} (Loop {loop_count}/{MAX_AUTO_LOOPS}): periksa ulang perubahan terbaru dan keluarkan verdict final.",
-                        issue.id
-                    );
-                    let (rev_out, _, _) = execute_single_stage(
-                        app,
-                        target_window,
-                        approval_hub,
-                        workspace,
-                        &dir,
-                        &mut board,
-                        current_role,
-                        Some(&reverify_instr),
-                    )
-                    .await?;
-                    current_output = rev_out;
+                    let mut step_from = SquadRole::Engineer;
+                    let verify_out = loop {
+                        let next_verifier =
+                            next_non_skipped_role(&board, step_from).unwrap_or(current_role);
+                        let bounce_now = Utc::now().to_rfc3339();
+                        apply_forward_handoff(&dir, &mut board, step_from, next_verifier, &bounce_now)?;
+                        let _ = app.emit_to(target_window, EVENT_SQUAD_UPDATE, board.clone());
+                        let _ = app.emit_to(
+                            target_window,
+                            EVENT_SQUAD_STREAM,
+                            SquadStreamPayload {
+                                slug: board.slug.clone(),
+                                role: next_verifier,
+                                chunk: format!(
+                                    "{} selesai — melanjutkan otomatis ke @{} untuk verifikasi ulang.",
+                                    step_from.display_name(),
+                                    next_verifier.as_str()
+                                ),
+                                done: true,
+                                kind: Some("handoff".to_string()),
+                                from_role: Some(step_from),
+                                loop_count: None,
+                                direction: Some("forward".to_string()),
+                                max_loops: None,
+                            },
+                        );
+                        let reverify_instr = format!(
+                            "VERIFIKASI ULANG pasca perbaikan Senior Engineer untuk {} (Loop {loop_count}/{max_loops}): periksa ulang perubahan terbaru dan keluarkan verdict final.",
+                            issue.id
+                        );
+                        let (rev_out, _, rev_status) = execute_single_stage(
+                            app,
+                            target_window,
+                            approval_hub,
+                            workspace,
+                            &dir,
+                            &mut board,
+                            next_verifier,
+                            Some(&reverify_instr),
+                        )
+                        .await?;
+                        if is_cancel_requested()
+                            || next_verifier.order() >= current_role.order()
+                            || rev_status != StageStatus::Approved
+                        {
+                            current_role = next_verifier;
+                            break rev_out;
+                        }
+                        step_from = next_verifier;
+                    };
+                    current_output = verify_out;
                 } else {
                     current_role = target_role;
                     current_output = next_out;
                 }
             }
             None => {
+                let _ = app.emit_to(target_window, EVENT_SQUAD_UPDATE, board.clone());
                 loop_limit_reached = true;
                 break;
             }
@@ -1774,9 +2154,13 @@ mod tests {
             SquadPreset::Backend,
             None,
             Some(custom_role_skills),
+            None,
+            None,
         )
         .expect("create session");
         assert_eq!(board.slug, "darkdev-auth");
+        assert_eq!(board.handoff_mode, HandoffMode::Auto);
+        assert_eq!(board.max_revision_loops, DEFAULT_MAX_REVISION_LOOPS);
 
         let sessions = list_sessions(&ws).expect("list sessions");
         assert_eq!(sessions.len(), 1);
@@ -1820,6 +2204,8 @@ mod tests {
             "Stale Recovery",
             "Pastikan stage running pulih setelah restart",
             SquadPreset::Full,
+            None,
+            None,
             None,
             None,
         )
@@ -1919,91 +2305,312 @@ mod tests {
     }
 
     #[test]
-    fn record_handoff_issue_enforces_max_auto_loops_cap() {
+    fn record_handoff_issue_enforces_configurable_max_revision_loops_and_invalidates_stages() {
         let ws = temp_workspace("handoff-cap");
         let mut board = create_session(
             &ws,
             "Handoff Cap",
-            "Uji batas loop revisi otomatis",
+            "Uji batas loop revisi otomatis & invalidation",
             SquadPreset::Full,
             None,
             None,
+            Some(HandoffMode::Auto),
+            Some(2),
         )
         .expect("create session");
         let dir = session_dir(&ws, &board.slug).expect("session dir");
 
-        let targets = [SquadRole::Engineer, SquadRole::UiUx, SquadRole::Reviewer];
-        for (idx, target) in targets.iter().enumerate() {
-            let expected = (idx + 1) as u8;
-            let res = record_handoff_issue(
-                &dir,
-                &mut board,
-                SquadRole::Reviewer,
-                *target,
-                format!("Temuan #{expected}"),
-                "Detail temuan",
-                "2026-12-07T08:00:00Z",
-            )
-            .expect("record handoff");
-            let (issue, count) = res.expect("must allow within MAX_AUTO_LOOPS");
-            assert_eq!(count, expected);
-            assert_eq!(issue.id, format!("ISS-{expected}"));
-            assert_eq!(board.active_stage, *target);
+        // Simulate Engineer, Reviewer, and QA previously approved
+        for stage in &mut board.stages {
+            if matches!(
+                stage.role,
+                SquadRole::Engineer | SquadRole::Reviewer | SquadRole::Qa
+            ) {
+                stage.status = StageStatus::Approved;
+                stage.verdict = Some("APPROVED".to_string());
+            }
         }
 
-        // 4th attempt must hit cap and return None while still logging ISS-4
-        let fourth = record_handoff_issue(
+        // Loop 1: QA -> Engineer must invalidate Engineer (ChangesRequested), Reviewer (Pending, verdict=None), QA (ChangesRequested, verdict=None)
+        let first = record_handoff_issue(
             &dir,
             &mut board,
             SquadRole::Qa,
             SquadRole::Engineer,
-            "Temuan #4".to_string(),
-            "Detail temuan keempat",
-            "2026-12-07T08:01:00Z",
+            "Bug QA #1".to_string(),
+            "Detail temuan #1",
+            "2026-12-08T08:00:00Z",
         )
-        .expect("record 4th issue");
-        assert!(fourth.is_none());
-        assert_eq!(board.auto_loop_count, MAX_AUTO_LOOPS);
-        assert_eq!(load_issues(&dir).len(), 4);
+        .expect("record handoff #1")
+        .expect("must allow loop 1/2");
+        assert_eq!(first.1, 1);
+        assert_eq!(board.active_stage, SquadRole::Engineer);
+        let eng = board.stages.iter().find(|s| s.role == SquadRole::Engineer).unwrap();
+        let rev = board.stages.iter().find(|s| s.role == SquadRole::Reviewer).unwrap();
+        let qa = board.stages.iter().find(|s| s.role == SquadRole::Qa).unwrap();
+        assert_eq!(eng.status, StageStatus::ChangesRequested);
+        assert!(eng.verdict.is_none());
+        assert_eq!(rev.status, StageStatus::Pending);
+        assert!(rev.verdict.is_none());
+        assert_eq!(qa.status, StageStatus::ChangesRequested);
+        assert!(qa.verdict.is_none());
+
+        // Loop 2/2 allowed
+        let second = record_handoff_issue(
+            &dir,
+            &mut board,
+            SquadRole::Reviewer,
+            SquadRole::Engineer,
+            "Temuan #2".to_string(),
+            "Detail temuan #2",
+            "2026-12-08T08:01:00Z",
+        )
+        .expect("record handoff #2")
+        .expect("must allow loop 2/2");
+        assert_eq!(second.1, 2);
+
+        // Re-approve Engineer/Reviewer/QA to verify cap-hitting attempt STILL invalidates & sets active_stage
+        for stage in &mut board.stages {
+            if matches!(
+                stage.role,
+                SquadRole::Engineer | SquadRole::Reviewer | SquadRole::Qa
+            ) {
+                stage.status = StageStatus::Approved;
+                stage.verdict = Some("APPROVED".to_string());
+            }
+        }
+        board.active_stage = SquadRole::Qa;
+
+        // 3rd attempt must hit cap (2/2) and return None while STILL invalidating stages & pointing active_stage to Engineer
+        let third = record_handoff_issue(
+            &dir,
+            &mut board,
+            SquadRole::Qa,
+            SquadRole::Engineer,
+            "Temuan #3".to_string(),
+            "Detail temuan #3",
+            "2026-12-08T08:02:00Z",
+        )
+        .expect("record 3rd issue");
+        assert!(third.is_none());
+        assert_eq!(board.auto_loop_count, 2);
+        assert_eq!(board.active_stage, SquadRole::Engineer);
+        assert_eq!(
+            board.stages.iter().find(|s| s.role == SquadRole::Engineer).unwrap().status,
+            StageStatus::ChangesRequested
+        );
+        let rev_after_cap = board.stages.iter().find(|s| s.role == SquadRole::Reviewer).unwrap();
+        assert_eq!(rev_after_cap.status, StageStatus::Pending);
+        assert!(rev_after_cap.verdict.is_none());
+        let qa_after_cap = board.stages.iter().find(|s| s.role == SquadRole::Qa).unwrap();
+        assert_eq!(qa_after_cap.status, StageStatus::ChangesRequested);
+        assert!(qa_after_cap.verdict.is_none());
+        assert_eq!(load_issues(&dir).len(), 3);
 
         let _ = std::fs::remove_dir_all(&ws);
     }
 
     #[test]
-    fn forward_handoff_marks_source_stage_approved() {
+    fn forward_handoff_marks_source_approved_without_consuming_loop_quota() {
         let ws = temp_workspace("forward-handoff");
         let mut board = create_session(
             &ws,
             "Handoff Status",
-            "Pastikan status Approved saat forward handoff",
+            "Pastikan status Approved saat forward handoff tanpa kurangi kuota loop",
             SquadPreset::Full,
             None,
             None,
+            Some(HandoffMode::Auto),
+            Some(1),
         )
         .expect("create session");
         let dir = session_dir(&ws, &board.slug).expect("session dir");
 
-        let res = record_handoff_issue(
+        apply_forward_handoff(
             &dir,
             &mut board,
             SquadRole::Pm,
-            SquadRole::Architect,
-            "Lanjut ke Architect".to_string(),
-            "PRD selesai",
-            "2026-12-07T08:00:00Z",
+            SquadRole::UiUx,
+            "2026-12-08T08:00:00Z",
         )
-        .expect("forward handoff");
-        assert!(res.is_some());
+        .expect("forward handoff 1");
+        apply_forward_handoff(
+            &dir,
+            &mut board,
+            SquadRole::UiUx,
+            SquadRole::Architect,
+            "2026-12-08T08:01:00Z",
+        )
+        .expect("forward handoff 2");
+
         assert_eq!(board.active_stage, SquadRole::Architect);
-        let pm_status = board
-            .stages
-            .iter()
-            .find(|s| s.role == SquadRole::Pm)
-            .unwrap()
-            .status;
-        assert_eq!(pm_status, StageStatus::Approved);
+        assert_eq!(board.auto_loop_count, 0);
+        assert!(load_issues(&dir).is_empty());
+        assert_eq!(
+            board.stages.iter().find(|s| s.role == SquadRole::Pm).unwrap().status,
+            StageStatus::Approved
+        );
+        assert_eq!(
+            board.stages.iter().find(|s| s.role == SquadRole::UiUx).unwrap().status,
+            StageStatus::Approved
+        );
 
         let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn invalidate_downstream_and_resolve_issues_and_update_settings_work() {
+        let ws = temp_workspace("settings-and-invalidate");
+        let mut board = create_session(
+            &ws,
+            "Settings Test",
+            "Uji invalidation downstream, resolve issues, dan update settings",
+            SquadPreset::Backend,
+            None,
+            None,
+            Some(HandoffMode::ManualGate),
+            Some(25), // clamped to 10
+        )
+        .expect("create session");
+        assert_eq!(board.max_revision_loops, MAX_REVISION_LOOPS);
+        assert_eq!(board.handoff_mode, HandoffMode::ManualGate);
+        let dir = session_dir(&ws, &board.slug).expect("session dir");
+
+        // Next non-skipped role after PM in Backend preset must skip UiUx -> Architect
+        assert_eq!(next_non_skipped_role(&board, SquadRole::Pm), Some(SquadRole::Architect));
+
+        // Mark Architect, Engineer, Reviewer Approved; re-running Architect must invalidate Engineer & Reviewer
+        for stage in &mut board.stages {
+            if matches!(
+                stage.role,
+                SquadRole::Architect | SquadRole::Engineer | SquadRole::Reviewer
+            ) {
+                stage.status = StageStatus::Approved;
+                stage.verdict = Some("APPROVED".to_string());
+            }
+        }
+        invalidate_downstream_stages(&mut board, SquadRole::Architect, "2026-12-08T08:05:00Z");
+        assert_eq!(
+            board.stages.iter().find(|s| s.role == SquadRole::Architect).unwrap().status,
+            StageStatus::Approved
+        );
+        assert_eq!(
+            board.stages.iter().find(|s| s.role == SquadRole::Engineer).unwrap().status,
+            StageStatus::Pending
+        );
+        let rev = board.stages.iter().find(|s| s.role == SquadRole::Reviewer).unwrap();
+        assert_eq!(rev.status, StageStatus::Pending);
+        assert!(rev.verdict.is_none());
+
+        // Record issues from Reviewer & QA, then resolve only Reviewer issues
+        record_handoff_issue(
+            &dir,
+            &mut board,
+            SquadRole::Reviewer,
+            SquadRole::Engineer,
+            "Rev Issue".to_string(),
+            "Detail",
+            "2026-12-08T08:06:00Z",
+        )
+        .unwrap();
+        record_handoff_issue(
+            &dir,
+            &mut board,
+            SquadRole::Qa,
+            SquadRole::Engineer,
+            "QA Issue".to_string(),
+            "Detail",
+            "2026-12-08T08:07:00Z",
+        )
+        .unwrap();
+        assert_eq!(resolve_issues_for_reporter(&dir, SquadRole::Reviewer).unwrap(), 1);
+        let issues = load_issues(&dir);
+        assert_eq!(issues[0].status, "resolved");
+        assert_eq!(issues[1].status, "open");
+
+        // Update settings: switch to Auto, set max=7, reset loop count
+        let updated = update_session_settings(
+            None,
+            None,
+            &ws,
+            &board.slug,
+            Some(HandoffMode::Auto),
+            Some(7),
+            Some(true),
+        )
+        .expect("update settings");
+        assert_eq!(updated.handoff_mode, HandoffMode::Auto);
+        assert_eq!(updated.max_revision_loops, 7);
+        assert_eq!(updated.auto_loop_count, 0);
+
+        // Reject settings update while a stage in this session is actively running
+        {
+            let _guard = ActiveStageGuard::enter(&board.slug, SquadRole::Engineer);
+            let blocked = update_session_settings(
+                None,
+                None,
+                &ws,
+                &board.slug,
+                Some(HandoffMode::ManualGate),
+                None,
+                None,
+            );
+            assert!(blocked.is_err());
+        }
+
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn verification_gates_require_explicit_approved_status_to_auto_advance() {
+        assert!(!should_auto_advance_stage(
+            SquadRole::Reviewer,
+            StageStatus::WaitingApproval
+        ));
+        assert!(!should_auto_advance_stage(
+            SquadRole::Qa,
+            StageStatus::WaitingApproval
+        ));
+        assert!(!should_auto_advance_stage(
+            SquadRole::Reviewer,
+            StageStatus::ChangesRequested
+        ));
+        assert!(should_auto_advance_stage(
+            SquadRole::Reviewer,
+            StageStatus::Approved
+        ));
+        assert!(should_auto_advance_stage(
+            SquadRole::Qa,
+            StageStatus::Approved
+        ));
+        assert!(should_auto_advance_stage(
+            SquadRole::Pm,
+            StageStatus::WaitingApproval
+        ));
+        assert!(should_auto_advance_stage(
+            SquadRole::Engineer,
+            StageStatus::WaitingApproval
+        ));
+    }
+
+    #[test]
+    fn legacy_board_json_deserializes_with_safe_defaults() {
+        let legacy_json = r#"{
+            "slug": "legacy-session",
+            "title": "Legacy",
+            "brief": "Old session without handoffMode or maxRevisionLoops",
+            "preset": "full",
+            "activeStage": "pm",
+            "stages": [],
+            "autoLoopCount": 2,
+            "createdAt": "2026-01-01T00:00:00Z",
+            "updatedAt": "2026-01-01T00:00:00Z"
+        }"#;
+        let board: SquadBoard = serde_json::from_str(legacy_json).expect("deserialize legacy board");
+        assert_eq!(board.handoff_mode, HandoffMode::Auto);
+        assert_eq!(board.max_revision_loops, DEFAULT_MAX_REVISION_LOOPS);
+        assert_eq!(board.effective_max_loops(), DEFAULT_MAX_REVISION_LOOPS);
+        assert_eq!(board.auto_loop_count, 2);
     }
 
     #[test]

@@ -74,7 +74,9 @@ export function parseDecisionsHistory(decisionsMd: string): ParsedDecisionEntry[
     let answerBody = (qMatch[2] ?? "").trim();
     let handoffNote: string | undefined;
 
-    const handoffMatch = answerBody.match(/\n>\s*\*\*Auto-Handoff:\*\*\s*(.+)\s*$/);
+    const handoffMatch = answerBody.match(
+      /\n>\s*\*\*(?:Auto-Handoff|Handoff Maju|Loop Revisi):\*\*\s*(.+)\s*$/
+    );
     if (handoffMatch && handoffMatch[1]) {
       handoffNote = handoffMatch[1].trim();
       answerBody = answerBody.slice(0, handoffMatch.index).trim();

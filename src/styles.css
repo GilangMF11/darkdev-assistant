@@ -1,4 +1,21 @@
 @import "tailwindcss";
+@import "@xterm/xterm/css/xterm.css";
+
+.xterm {
+  height: 100%;
+  width: 100%;
+}
+
+.xterm-viewport,
+.xterm-screen {
+  background-color: transparent !important;
+}
+
+.term-tab-active {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  border-bottom: 2px solid var(--studio-primary-border);
+}
 
 @layer base {
   html,

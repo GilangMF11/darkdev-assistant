@@ -26,7 +26,14 @@ import {
 } from "./studio/macros";
 import { showToast, studioState, switchTab } from "./studio/state";
 import { loadSquadData, setupSquadEvents } from "./studio/squad";
-import { initTerminal, setupTerminalEvents, toggleTerminalDrawer } from "./studio/terminal";
+import {
+  initTerminal,
+  isTerminalFocused,
+  openTerminalFindBar,
+  setupTerminalEvents,
+  toggleAiAssistBar,
+  toggleTerminalDrawer,
+} from "./studio/terminal";
 import { loadUpdaterStatus, setupUpdaterEvents } from "./studio/updater";
 import { refreshWorkspace, setupWorkspaceEvents } from "./studio/workspace";
 import { AiConfig, EVENT_AI_CONFIG_CHANGED, StudioWindowInfo } from "./types";
@@ -204,12 +211,26 @@ async function bootstrap(): Promise<void> {
       gsInput?.select();
       return;
     }
-    if ((event.metaKey || event.ctrlKey) && key === "f") {
+    if ((event.metaKey || event.ctrlKey) && !event.shiftKey && key === "k" && isTerminalFocused()) {
       event.preventDefault();
-      openFindBar();
+      toggleAiAssistBar();
       return;
     }
-    if ((event.metaKey || event.ctrlKey) && key === "w" && studioState.activeFilePath) {
+    if ((event.metaKey || event.ctrlKey) && key === "f") {
+      event.preventDefault();
+      if (isTerminalFocused()) {
+        openTerminalFindBar();
+      } else {
+        openFindBar();
+      }
+      return;
+    }
+    if (
+      (event.metaKey || event.ctrlKey) &&
+      key === "w" &&
+      !isTerminalFocused() &&
+      studioState.activeFilePath
+    ) {
       event.preventDefault();
       void closeEditorTab(studioState.activeFilePath);
       return;

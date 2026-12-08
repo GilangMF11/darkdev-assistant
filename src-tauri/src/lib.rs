@@ -36,7 +36,10 @@ use crate::state::{
     EVENT_CHAT_STREAM, EVENT_FACING_CHANGED, EVENT_SETTINGS_CHANGED, EVENT_STATE_CHANGED,
     EVENT_TOGGLE_PROMPT,
 };
-use crate::terminal::{new_shared_terminal_manager, SharedTerminalManager, TerminalStatus};
+use crate::terminal::{
+    new_shared_terminal_manager, ProjectScript, SharedTerminalManager, TerminalAiAssistResult,
+    TerminalStatus,
+};
 use crate::updater::{
     new_shared_updater_manager, SharedUpdaterManager, UpdaterStatusSnapshot,
 };
@@ -1403,9 +1406,10 @@ fn terminal_status(
     window: WebviewWindow,
     studio_windows: State<'_, SharedStudioWindows>,
     term: State<'_, SharedTerminalManager>,
+    session_id: Option<u64>,
 ) -> TerminalStatus {
     let cwd = resolve_window_workspace(&window, studio_windows.inner());
-    term.status(window.label(), &cwd)
+    term.status(window.label(), session_id, &cwd)
 }
 
 #[tauri::command]
@@ -1415,21 +1419,35 @@ fn terminal_start(
     studio_windows: State<'_, SharedStudioWindows>,
     term: State<'_, SharedTerminalManager>,
     cwd: Option<String>,
+    cols: Option<u16>,
+    rows: Option<u16>,
 ) -> Result<TerminalStatus, String> {
     let dir = cwd
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| resolve_window_workspace(&window, studio_windows.inner()));
-    term.start(app, window.label(), &dir)
+    term.start(app, window.label(), &dir, cols, rows)
 }
 
 #[tauri::command]
 fn terminal_write(
     window: WebviewWindow,
     term: State<'_, SharedTerminalManager>,
+    session_id: Option<u64>,
     input: String,
 ) -> Result<(), String> {
-    term.write_input(window.label(), &input)
+    term.write_input(window.label(), session_id, &input)
+}
+
+#[tauri::command]
+fn terminal_resize(
+    window: WebviewWindow,
+    term: State<'_, SharedTerminalManager>,
+    session_id: u64,
+    cols: u16,
+    rows: u16,
+) -> Result<(), String> {
+    term.resize(window.label(), session_id, cols, rows)
 }
 
 #[tauri::command]
@@ -1438,15 +1456,89 @@ fn terminal_run_command(
     window: WebviewWindow,
     studio_windows: State<'_, SharedStudioWindows>,
     term: State<'_, SharedTerminalManager>,
+    session_id: Option<u64>,
     command: String,
 ) -> Result<TerminalStatus, String> {
     let cwd = resolve_window_workspace(&window, studio_windows.inner());
-    term.run_command(app, window.label(), &cwd, &command)
+    term.run_command(app, window.label(), session_id, &cwd, &command)
 }
 
 #[tauri::command]
-fn terminal_kill(window: WebviewWindow, term: State<'_, SharedTerminalManager>) {
-    term.kill(window.label());
+fn terminal_kill(
+    window: WebviewWindow,
+    term: State<'_, SharedTerminalManager>,
+    session_id: Option<u64>,
+) {
+    match session_id {
+        Some(id) => term.kill_session(window.label(), id),
+        None => term.kill_window(window.label()),
+    }
+}
+
+#[tauri::command]
+fn terminal_project_scripts(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+) -> Vec<ProjectScript> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
+    terminal::list_project_scripts(&ws)
+}
+
+#[tauri::command]
+async fn terminal_ai_assist(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    instruction: String,
+    cwd: String,
+    shell: String,
+    provider: Option<String>,
+) -> Result<TerminalAiAssistResult, String> {
+    let inst = instruction.trim();
+    if inst.is_empty() {
+        return Err("Instruksi AI Command Assist tidak boleh kosong.".to_string());
+    }
+    if inst.chars().count() > 1000 {
+        return Err("Instruksi AI Command Assist maksimal 1000 karakter.".to_string());
+    }
+    let ws_root = resolve_window_workspace(&window, studio_windows.inner());
+    let project_name = project_name_from_root(&ws_root);
+    let os_name = std::env::consts::OS;
+    let effective_cwd = if cwd.trim().is_empty() {
+        ws_root.as_str()
+    } else {
+        cwd.trim()
+    };
+    let effective_shell = if shell.trim().is_empty() {
+        "shell"
+    } else {
+        shell.trim()
+    };
+
+    let prompt = format!(
+        "Kamu adalah asisten CLI Darkdev Studio. Ubah instruksi pengguna menjadi SATU perintah shell yang aman, akurat, dan siap dijalankan.\n\
+         Konteks:\n- OS: {os_name}\n- Shell: {effective_shell}\n- Proyek: {project_name}\n- CWD: {effective_cwd}\n\n\
+         Instruksi pengguna: {inst}\n\n\
+         Kembalikan HANYA JSON valid tanpa teks tambahan dengan format persis:\n\
+         {{\"command\": \"<satu perintah shell>\", \"explanation\": \"<penjelasan singkat 1-2 kalimat dalam Bahasa Indonesia>\"}}"
+    );
+
+    let provider_override = provider
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ai::LlmProvider::parse);
+
+    let raw = ai::ask_llm(&prompt, &[], None, None, None, true, provider_override).await?;
+    terminal::parse_ai_command_json(&raw)
+}
+
+#[tauri::command]
+fn terminal_open_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
+        return Err("Hanya URL http:// atau https:// yang diizinkan.".to_string());
+    }
+    actions::open_url(trimmed)
 }
 
 #[tauri::command]
@@ -2123,7 +2215,7 @@ async fn macros_run(
 
     let cwd = resolve_window_workspace(&window, studio_windows.inner());
     if item.run_in_terminal {
-        term.run_command(app.clone(), window.label(), &cwd, &item.command)?;
+        term.run_command(app.clone(), window.label(), None, &cwd, &item.command)?;
         if proactive_enabled {
             trigger_proactive_reaction(
                 &app,
@@ -2302,6 +2394,8 @@ fn squad_create_session(
     preset: Option<squad::SquadPreset>,
     role_models: Option<std::collections::HashMap<String, String>>,
     role_skills: Option<std::collections::HashMap<String, Vec<String>>>,
+    handoff_mode: Option<squad::HandoffMode>,
+    max_revision_loops: Option<u8>,
 ) -> Result<squad::SquadBoard, String> {
     let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
     squad::create_session(
@@ -2311,6 +2405,30 @@ fn squad_create_session(
         preset.unwrap_or_default(),
         role_models,
         role_skills,
+        handoff_mode,
+        max_revision_loops,
+    )
+}
+
+#[tauri::command]
+fn squad_update_session_settings(
+    app: AppHandle,
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    slug: String,
+    handoff_mode: Option<squad::HandoffMode>,
+    max_revision_loops: Option<u8>,
+    reset_loop_count: Option<bool>,
+) -> Result<squad::SquadBoard, String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
+    squad::update_session_settings(
+        Some(&app),
+        Some(window.label()),
+        &ws,
+        &slug,
+        handoff_mode,
+        max_revision_loops,
+        reset_loop_count,
     )
 }
 
@@ -2459,7 +2577,7 @@ pub fn run() {
                 }
                 WindowEvent::Destroyed => {
                     if let Some(term) = window.app_handle().try_state::<SharedTerminalManager>() {
-                        term.kill(label);
+                        term.kill_window(label);
                     }
                     if let Some(sw) = window.app_handle().try_state::<SharedStudioWindows>() {
                         sw.remove(label);
@@ -2578,8 +2696,12 @@ pub fn run() {
             terminal_status,
             terminal_start,
             terminal_write,
+            terminal_resize,
             terminal_run_command,
             terminal_kill,
+            terminal_project_scripts,
+            terminal_ai_assist,
+            terminal_open_url,
             workspace_get_info,
             workspace_list_tree,
             workspace_list_all_paths,
@@ -2631,6 +2753,7 @@ pub fn run() {
             squad_list_sessions,
             squad_list_skills,
             squad_create_session,
+            squad_update_session_settings,
             squad_get_session,
             squad_run_stage,
             squad_approve_stage,

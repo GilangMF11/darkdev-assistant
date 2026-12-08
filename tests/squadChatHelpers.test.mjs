@@ -80,3 +80,33 @@ test("parseDecisionsHistory handles Windows CRLF line endings cleanly", () => {
   assert.equal(entries[0].question, "cek crlf");
   assert.equal(entries[0].answer, "Aman di Windows.");
 });
+
+test("parseDecisionsHistory hydrates Handoff Maju and Loop Revisi notes", () => {
+  const md = [
+    "## [2026-12-08T08:00:00Z] @pm",
+    "**Pertanyaan:** lanjutkan ke arsitek",
+    "",
+    "**Jawaban:**",
+    "PRD selesai.",
+    "",
+    "---",
+    "",
+    "> **Handoff Maju:** @pm → @architect",
+    "",
+    "## [2026-12-08T08:10:00Z] @qa",
+    "**Pertanyaan:** cek regresi",
+    "",
+    "**Jawaban:**",
+    "Ada bug status.",
+    "",
+    "---",
+    "",
+    "> **Loop Revisi:** @qa → @engineer (Loop 2/5, ISS-2)",
+    "",
+  ].join("\n");
+
+  const entries = parseDecisionsHistory(md);
+  assert.equal(entries.length, 2);
+  assert.equal(entries[0].handoffNote, "@pm → @architect");
+  assert.equal(entries[1].handoffNote, "@qa → @engineer (Loop 2/5, ISS-2)");
+});

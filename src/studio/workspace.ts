@@ -4,7 +4,6 @@ import {
   ProjectSwitcherData,
   SearchMatch,
   StudioWindowInfo,
-  TerminalStatus,
   WorkspaceEntry,
   WorkspaceInfo,
 } from "../types";
@@ -21,7 +20,7 @@ import { STUDIO_ICONS } from "./icons";
 import { openConfirmModal, openPromptModal, restoreStudioViewportAfterModal } from "./modals";
 import { loadSquadData } from "./squad";
 import { escapeHtml, normalizeWorkspacePath, showToast, studioState } from "./state";
-import { updateTerminalBadge } from "./terminal";
+import { resetTerminalForWorkspace } from "./terminal";
 
 function projectNameFromPath(root: string): string {
   const clean = normalizeWorkspacePath(root);
@@ -99,8 +98,6 @@ export async function applyWorkspaceSwitch(nextCfg: AiConfig, notify = true): Pr
     if (diffTitleEl) diffTitleEl.textContent = "Git Diff (Seluruh Workspace)";
     const gitReviewBox = document.getElementById("git-review-box");
     if (gitReviewBox) gitReviewBox.classList.add("hidden");
-    const termOutEl = document.getElementById("terminal-output");
-    if (termOutEl) termOutEl.innerHTML = "";
 
     // Clear active editor without firing an unawaited concurrent renderFileTree()
     activateEditorTab(null, true);
@@ -108,10 +105,7 @@ export async function applyWorkspaceSwitch(nextCfg: AiConfig, notify = true): Pr
     await Promise.all([refreshWorkspace(), loadStudioChatHistory(), loadSquadData()]);
 
     try {
-      const st = await invoke<TerminalStatus>("terminal_start", {
-        cwd: nextCfg.workspaceRoot || null,
-      });
-      updateTerminalBadge(st);
+      await resetTerminalForWorkspace(nextCfg.workspaceRoot || null);
     } catch {
       // ignore if workspace path is invalid
     }

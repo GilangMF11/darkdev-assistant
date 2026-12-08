@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { CustomMacro, MacroRunResult } from "../types";
 import { escapeHtml, showToast, studioState } from "./state";
-import { appendTerminalLine } from "./terminal";
+import { appendTerminalLine, ensureActiveTerminalTab } from "./terminal";
 
 export async function loadMacros(): Promise<void> {
   try {
@@ -88,6 +88,10 @@ export function resetMacroForm(): void {
 export async function runMacroById(id: string): Promise<void> {
   const drawer = document.getElementById("terminal-drawer");
   try {
+    const macro = studioState.macrosList.find((m) => m.id === id);
+    if (macro?.runInTerminal) {
+      await ensureActiveTerminalTab();
+    }
     const res = await invoke<MacroRunResult>("macros_run", { id });
     if (res.sentToTerminal) {
       drawer?.classList.remove("hidden");

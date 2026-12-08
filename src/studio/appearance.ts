@@ -2,12 +2,14 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { EVENT_SETTINGS_CHANGED, PetSettings } from "../types";
 import { showToast, studioState } from "./state";
+import { applyTerminalTheme } from "./terminal";
 import { syncUpdaterSettingsUi } from "./updater";
 
 export function applyAppearanceToUi(settings: PetSettings): void {
   studioState.studioPetSettings = settings;
   const theme = settings.studioTheme || "cyber-cyan";
   document.documentElement.setAttribute("data-theme", theme);
+  applyTerminalTheme(theme);
 
   document.querySelectorAll<HTMLButtonElement>(".theme-choice-btn").forEach((btn) => {
     const active = btn.dataset.themeChoice === theme;

@@ -6,6 +6,7 @@ import {
   EVENT_SQUAD_UPDATE,
   SquadAskResult,
   SquadBoard,
+  SquadHandoffMode,
   SquadPreset,
   SquadRole,
   SquadSessionDetail,
@@ -29,23 +30,38 @@ const ROLE_LABELS: Record<SquadRole, string> = {
   qa: "6. QA",
 };
 
+const DEFAULT_MAX_LOOPS = 5;
+
 const STATUS_BADGE: Record<StageStatus, { label: string; cls: string }> = {
   pending: { label: "Pending", cls: "border-slate-700 bg-slate-800/80 text-slate-300" },
-  running: { label: "Berjalan...", cls: "border-cyan-400/60 bg-cyan-500/20 text-cyan-200" },
+  running: {
+    label: "Berjalan...",
+    cls: "border-[var(--studio-primary-border)] bg-slate-900 text-slate-100",
+  },
   waiting_approval: {
     label: "Perlu Approve",
-    cls: "border-amber-400/60 bg-amber-500/20 text-amber-200",
+    cls: "border-amber-500/45 bg-amber-950/35 text-amber-200",
   },
   changes_requested: {
     label: "Perlu Revisi",
-    cls: "border-rose-400/60 bg-rose-500/20 text-rose-200",
+    cls: "border-rose-500/45 bg-rose-950/35 text-rose-200",
   },
   approved: {
     label: "Approved",
-    cls: "border-emerald-400/60 bg-emerald-500/20 text-emerald-200",
+    cls: "border-emerald-500/40 bg-emerald-950/30 text-emerald-200",
   },
-  skipped: { label: "Skip", cls: "border-slate-800 bg-slate-900/60 text-slate-500" },
+  skipped: { label: "Skip", cls: "border-slate-800 bg-slate-900/50 text-slate-500" },
 };
+
+function getMaxLoops(board: SquadBoard | null | undefined): number {
+  const raw = board?.maxRevisionLoops;
+  if (typeof raw !== "number" || !Number.isFinite(raw) || raw < 1) return DEFAULT_MAX_LOOPS;
+  return Math.min(10, Math.max(1, Math.round(raw)));
+}
+
+function getHandoffMode(board: SquadBoard | null | undefined): SquadHandoffMode {
+  return board?.handoffMode === "manual_gate" ? "manual_gate" : "auto";
+}
 
 interface ActiveStreamBubble {
   key: string;
@@ -181,31 +197,128 @@ function ensureRoleStreamBubble(
 function appendHandoffCard(
   fromRole: SquadRole,
   toRole: SquadRole,
+  direction: "forward" | "revision",
   loopCount: number,
+  maxLoops: number,
   reason: string
 ): void {
   const threadEl = document.getElementById("squad-stream-body");
   if (!threadEl) return;
   clearThreadEmptyPlaceholder(threadEl);
   const card = document.createElement("div");
+
+  if (direction === "forward") {
+    card.className =
+      "w-full rounded-lg border border-slate-800 border-l-2 border-l-[var(--studio-primary-border)] bg-slate-900/80 px-3 py-2 text-xs text-slate-200";
+    card.innerHTML = `
+      <div class="mb-1 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
+        <span class="font-semibold text-slate-100">HANDOFF MAJU · @${escapeHtml(fromRole)} → @${escapeHtml(toRole)}</span>
+      </div>
+      <p class="leading-5 text-slate-300">${escapeHtml(reason)}</p>
+    `;
+  } else {
+    card.className =
+      "w-full rounded-lg border border-amber-500/35 bg-amber-950/25 px-3 py-2 text-xs text-amber-100";
+    card.innerHTML = `
+      <div class="mb-1 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
+        <span class="font-semibold text-amber-200">LOOP REVISI · @${escapeHtml(fromRole)} → @${escapeHtml(toRole)}</span>
+        <span class="rounded border border-amber-500/40 bg-slate-950/80 px-1.5 py-0.5 text-amber-200">Loop ${loopCount}/${maxLoops}</span>
+      </div>
+      <p class="leading-5 text-amber-100/90">${escapeHtml(reason)}</p>
+      <div class="mt-2">
+        <button type="button" data-open-issues class="font-mono text-[11px] text-slate-200 underline hover:text-white">Buka Issues</button>
+      </div>
+    `;
+    card.querySelector("[data-open-issues]")?.addEventListener("click", () => {
+      activeView = "issues";
+      renderViewer();
+    });
+  }
+  threadEl.appendChild(card);
+  scrollThreadIfNearBottom(120);
+}
+
+function appendLoopEscalationCard(slug: string, current: number, max: number): void {
+  const threadEl = document.getElementById("squad-stream-body");
+  if (!threadEl) return;
+  clearThreadEmptyPlaceholder(threadEl);
+  const card = document.createElement("div");
+  card.setAttribute("role", "alert");
   card.className =
-    "w-full rounded-lg border border-amber-500/40 bg-amber-950/35 px-3 py-2 text-xs text-amber-100";
+    "w-full rounded-lg border border-rose-500/45 bg-rose-950/30 px-3 py-2 text-xs text-rose-100";
+  const canExtend = max < 10;
+  const nextMax = Math.min(10, max + 3);
+  const delta = nextMax - max;
   card.innerHTML = `
-    <div class="mb-1 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
-      <span class="font-semibold text-amber-300">AUTO-HANDOFF · @${escapeHtml(fromRole)} → @${escapeHtml(toRole)}</span>
-      <span class="rounded border border-amber-500/40 bg-slate-950/80 px-1.5 py-0.5 text-amber-200">Loop ${loopCount}/3</span>
+    <div class="mb-1 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
+      <span class="font-semibold text-rose-200">Batas Loop Revisi (${current}/${max}) Tercapai</span>
     </div>
-    <p class="leading-5 text-amber-100/90">${escapeHtml(reason)}</p>
-    <div class="mt-1.5">
-      <button type="button" data-open-issues class="font-mono text-[11px] text-cyan-300 underline hover:text-cyan-200">Buka Issues</button>
+    <p class="leading-5 text-rose-100/90">Auto-handoff dihentikan sementara untuk eskalasi. Tinjau temuan di Issues, tambah kuota loop, atau reset kuota untuk melanjutkan.</p>
+    <div class="mt-2 flex flex-wrap items-center gap-2">
+      ${
+        canExtend
+          ? `<button type="button" data-extend-loops class="btn-primary h-7 rounded px-2 text-[11px] font-medium">Lanjutkan (+${delta} Loop)</button>`
+          : ""
+      }
+      <button type="button" data-reset-loops class="btn-neutral h-7 rounded px-2 text-[11px] font-medium">Reset Kuota</button>
+      <button type="button" data-open-issues class="btn-neutral h-7 rounded px-2 text-[11px] font-medium">Buka Issues</button>
     </div>
   `;
+  const extendBtn = card.querySelector<HTMLButtonElement>("[data-extend-loops]");
+  const resetBtn = card.querySelector<HTMLButtonElement>("[data-reset-loops]");
+  extendBtn?.addEventListener("click", async () => {
+    if (isRunningStage || extendBtn.disabled) return;
+    extendBtn.disabled = true;
+    if (resetBtn) resetBtn.disabled = true;
+    try {
+      const updated = await invoke<SquadBoard>("squad_update_session_settings", {
+        slug,
+        handoffMode: null,
+        maxRevisionLoops: nextMax,
+        resetLoopCount: false,
+      });
+      if (activeDetail && activeDetail.board.slug === updated.slug) {
+        activeDetail.board = updated;
+      }
+      renderTopControls();
+      renderStepper();
+      showToast(`Kuota loop dinaikkan ke ${getMaxLoops(updated)}. Melanjutkan @${updated.activeStage}...`);
+      await executeStage(updated.slug, updated.activeStage, null);
+    } catch (err) {
+      extendBtn.disabled = false;
+      if (resetBtn) resetBtn.disabled = false;
+      showToast(String(err), true);
+    }
+  });
+  resetBtn?.addEventListener("click", async () => {
+    if (isRunningStage || resetBtn.disabled) return;
+    resetBtn.disabled = true;
+    if (extendBtn) extendBtn.disabled = true;
+    try {
+      const updated = await invoke<SquadBoard>("squad_update_session_settings", {
+        slug,
+        handoffMode: null,
+        maxRevisionLoops: null,
+        resetLoopCount: true,
+      });
+      if (activeDetail && activeDetail.board.slug === updated.slug) {
+        activeDetail.board = updated;
+      }
+      renderTopControls();
+      renderStepper();
+      showToast(`Kuota loop di-reset (0/${getMaxLoops(updated)}). Siap dilanjutkan.`);
+    } catch (err) {
+      resetBtn.disabled = false;
+      if (extendBtn) extendBtn.disabled = false;
+      showToast(String(err), true);
+    }
+  });
   card.querySelector("[data-open-issues]")?.addEventListener("click", () => {
     activeView = "issues";
     renderViewer();
   });
   threadEl.appendChild(card);
-  scrollThreadIfNearBottom(120);
+  threadEl.scrollTop = threadEl.scrollHeight;
 }
 
 function appendSystemNotice(kind: "error" | "warning" | "info", message: string): void {
@@ -263,6 +376,53 @@ function syncAskRole(role: SquadRole): void {
   }
 }
 
+function renderTopControls(): void {
+  const modeGroup = document.getElementById("squad-handoff-mode");
+  const loopControl = document.getElementById("squad-loop-control");
+  const loopLabel = document.getElementById("squad-loop-label");
+  const maxSelect = document.getElementById("squad-max-loops-select") as HTMLSelectElement | null;
+
+  if (!activeDetail) {
+    modeGroup?.classList.add("hidden");
+    loopControl?.classList.add("hidden");
+    return;
+  }
+
+  const board = activeDetail.board;
+  const mode = getHandoffMode(board);
+  const maxLoops = getMaxLoops(board);
+  const currentLoops = board.autoLoopCount ?? 0;
+  const atLimit = currentLoops >= maxLoops;
+
+  modeGroup?.classList.remove("hidden");
+  document.querySelectorAll<HTMLButtonElement>(".squad-mode-btn").forEach((btn) => {
+    const active = btn.dataset.mode === mode;
+    btn.setAttribute("aria-checked", String(active));
+    btn.disabled = isRunningStage;
+    btn.classList.toggle("btn-primary", active);
+    btn.classList.toggle("text-slate-400", !active);
+    btn.classList.toggle("hover:text-slate-100", !active);
+  });
+
+  if (loopControl && loopLabel) {
+    loopControl.classList.remove("hidden");
+    loopLabel.textContent = atLimit
+      ? `Loop ${currentLoops}/${maxLoops} · Batas`
+      : `Loop ${currentLoops}/${maxLoops}`;
+    loopControl.className = `inline-flex h-7 items-center gap-1 rounded border px-2 font-mono text-[11px] tabular-nums ${
+      atLimit
+        ? "border-rose-500/45 bg-rose-950/35 text-rose-200"
+        : currentLoops > 0
+          ? "border-amber-500/45 bg-amber-950/30 text-amber-200"
+          : "border-slate-700 bg-slate-950 text-slate-300"
+    }`;
+  }
+  if (maxSelect) {
+    maxSelect.value = String(maxLoops);
+    maxSelect.disabled = isRunningStage;
+  }
+}
+
 function setBusyUi(busy: boolean, liveRole?: SquadRole): void {
   isRunningStage = busy;
   const runBtn = document.getElementById("squad-run-stage-btn") as HTMLButtonElement | null;
@@ -286,9 +446,11 @@ function setBusyUi(busy: boolean, liveRole?: SquadRole): void {
   if (sessionSel) sessionSel.disabled = busy;
   stopBtn?.classList.toggle("hidden", !busy);
   if (statusEl) {
-    statusEl.textContent = busy ? `Live @${liveRole ?? selectedRole}` : "Idle";
-    statusEl.className = `shrink-0 font-mono text-[11px] ${busy ? "text-cyan-300" : "text-slate-400"}`;
+    const modeTag = getHandoffMode(activeDetail?.board) === "auto" ? "Auto" : "Gate";
+    statusEl.textContent = busy ? `Live @${liveRole ?? selectedRole} · ${modeTag}` : "Idle";
+    statusEl.className = `shrink-0 font-mono text-[11px] ${busy ? "text-slate-100" : "text-slate-400"}`;
   }
+  renderTopControls();
 }
 
 function refocusAskInputIfSafe(): void {
@@ -347,25 +509,15 @@ function renderSessionSelector(): void {
 
 function renderStepper(): void {
   const container = document.getElementById("squad-stepper");
-  const loopBadge = document.getElementById("squad-loop-badge");
+  renderTopControls();
   if (!container) return;
 
   if (!activeDetail) {
     container.innerHTML = "";
-    loopBadge?.classList.add("hidden");
     return;
   }
 
   const board = activeDetail.board;
-  if (loopBadge) {
-    if (board.autoLoopCount > 0) {
-      loopBadge.textContent = `Loop Revisi ${board.autoLoopCount}/3`;
-      loopBadge.classList.remove("hidden");
-    } else {
-      loopBadge.classList.add("hidden");
-    }
-  }
-
   container.innerHTML = "";
   for (const stage of board.stages) {
     const badge = STATUS_BADGE[stage.status] ?? STATUS_BADGE.pending;
@@ -378,7 +530,7 @@ function renderStepper(): void {
     if (isCurrent) {
       btn.setAttribute("aria-current", "step");
     }
-    btn.className = `flex flex-col items-start gap-1 rounded-lg border px-2 py-1.5 text-left transition ${
+    btn.className = `flex flex-col items-start gap-1 rounded-lg border px-3 py-2 text-left transition ${
       isSelected
         ? "border-[var(--studio-primary-border)] bg-slate-900"
         : isCurrent
@@ -387,7 +539,7 @@ function renderStepper(): void {
     }`;
     const verdictSuffix = stage.verdict ? ` · ${stage.verdict}` : "";
     const runningDot = isRunning
-      ? '<span class="inline-block h-1.5 w-1.5 rounded-full bg-cyan-400" aria-hidden="true"></span>'
+      ? '<span class="inline-block h-1.5 w-1.5 rounded-full bg-[var(--studio-primary-border)]" aria-hidden="true"></span>'
       : "";
     btn.innerHTML = `
       <span class="flex w-full items-center justify-between gap-1 truncate text-[11px] font-semibold text-slate-100">
@@ -413,10 +565,17 @@ function renderViewer(): void {
   const runBtn = document.getElementById("squad-run-stage-btn") as HTMLButtonElement | null;
   const approveBtn = document.getElementById("squad-approve-stage-btn") as HTMLButtonElement | null;
 
+  const openIssueCount = activeDetail
+    ? activeDetail.issues.filter((i) => i.status === "open").length
+    : 0;
+
   document.querySelectorAll<HTMLButtonElement>(".squad-view-btn").forEach((btn) => {
     const active = btn.dataset.squadView === activeView;
     btn.classList.toggle("btn-primary", active);
     btn.classList.toggle("btn-neutral", !active);
+    if (btn.dataset.squadView === "issues") {
+      btn.textContent = openIssueCount > 0 ? `Issues (${openIssueCount})` : "Issues";
+    }
   });
 
   if (!body) return;
@@ -429,18 +588,37 @@ function renderViewer(): void {
     return;
   }
 
-  const stage = activeDetail.board.stages.find((s) => s.role === selectedRole);
-  const activeSkills = activeDetail.board.roleSkills[selectedRole] ?? [];
+  const board = activeDetail.board;
+  const stage = board.stages.find((s) => s.role === selectedRole);
+  const mode = getHandoffMode(board);
+  const activeSkills = board.roleSkills[selectedRole] ?? [];
   if (roleLabel) {
     const skillNote = activeSkills.length > 0 ? ` · ${activeSkills.length} skill` : "";
     roleLabel.textContent = `${ROLE_LABELS[selectedRole]}${skillNote}`;
   }
   if (runBtn) {
+    const isRerun = stage?.status === "approved";
     runBtn.disabled = isRunningStage || stage?.status === "skipped";
-    runBtn.textContent = `Jalankan ${ROLE_LABELS[selectedRole]}`;
+    runBtn.textContent = isRerun
+      ? `Jalankan Ulang ${ROLE_LABELS[selectedRole]}`
+      : `Jalankan ${ROLE_LABELS[selectedRole]}`;
+    runBtn.title = isRerun
+      ? "Menjalankan ulang akan me-reset tahap sesudahnya ke Pending"
+      : "";
   }
   if (approveBtn) {
-    approveBtn.disabled = isRunningStage || stage?.status === "skipped";
+    const hasNextStage = board.stages.some(
+      (s) =>
+        s.role !== selectedRole &&
+        s.status !== "skipped" &&
+        s.status !== "approved"
+    );
+    approveBtn.textContent = hasNextStage ? "Setujui & Lanjut" : "Setujui & Selesai";
+    approveBtn.disabled =
+      isRunningStage ||
+      stage?.status === "skipped" ||
+      stage?.status === "approved" ||
+      (mode === "auto" && stage?.status !== "waiting_approval");
   }
 
   if (activeView === "decisions") {
@@ -456,21 +634,34 @@ function renderViewer(): void {
     if (openBtn) openBtn.disabled = false;
     if (activeDetail.issues.length === 0) {
       body.innerHTML =
-        '<p class="text-slate-400">Belum ada temuan review atau bug QA di issues.json.</p>';
+        '<p class="text-slate-400">Belum ada temuan review atau bug QA.</p>';
       return;
     }
-    body.innerHTML = activeDetail.issues
-      .map(
-        (iss) => `
-        <div class="mb-2 rounded-lg border border-rose-500/35 bg-rose-500/10 p-2.5">
+    const allResolvedBanner =
+      openIssueCount === 0
+        ? `<div class="mb-2 rounded-lg border border-emerald-500/35 bg-emerald-950/25 px-3 py-2 text-xs text-emerald-200">Semua temuan (${activeDetail.issues.length}) telah terselesaikan.</div>`
+        : "";
+    body.innerHTML =
+      allResolvedBanner +
+      activeDetail.issues
+        .map((iss) => {
+          const resolved = iss.status !== "open";
+          return `
+        <div class="mb-2 rounded-lg border p-3 ${
+          resolved
+            ? "border-slate-800 bg-slate-900/40 text-slate-400"
+            : "border-rose-500/35 bg-rose-950/20 text-rose-200"
+        }">
           <div class="mb-1 flex items-center justify-between gap-2">
-            <span class="font-mono text-[11px] font-semibold text-rose-200">${escapeHtml(iss.id)} · ${escapeHtml(iss.title)}</span>
-            <span class="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">${escapeHtml(iss.severity)} · ${escapeHtml(iss.status)}</span>
+            <span class="font-mono text-[11px] font-semibold ${resolved ? "text-slate-300" : "text-rose-200"}">${escapeHtml(iss.id)} · ${escapeHtml(iss.title)}</span>
+            <span class="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] ${
+              resolved ? "text-emerald-300" : "text-amber-300"
+            }">${escapeHtml(iss.severity)} · ${escapeHtml(iss.status)}</span>
           </div>
-          <p class="whitespace-pre-wrap text-[11px] text-slate-200">${escapeHtml(iss.detail)}</p>
-        </div>`
-      )
-      .join("");
+          <p class="whitespace-pre-wrap text-[11px] ${resolved ? "text-slate-400" : "text-slate-200"}">${escapeHtml(iss.detail)}</p>
+        </div>`;
+        })
+        .join("");
     return;
   }
 
@@ -552,6 +743,71 @@ export async function loadSquadData(): Promise<void> {
   }
 }
 
+async function executeStage(
+  slug: string,
+  role: SquadRole,
+  instruction: string | null
+): Promise<void> {
+  if (isRunningStage) return;
+  setBusyUi(true, role);
+  ensureRoleStreamBubble(slug, role, "stage");
+
+  try {
+    const result = await invoke<SquadStageResult>("squad_run_stage", {
+      slug,
+      role,
+      instruction,
+    });
+    finalizeActiveStreamBubble();
+    const maxLoops = getMaxLoops(result.board);
+    const allDone = result.board.stages.every(
+      (s) => s.status === "approved" || s.status === "skipped"
+    );
+
+    if (result.loopLimitReached) {
+      appendLoopEscalationCard(slug, result.board.autoLoopCount, maxLoops);
+      showToast(
+        `Batas loop revisi (${result.board.autoLoopCount}/${maxLoops}) tercapai.`,
+        true
+      );
+    } else if (allDone) {
+      appendSystemNotice(
+        "info",
+        "Pipeline Senior Squad selesai — semua tahap terverifikasi."
+      );
+      showToast("Pipeline Senior Squad selesai!");
+    } else if (result.handoff) {
+      const h = result.handoff;
+      const msg = h.isRevision
+        ? `Loop Revisi @${h.fromRole} → @${h.toRole} selesai (Loop ${h.loopCount}/${h.maxLoops ?? maxLoops}).`
+        : `Handoff Maju @${h.fromRole} → @${h.toRole} selesai.`;
+      showToast(msg);
+    } else {
+      showToast(
+        `${ROLE_LABELS[result.role]} selesai${result.verdict ? ` (${result.verdict})` : ""}.`
+      );
+    }
+    await openSessionBySlug(slug, { preserveThread: true });
+    if (
+      role === "engineer" ||
+      role === "qa" ||
+      result.role === "engineer" ||
+      result.role === "qa" ||
+      result.handoff
+    ) {
+      await refreshWorkspace();
+      await reloadOpenTabsFromDisk();
+    }
+  } catch (err) {
+    finalizeActiveStreamBubble("Gagal");
+    appendSystemNotice("error", String(err));
+    showToast(String(err), true);
+  } finally {
+    finalizeActiveStreamBubble();
+    setBusyUi(false);
+  }
+}
+
 export async function setupSquadEvents(): Promise<void> {
   document.getElementById("squad-new-toggle-btn")?.addEventListener("click", () => {
     document.getElementById("squad-create-form")?.classList.toggle("hidden");
@@ -589,11 +845,59 @@ export async function setupSquadEvents(): Promise<void> {
     });
   });
 
+  document.querySelectorAll<HTMLButtonElement>(".squad-mode-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!activeDetail || isRunningStage) return;
+      const nextMode = btn.dataset.mode as SquadHandoffMode | undefined;
+      if (!nextMode || nextMode === getHandoffMode(activeDetail.board)) return;
+      try {
+        const updated = await invoke<SquadBoard>("squad_update_session_settings", {
+          slug: activeDetail.board.slug,
+          handoffMode: nextMode,
+          maxRevisionLoops: null,
+          resetLoopCount: false,
+        });
+        activeDetail.board = updated;
+        renderTopControls();
+        renderViewer();
+        showToast(
+          nextMode === "auto"
+            ? "Mode diubah ke Auto-Handoff (Autopilot)."
+            : "Mode diubah ke Manual Gate (Setujui & Lanjut)."
+        );
+      } catch (err) {
+        showToast(String(err), true);
+      }
+    });
+  });
+
+  document.getElementById("squad-max-loops-select")?.addEventListener("change", async (event) => {
+    if (!activeDetail || isRunningStage) return;
+    const sel = event.target as HTMLSelectElement;
+    const nextMax = Number(sel.value);
+    if (!Number.isFinite(nextMax)) return;
+    try {
+      const updated = await invoke<SquadBoard>("squad_update_session_settings", {
+        slug: activeDetail.board.slug,
+        handoffMode: null,
+        maxRevisionLoops: nextMax,
+        resetLoopCount: false,
+      });
+      activeDetail.board = updated;
+      renderTopControls();
+      showToast(`Batas maksimal loop revisi diatur ke ${getMaxLoops(updated)}.`);
+    } catch (err) {
+      showToast(String(err), true);
+    }
+  });
+
   document.getElementById("squad-create-form")?.addEventListener("submit", async (event) => {
     event.preventDefault();
     const titleEl = document.getElementById("squad-new-title") as HTMLInputElement | null;
     const presetEl = document.getElementById("squad-new-preset") as HTMLSelectElement | null;
     const briefEl = document.getElementById("squad-new-brief") as HTMLTextAreaElement | null;
+    const modeEl = document.getElementById("squad-new-handoff-mode") as HTMLSelectElement | null;
+    const maxLoopsEl = document.getElementById("squad-new-max-loops") as HTMLSelectElement | null;
     if (!titleEl || !presetEl || !briefEl) return;
 
     try {
@@ -603,6 +907,8 @@ export async function setupSquadEvents(): Promise<void> {
         preset: presetEl.value as SquadPreset,
         roleModels: null,
         roleSkills: null,
+        handoffMode: (modeEl?.value as SquadHandoffMode) || "auto",
+        maxRevisionLoops: maxLoopsEl ? Number(maxLoopsEl.value) : DEFAULT_MAX_LOOPS,
       });
       titleEl.value = "";
       briefEl.value = "";
@@ -636,57 +942,32 @@ export async function setupSquadEvents(): Promise<void> {
     const instrEl = document.getElementById("squad-stage-instruction") as HTMLInputElement | null;
     const instruction = instrEl?.value.trim() || null;
     if (instrEl) instrEl.value = "";
-
-    setBusyUi(true, role);
-    ensureRoleStreamBubble(slug, role, "stage");
-
-    try {
-      const result = await invoke<SquadStageResult>("squad_run_stage", {
-        slug,
-        role,
-        instruction,
-      });
-      finalizeActiveStreamBubble();
-      if (result.handoff) {
-        showToast(
-          `Auto-Handoff @${result.handoff.fromRole} → @${result.handoff.toRole} selesai (Loop ${result.handoff.loopCount}/3).`
-        );
-      } else if (result.loopLimitReached) {
-        const msg =
-          "Batas auto-handoff (3/3) tercapai. Tinjau tab Issues atau jalankan tahap secara manual.";
-        appendSystemNotice("warning", msg);
-        showToast(msg, true);
-      } else {
-        showToast(
-          `${ROLE_LABELS[role]} selesai${result.verdict ? ` (${result.verdict})` : ""}.`
-        );
-      }
-      await openSessionBySlug(slug, { preserveThread: true });
-      if (role === "engineer" || role === "qa" || result.handoff) {
-        await refreshWorkspace();
-        await reloadOpenTabsFromDisk();
-      }
-    } catch (err) {
-      finalizeActiveStreamBubble("Gagal");
-      appendSystemNotice("error", String(err));
-      showToast(String(err), true);
-    } finally {
-      finalizeActiveStreamBubble();
-      setBusyUi(false);
-    }
+    await executeStage(slug, role, instruction);
   });
 
   document.getElementById("squad-approve-stage-btn")?.addEventListener("click", async () => {
     if (!activeDetail || isRunningStage) return;
+    const approvedRole = selectedRole;
     try {
       const board = await invoke<SquadBoard>("squad_approve_stage", {
         slug: activeDetail.board.slug,
-        role: selectedRole,
+        role: approvedRole,
       });
-      showToast(
-        `${ROLE_LABELS[selectedRole]} disetujui. Tahap berikutnya: ${ROLE_LABELS[board.activeStage]}.`
-      );
       await openSessionBySlug(board.slug, { preserveThread: true });
+      const nextStage = board.stages.find((s) => s.role === board.activeStage);
+      const shouldRunNext =
+        board.activeStage !== approvedRole &&
+        nextStage &&
+        nextStage.status !== "approved" &&
+        nextStage.status !== "skipped";
+      if (shouldRunNext) {
+        showToast(
+          `${ROLE_LABELS[approvedRole]} disetujui — menjalankan ${ROLE_LABELS[board.activeStage]}...`
+        );
+        await executeStage(board.slug, board.activeStage, null);
+      } else {
+        showToast(`${ROLE_LABELS[approvedRole]} disetujui.`);
+      }
     } catch (err) {
       showToast(String(err), true);
     }
@@ -744,17 +1025,22 @@ export async function setupSquadEvents(): Promise<void> {
       }
       finalizeActiveStreamBubble();
 
-      if (result.handoff) {
+      const maxLoops = getMaxLoops(result.board);
+      if (result.loopLimitReached) {
+        appendLoopEscalationCard(slug, result.board.autoLoopCount, maxLoops);
         showToast(
-          `Auto-Handoff @${result.handoff.fromRole} → @${result.handoff.toRole} selesai (Loop ${result.handoff.loopCount}/3).`
+          `Batas loop revisi (${result.board.autoLoopCount}/${maxLoops}) tercapai.`,
+          true
+        );
+      } else if (result.handoff) {
+        const h = result.handoff;
+        showToast(
+          h.isRevision
+            ? `Loop Revisi @${h.fromRole} → @${h.toRole} selesai (Loop ${h.loopCount}/${h.maxLoops ?? maxLoops}).`
+            : `Handoff Maju @${h.fromRole} → @${h.toRole} selesai.`
         );
         await refreshWorkspace();
         await reloadOpenTabsFromDisk();
-      } else if (result.loopLimitReached) {
-        const msg =
-          "Batas auto-handoff (3/3) tercapai. Tinjau tab Issues atau jalankan tahap secara manual.";
-        appendSystemNotice("warning", msg);
-        showToast(msg, true);
       } else {
         showToast(`Jawaban @${role} tersimpan ke decisions.md.`);
       }
@@ -815,10 +1101,13 @@ export async function setupSquadEvents(): Promise<void> {
 
       if (kind === "handoff") {
         finalizeActiveStreamBubble();
+        const dir = p.direction === "forward" ? "forward" : "revision";
         appendHandoffCard(
           p.fromRole ?? "reviewer",
           p.role,
+          dir,
           p.loopCount ?? activeDetail.board.autoLoopCount,
+          p.maxLoops ?? getMaxLoops(activeDetail.board),
           p.chunk
         );
         ensureRoleStreamBubble(p.slug, p.role, "stage");

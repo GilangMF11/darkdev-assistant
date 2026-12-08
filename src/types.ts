@@ -117,8 +117,33 @@ export interface TerminalStatus {
 
 export interface TerminalOutputPayload {
   sessionId: number;
-  stream: "stdout" | "stderr" | "input" | "system";
   data: string;
+}
+
+export interface TerminalExitPayload {
+  sessionId: number;
+  code: number | null;
+}
+
+export interface ProjectScript {
+  source: string;
+  name: string;
+  command: string;
+}
+
+export interface TerminalAiAssistResult {
+  command: string;
+  explanation: string;
+}
+
+export interface TerminalLinkMatch {
+  kind: "file" | "url";
+  text: string;
+  startCol: number;
+  endCol: number;
+  filePath?: string;
+  line?: number;
+  col?: number;
 }
 
 export interface WorkspaceInfo {
@@ -330,6 +355,8 @@ export type StageStatus =
 
 export type SquadPreset = "full" | "backend" | "quick_bugfix";
 
+export type SquadHandoffMode = "auto" | "manual_gate";
+
 export interface SquadStageInfo {
   role: SquadRole;
   status: StageStatus;
@@ -365,6 +392,8 @@ export interface SquadBoard {
   roleModels: Record<string, string>;
   roleSkills: Record<string, string[]>;
   autoLoopCount: number;
+  handoffMode?: SquadHandoffMode;
+  maxRevisionLoops?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -384,6 +413,8 @@ export interface SquadHandoffInfo {
   reason: string;
   issueId: string;
   loopCount: number;
+  isRevision?: boolean;
+  maxLoops?: number;
   engineerOutput?: string | null;
 }
 
@@ -412,6 +443,8 @@ export interface SquadStreamPayload {
   kind?: SquadStreamKind;
   fromRole?: SquadRole | null;
   loopCount?: number | null;
+  direction?: "forward" | "revision" | null;
+  maxLoops?: number | null;
 }
 
 export const EVENT_TERMINAL_OUTPUT = "darkdev://terminal-output";

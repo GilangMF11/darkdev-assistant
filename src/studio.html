@@ -1413,29 +1413,76 @@
           <section id="panel-squad" class="studio-panel hidden h-full flex-col">
             <!-- Top Session Bar -->
             <div class="space-y-2 border-b border-slate-800 bg-slate-900/75 px-3 py-2">
-              <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center justify-between gap-3">
                 <div class="flex flex-wrap items-center gap-2">
-                  <span class="text-[11px] font-semibold text-cyan-300">Sesi Squad:</span>
+                  <span class="text-xs font-semibold text-slate-200">Sesi Squad:</span>
                   <select
                     id="squad-session-select"
-                    class="min-w-[200px] max-w-[280px] rounded border border-slate-600 bg-slate-950 px-2 py-1 text-[11px] text-white outline-none focus:border-cyan-400"
+                    class="h-7 min-w-[200px] max-w-[280px] rounded border border-slate-700 bg-slate-950 px-2 text-[11px] text-slate-100 outline-none focus:border-[var(--studio-primary-border)]"
                   >
                     <option value="">Belum ada sesi...</option>
                   </select>
-                  <button id="squad-new-toggle-btn" type="button" class="btn-primary rounded px-2.5 py-1 text-[11px]">
+                  <button id="squad-new-toggle-btn" type="button" class="btn-primary h-7 rounded px-3 text-[11px] font-medium">
                     + Sesi Baru
                   </button>
-                  <button id="squad-config-toggle-btn" type="button" class="btn-neutral rounded px-2.5 py-1 text-[11px]">
+                  <button id="squad-config-toggle-btn" type="button" class="btn-neutral h-7 rounded px-3 text-[11px] font-medium">
                     Skills &amp; Model
                   </button>
-                  <button id="squad-refresh-btn" type="button" class="btn-neutral rounded px-2 py-1 text-[11px]">
+                  <button id="squad-refresh-btn" type="button" class="btn-neutral h-7 rounded px-2 text-[11px] font-medium">
                     Refresh
                   </button>
                 </div>
-                <div class="flex items-center gap-2">
-                  <span id="squad-loop-badge" class="hidden rounded border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] text-amber-200"></span>
-                  <button id="squad-stop-btn" type="button" class="btn-danger hidden rounded px-2.5 py-1 text-[11px]">
-                    Stop Squad
+                <div class="flex flex-wrap items-center gap-2">
+                  <div
+                    id="squad-handoff-mode"
+                    role="radiogroup"
+                    aria-label="Mode handoff Squad"
+                    class="hidden inline-flex h-7 items-center rounded border border-slate-700 bg-slate-950 p-0.5"
+                  >
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked="true"
+                      data-mode="auto"
+                      class="squad-mode-btn h-6 rounded px-2 text-[11px] font-medium transition"
+                    >
+                      Auto
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked="false"
+                      data-mode="manual_gate"
+                      class="squad-mode-btn h-6 rounded px-2 text-[11px] font-medium transition"
+                    >
+                      Manual Gate
+                    </button>
+                  </div>
+                  <div
+                    id="squad-loop-control"
+                    class="hidden inline-flex h-7 items-center gap-1 rounded border border-slate-700 bg-slate-950 px-2 font-mono text-[11px] tabular-nums text-slate-300"
+                  >
+                    <span id="squad-loop-label">Loop 0/5</span>
+                    <select
+                      id="squad-max-loops-select"
+                      aria-label="Batas maksimal loop revisi"
+                      title="Batas maksimal loop revisi"
+                      class="h-5 rounded border border-slate-700 bg-slate-900 px-1 font-mono text-[10px] tabular-nums text-slate-200 outline-none focus:border-[var(--studio-primary-border)]"
+                    >
+                      <option value="1">1</option>
+                      <option value="2">2</option>
+                      <option value="3">3</option>
+                      <option value="4">4</option>
+                      <option value="5" selected>5</option>
+                      <option value="6">6</option>
+                      <option value="7">7</option>
+                      <option value="8">8</option>
+                      <option value="9">9</option>
+                      <option value="10">10</option>
+                    </select>
+                  </div>
+                  <button id="squad-stop-btn" type="button" class="btn-danger hidden h-7 rounded px-3 text-[11px] font-medium">
+                    Hentikan
                   </button>
                 </div>
               </div>
@@ -1443,7 +1490,7 @@
               <!-- Collapsible New Session Form -->
               <form
                 id="squad-create-form"
-                class="hidden space-y-2 rounded-lg border border-cyan-500/35 bg-slate-950/90 p-2.5"
+                class="hidden space-y-2 rounded-lg border border-slate-700 bg-slate-950/90 p-3"
               >
                 <div class="grid grid-cols-1 gap-2 md:grid-cols-3">
                   <input
@@ -1451,11 +1498,11 @@
                     type="text"
                     required
                     placeholder="Judul fitur / aplikasi (mis. Sistem Autentikasi OAuth)"
-                    class="rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white outline-none focus:border-cyan-400 md:col-span-2"
+                    class="h-8 rounded border border-slate-700 bg-slate-900 px-3 text-xs text-slate-100 outline-none focus:border-[var(--studio-primary-border)] md:col-span-2"
                   />
                   <select
                     id="squad-new-preset"
-                    class="rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
+                    class="h-8 rounded border border-slate-700 bg-slate-900 px-2 text-xs text-slate-100 outline-none focus:border-[var(--studio-primary-border)]"
                   >
                     <option value="full">Full Professional Squad (PM → QA)</option>
                     <option value="backend">Backend / API Squad (Skip UI/UX)</option>
@@ -1467,62 +1514,99 @@
                   rows="2"
                   required
                   placeholder="Jelaskan tujuan, konteks, dan batasan fitur secara singkat..."
-                  class="w-full rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
+                  class="w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100 outline-none focus:border-[var(--studio-primary-border)]"
                 ></textarea>
-                <div class="flex items-center justify-end gap-2">
-                  <button id="squad-new-cancel-btn" type="button" class="btn-neutral rounded px-3 py-1 text-[11px]">
-                    Batal
-                  </button>
-                  <button type="submit" class="btn-success rounded px-3.5 py-1 text-[11px]">
-                    Buat Sesi Squad
-                  </button>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <label class="flex items-center gap-2 text-[11px] text-slate-400">
+                      <span>Mode Handoff</span>
+                      <select
+                        id="squad-new-handoff-mode"
+                        class="h-7 rounded border border-slate-700 bg-slate-900 px-2 text-[11px] text-slate-100 outline-none focus:border-[var(--studio-primary-border)]"
+                      >
+                        <option value="auto" selected>Auto-Handoff (Autopilot)</option>
+                        <option value="manual_gate">Manual Gate (Setujui &amp; Lanjut)</option>
+                      </select>
+                    </label>
+                    <label class="flex items-center gap-2 text-[11px] text-slate-400">
+                      <span>Maks. Loop Revisi</span>
+                      <select
+                        id="squad-new-max-loops"
+                        class="h-7 rounded border border-slate-700 bg-slate-900 px-2 font-mono text-[11px] tabular-nums text-slate-100 outline-none focus:border-[var(--studio-primary-border)]"
+                      >
+                        <option value="1">1</option>
+                        <option value="2">2</option>
+                        <option value="3">3</option>
+                        <option value="4">4</option>
+                        <option value="5" selected>5</option>
+                        <option value="6">6</option>
+                        <option value="7">7</option>
+                        <option value="8">8</option>
+                        <option value="9">9</option>
+                        <option value="10">10</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <button id="squad-new-cancel-btn" type="button" class="btn-neutral h-7 rounded px-3 text-[11px]">
+                      Batal
+                    </button>
+                    <button type="submit" class="btn-success h-7 rounded px-3 text-[11px]">
+                      Buat Sesi Squad
+                    </button>
+                  </div>
                 </div>
               </form>
 
               <!-- Collapsible Skills & Model-per-Role Drawer -->
               <div
                 id="squad-config-drawer"
-                class="hidden space-y-2 rounded-lg border border-slate-800 bg-slate-950/85 p-2.5 text-[11px]"
+                class="hidden space-y-2 rounded-lg border border-slate-800 bg-slate-950/85 p-3 text-[11px]"
               >
                 <div class="flex items-center justify-between">
-                  <span class="font-semibold text-cyan-300">Agent Skills Terdeteksi (.agents/ &amp; Global)</span>
+                  <span class="font-semibold text-slate-200">Agent Skills Terdeteksi (.agents/ &amp; Global)</span>
                   <span id="squad-skills-count" class="font-mono text-[10px] text-slate-400">0 skill</span>
                 </div>
-                <div id="squad-skills-list" class="flex flex-wrap gap-1.5"></div>
+                <div id="squad-skills-list" class="flex flex-wrap gap-2"></div>
                 <p class="text-[10px] text-slate-400">
-                  Tip: Pasang skill tambahan opsional via <code class="text-cyan-300">npx skills add obra/superpowers</code> &amp; <code class="text-cyan-300">npx skills add cloudflare/security-audit-skill</code>.
+                  Tip: Pasang skill tambahan opsional via <code class="text-slate-200">npx skills add obra/superpowers</code> &amp; <code class="text-slate-200">npx skills add cloudflare/security-audit-skill</code>.
                 </p>
               </div>
 
               <!-- 6-Role Pipeline Stepper -->
-              <div id="squad-stepper" class="grid grid-cols-2 gap-1.5 md:grid-cols-6"></div>
+              <div
+                id="squad-stepper"
+                role="navigation"
+                aria-label="Tahapan Senior Squad"
+                class="grid grid-cols-2 gap-2 md:grid-cols-6"
+              ></div>
             </div>
 
             <!-- 2-Column Workspace: Left Artifact/Decisions/Issues | Right Live Stream & Cross-Role Chat -->
             <div class="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-12">
               <!-- Left Column (7 cols): Artifact Viewer & Shared Board -->
               <div class="flex min-h-0 flex-col border-r border-slate-800 bg-slate-950 lg:col-span-7">
-                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/60 px-3 py-1.5">
-                  <div class="flex items-center gap-1.5">
-                    <button type="button" data-squad-view="artifact" class="squad-view-btn btn-primary rounded px-2 py-0.5 text-[10px]">
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/60 px-3 py-2">
+                  <div class="flex items-center gap-2">
+                    <button type="button" data-squad-view="artifact" class="squad-view-btn btn-primary h-7 rounded px-2 text-[11px] font-medium">
                       Artefak Peran
                     </button>
-                    <button type="button" data-squad-view="decisions" class="squad-view-btn btn-neutral rounded px-2 py-0.5 text-[10px]">
+                    <button type="button" data-squad-view="decisions" class="squad-view-btn btn-neutral h-7 rounded px-2 text-[11px] font-medium">
                       Decisions
                     </button>
-                    <button type="button" data-squad-view="issues" class="squad-view-btn btn-neutral rounded px-2 py-0.5 text-[10px]">
+                    <button type="button" data-squad-view="issues" class="squad-view-btn btn-neutral h-7 rounded px-2 text-[11px] font-medium">
                       Issues
                     </button>
                   </div>
-                  <div class="flex flex-wrap items-center gap-1.5">
-                    <button id="squad-open-editor-btn" type="button" disabled class="btn-neutral rounded px-2 py-0.5 text-[10px]">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button id="squad-open-editor-btn" type="button" disabled class="btn-neutral h-7 rounded px-2 text-[11px] font-medium">
                       Buka di Editor
                     </button>
-                    <button id="squad-run-stage-btn" type="button" disabled class="btn-primary rounded px-2.5 py-0.5 text-[10px]">
+                    <button id="squad-run-stage-btn" type="button" disabled class="btn-primary h-7 rounded px-3 text-[11px] font-medium">
                       Jalankan Peran
                     </button>
-                    <button id="squad-approve-stage-btn" type="button" disabled class="btn-success rounded px-2.5 py-0.5 text-[10px]">
-                      Approve &amp; Lanjut
+                    <button id="squad-approve-stage-btn" type="button" disabled class="btn-success h-7 rounded px-3 text-[11px] font-medium">
+                      Setujui &amp; Lanjut
                     </button>
                   </div>
                 </div>
@@ -1551,7 +1635,7 @@
                     autocomplete="off"
                     aria-label="Instruksi tambahan opsional untuk eksekusi stage"
                     placeholder="Instruksi tambahan opsional sebelum klik 'Jalankan Peran'..."
-                    class="h-8 w-full rounded border border-slate-700 bg-slate-950 px-2 text-xs text-slate-100 outline-none focus:border-cyan-400"
+                    class="h-8 w-full rounded border border-slate-700 bg-slate-950 px-2 text-xs text-slate-100 outline-none focus:border-[var(--studio-primary-border)]"
                   />
                 </div>
                 <div
@@ -1569,7 +1653,7 @@
                   <select
                     id="squad-ask-role"
                     aria-label="Pilih peran tujuan"
-                    class="h-8 rounded border border-slate-700 bg-slate-950 px-2 font-mono text-[11px] text-slate-200 outline-none focus:border-cyan-400"
+                    class="h-8 rounded border border-slate-700 bg-slate-950 px-2 font-mono text-[11px] text-slate-200 outline-none focus:border-[var(--studio-primary-border)]"
                   >
                     <option value="pm">@pm</option>
                     <option value="ui_ux">@ui_ux</option>
@@ -1584,7 +1668,7 @@
                     autocomplete="off"
                     aria-label="Pertanyaan atau klarifikasi untuk peran Squad"
                     placeholder="Tanya @pm... (bisa ketik @role di awal pesan)"
-                    class="h-8 min-w-0 flex-1 rounded border border-slate-700 bg-slate-950 px-2 text-xs text-slate-100 outline-none focus:border-cyan-400"
+                    class="h-8 min-w-0 flex-1 rounded border border-slate-700 bg-slate-950 px-2 text-xs text-slate-100 outline-none focus:border-[var(--studio-primary-border)]"
                   />
                   <button id="squad-ask-btn" type="submit" class="btn-primary h-8 shrink-0 rounded px-3 text-xs">
                     Tanya
@@ -1598,31 +1682,135 @@
         <!-- Draggable Resize Handle (Editor <-> Terminal) -->
         <div id="terminal-resizer" title="Seret naik/turun untuk mengubah tinggi Terminal"></div>
 
-        <!-- Interactive Terminal Drawer -->
+        <!-- Interactive Terminal Drawer (Full PTY + Smart Assist) -->
         <section
           id="terminal-drawer"
-          style="height: 200px;"
-          class="flex shrink-0 flex-col bg-slate-950"
+          style="height: 220px; background-color: var(--studio-bg);"
+          class="relative flex shrink-0 flex-col"
         >
-          <div class="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#0b1120] px-2.5">
-            <div class="flex min-w-0 items-center gap-2">
-              <span class="shrink-0 text-[11px] font-medium text-slate-200">
-                Terminal
-              </span>
-              <span id="terminal-status-badge" class="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
-                Nonaktif
-              </span>
+          <!-- Header: Tab Strip + CWD Pill + Smart & Control Toolbar (32px) -->
+          <div class="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#0b1120] px-2">
+            <!-- Left: Multi-tab strip -->
+            <div class="flex min-w-0 flex-1 items-center gap-1">
+              <div
+                id="terminal-tabs"
+                role="tablist"
+                aria-label="Sesi Terminal"
+                class="flex min-w-0 items-center gap-1 overflow-x-auto"
+              ></div>
+              <button
+                id="term-new-tab-btn"
+                type="button"
+                title="Buka Tab Terminal Baru (maks. 6)"
+                aria-label="Buka Tab Terminal Baru"
+                class="flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-white/[0.08] hover:text-slate-100"
+              >
+                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 5v14" />
+                  <path d="M5 12h14" />
+                </svg>
+              </button>
+            </div>
+
+            <!-- Middle: CWD & Session Status -->
+            <div class="hidden shrink-0 items-center gap-2 md:flex">
               <span
                 id="terminal-cwd-label"
-                class="hidden min-w-0 truncate font-mono text-[10px] text-slate-500 sm:inline"
+                class="max-w-[180px] truncate font-mono text-[10px] text-slate-400"
               ></span>
+              <span
+                id="terminal-status-badge"
+                class="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-400"
+              >
+                Nonaktif
+              </span>
             </div>
+
+            <!-- Right: Smart Assist + Session Controls -->
             <div class="flex shrink-0 items-center gap-1">
+              <button
+                id="term-ai-btn"
+                type="button"
+                title="AI Command Assist (⌘/Ctrl+K)"
+                aria-label="AI Command Assist"
+                aria-expanded="false"
+                aria-controls="term-ai-bar"
+                class="flex h-6 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-slate-300 hover:bg-white/[0.08] hover:text-white"
+              >
+                <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="4 17 10 11 4 5" />
+                  <line x1="12" x2="20" y1="19" y2="19" />
+                  <path d="M16 5v4" />
+                  <path d="M14 7h4" />
+                </svg>
+                <span class="hidden lg:inline">AI</span>
+                <kbd class="hidden rounded bg-white/[0.06] px-1 py-0.5 font-mono text-[10px] text-slate-400 lg:inline">⌘K</kbd>
+              </button>
+
+              <div class="relative">
+                <button
+                  id="term-scripts-btn"
+                  type="button"
+                  title="Skrip Proyek Cepat"
+                  aria-label="Skrip Proyek Cepat"
+                  aria-haspopup="menu"
+                  aria-expanded="false"
+                  aria-controls="term-scripts-popover"
+                  class="flex h-6 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-slate-300 hover:bg-white/[0.08] hover:text-white"
+                >
+                  <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polygon points="6 3 20 12 6 21 6 3" />
+                  </svg>
+                  <span class="hidden lg:inline">Skrip</span>
+                </button>
+                <div
+                  id="term-scripts-popover"
+                  role="menu"
+                  aria-label="Daftar Skrip Proyek"
+                  class="hidden absolute right-0 top-full z-40 mt-1 max-h-[240px] w-[280px] overflow-y-auto rounded-lg border border-white/15 bg-[#0f172a] p-1.5 shadow-xl"
+                ></div>
+              </div>
+
+              <button
+                id="term-diagnose-btn"
+                type="button"
+                title="Diagnosa Error dengan Darkdev"
+                aria-label="Diagnosa Error dengan Darkdev"
+                class="relative flex h-6 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-slate-300 hover:bg-white/[0.08] hover:text-white"
+              >
+                <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" />
+                  <line x1="12" x2="12" y1="8" y2="12" />
+                  <line x1="12" x2="12.01" y1="16" y2="16" />
+                </svg>
+                <span class="hidden lg:inline">Diagnosa</span>
+                <span
+                  id="term-diagnose-dot"
+                  class="hidden absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-rose-400"
+                  aria-hidden="true"
+                ></span>
+              </button>
+
+              <div class="mx-0.5 h-3.5 w-px bg-white/10" role="separator"></div>
+
+              <button
+                id="term-find-btn"
+                type="button"
+                title="Cari di Terminal (⌘/Ctrl+F)"
+                aria-label="Cari di Terminal"
+                class="flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-white/[0.08] hover:text-slate-100"
+              >
+                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m21 21-4.3-4.3" />
+                </svg>
+              </button>
+
               <button
                 id="term-start-btn"
                 type="button"
-                title="Mulai / Mulai Ulang Terminal"
-                aria-label="Mulai atau Mulai Ulang Terminal"
+                title="Mulai Ulang Sesi Terminal"
+                aria-label="Mulai Ulang Sesi Terminal"
                 class="flex h-6 w-6 items-center justify-center rounded text-emerald-300 hover:bg-white/[0.08]"
               >
                 <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1630,17 +1818,19 @@
                   <path d="M21 3v6h-6" />
                 </svg>
               </button>
+
               <button
                 id="term-stop-btn"
                 type="button"
-                title="Hentikan Terminal"
-                aria-label="Hentikan Terminal"
+                title="Hentikan Sesi Terminal"
+                aria-label="Hentikan Sesi Terminal"
                 class="flex h-6 w-6 items-center justify-center rounded text-rose-300 hover:bg-white/[0.08]"
               >
                 <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <rect width="12" height="12" x="6" y="6" rx="1.5" />
                 </svg>
               </button>
+
               <button
                 id="term-clear-btn"
                 type="button"
@@ -1657,27 +1847,137 @@
             </div>
           </div>
 
+          <!-- Inline AI Command Assist Bar (hidden by default) -->
           <div
-            id="terminal-output"
-            class="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words p-2.5 font-mono text-[11px] leading-4 text-slate-100"
-          ></div>
+            id="term-ai-bar"
+            class="hidden shrink-0 space-y-2 border-b border-white/10 bg-[#0f172a] px-3 py-2"
+          >
+            <form id="term-ai-form" class="flex items-center gap-2">
+              <span class="shrink-0 rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-300">AI</span>
+              <input
+                id="term-ai-input"
+                type="text"
+                autocomplete="off"
+                placeholder="Jelaskan perintah yang dibutuhkan (mis. cek port 3000 dipakai proses apa)..."
+                aria-label="Instruksi AI Command Assist"
+                class="h-7 min-w-0 flex-1 rounded border border-white/15 bg-slate-950 px-2.5 text-xs text-slate-100 placeholder-slate-500 outline-none"
+              />
+              <button
+                id="term-ai-submit"
+                type="submit"
+                class="btn-primary h-7 shrink-0 rounded px-3 text-[11px]"
+              >
+                Susun
+              </button>
+              <button
+                id="term-ai-close"
+                type="button"
+                title="Tutup AI Assist (Esc)"
+                aria-label="Tutup AI Command Assist"
+                class="flex h-7 w-7 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-white/[0.08] hover:text-slate-100"
+              >
+                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
+              </button>
+            </form>
 
-          <form id="terminal-form" class="flex items-center gap-2 border-t border-slate-800 bg-slate-900/60 px-2.5 py-1.5">
-            <span class="font-mono text-xs font-bold text-cyan-400">$</span>
-            <input
-              id="terminal-input"
-              type="text"
-              autocomplete="off"
-              placeholder="Ketik perintah shell (mis. git status, ls -la, cargo test) lalu Enter..."
-              class="w-full bg-transparent font-mono text-xs text-white placeholder-slate-400 outline-none"
-            />
-            <button
-              type="submit"
-              class="btn-primary rounded px-3 py-0.5 text-[11px]"
+            <div id="term-ai-error" class="hidden items-center justify-between gap-2 text-[11px] text-rose-300">
+              <span id="term-ai-error-text" class="truncate"></span>
+              <button id="term-ai-retry" type="button" class="btn-neutral shrink-0 rounded px-2 py-0.5 text-[10px]">
+                Coba Lagi
+              </button>
+            </div>
+
+            <div
+              id="term-ai-preview"
+              class="hidden space-y-2 rounded-md border border-white/10 bg-slate-950/90 p-2.5"
             >
-              Run
-            </button>
-          </form>
+              <pre
+                id="term-ai-cmd"
+                class="overflow-x-auto whitespace-pre-wrap break-all font-mono text-xs text-slate-100"
+              ></pre>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <p id="term-ai-expl" class="min-w-0 flex-1 text-[11px] text-slate-300"></p>
+                <div class="flex shrink-0 items-center gap-1.5">
+                  <button id="term-ai-insert" type="button" class="btn-neutral h-7 rounded px-2.5 text-[11px]">
+                    Masukkan
+                  </button>
+                  <button id="term-ai-run" type="button" class="btn-primary h-7 rounded px-2.5 text-[11px]">
+                    Jalankan
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- PTY Canvas Area -->
+          <div class="relative min-h-0 flex-1 overflow-hidden">
+            <!-- Floating Local Find Bar -->
+            <div
+              id="term-find-bar"
+              class="hidden absolute right-3 top-2 z-20 flex w-[264px] items-center gap-1 rounded-md border border-white/15 bg-[#0f172a] p-1 shadow-lg"
+            >
+              <input
+                id="term-find-input"
+                type="text"
+                autocomplete="off"
+                placeholder="Cari di terminal..."
+                aria-label="Cari di terminal"
+                class="h-6 min-w-0 flex-1 rounded border border-white/10 bg-slate-950 px-2 text-[11px] text-slate-100 placeholder-slate-500 outline-none"
+              />
+              <span id="term-find-count" class="shrink-0 px-1 font-mono text-[10px] text-slate-400"></span>
+              <button
+                id="term-find-prev"
+                type="button"
+                title="Hasil sebelumnya"
+                aria-label="Hasil sebelumnya"
+                class="flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-300 hover:bg-white/[0.08]"
+              >
+                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m18 15-6-6-6 6" />
+                </svg>
+              </button>
+              <button
+                id="term-find-next"
+                type="button"
+                title="Hasil berikutnya"
+                aria-label="Hasil berikutnya"
+                class="flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-300 hover:bg-white/[0.08]"
+              >
+                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </button>
+              <button
+                id="term-find-close"
+                type="button"
+                title="Tutup pencarian (Esc)"
+                aria-label="Tutup pencarian terminal"
+                class="flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-white/[0.08] hover:text-slate-100"
+              >
+                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <!-- Active xterm Viewport Container -->
+            <div id="terminal-viewport" class="h-full w-full px-3 py-2"></div>
+
+            <!-- Empty State (0 open tabs) -->
+            <div
+              id="term-empty-state"
+              class="hidden absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-950/90 text-center"
+            >
+              <p class="text-xs text-slate-400">Belum ada sesi terminal aktif</p>
+              <button id="term-empty-start-btn" type="button" class="btn-primary h-7 rounded px-3 text-[11px]">
+                Buka Terminal Baru
+              </button>
+            </div>
+          </div>
         </section>
       </main>
     </div>
