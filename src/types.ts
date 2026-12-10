@@ -106,6 +106,8 @@ export interface AiConfig {
   anthropicApiKey?: string;
   ollamaBaseUrl?: string;
   llmModel?: string;
+  commandcodeApiKey?: string;
+  commandcodeBinPath?: string;
 }
 
 export interface TerminalStatus {
@@ -231,6 +233,7 @@ export interface ChatStreamPayload {
   streamId: string;
   chunk: string;
   done: boolean;
+  cancelled?: boolean;
   error?: string | null;
 }
 
@@ -340,6 +343,17 @@ export interface CopilotAuthStatus {
   binaryPath: string;
   version?: string | null;
   account?: string | null;
+  detail: string;
+}
+
+export type CommandCodeModelInfo = AgyModelInfo;
+
+export interface CommandCodeAuthStatus {
+  installed: boolean;
+  authenticated: boolean;
+  binaryPath: string;
+  version?: string | null;
+  credentialSource?: string | null;
   detail: string;
 }
 

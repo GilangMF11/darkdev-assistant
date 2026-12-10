@@ -8,6 +8,8 @@ import {
   AiConfig,
   ApprovalRequestPayload,
   ChatStreamPayload,
+  CommandCodeAuthStatus,
+  CommandCodeModelInfo,
   CopilotAuthStatus,
   EVENT_ACTIVITY_CHANGED,
   EVENT_AGENT_APPROVAL,
@@ -69,7 +71,224 @@ function modelPlaceholderForProvider(provider: string): string {
   if (provider === "copilot") {
     return "Kosongkan = default Copilot (mis. claude-sonnet-4.5 / gpt-5)";
   }
+  if (provider === "commandcode") {
+    return "Kosongkan = default Command Code (mis. claude-sonnet-5)";
+  }
   return "Model (opsional, mis. gpt-4o-mini / llama3.2)";
+}
+
+function isLocalOllamaModelName(model: string): boolean {
+  const m = model.trim().toLowerCase();
+  if (!m) return false;
+  return /^(llama|qwen|mistral|deepseek)/.test(m) || m.includes(":");
+}
+
+const COMMANDCODE_CUSTOM_MODEL_VALUE = "__custom__";
+let cachedCommandCodeModels: CommandCodeModelInfo[] | null = null;
+let loadingCommandCodeModels = false;
+let commandCodeManualModelMode = false;
+
+export async function refreshCommandCodeAuthStatus(showFeedback = false): Promise<void> {
+  const badge = document.getElementById("commandcode-auth-badge");
+  const detail = document.getElementById("commandcode-auth-detail");
+  const checkBtn = document.getElementById("commandcode-check-auth-btn") as HTMLButtonElement | null;
+  const loginBtn = document.getElementById("commandcode-login-btn") as HTMLButtonElement | null;
+
+  if (badge) {
+    badge.textContent = "Memeriksa...";
+    badge.className =
+      "shrink-0 rounded-full border border-slate-600 bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-300";
+  }
+  if (detail) {
+    detail.textContent = "Memeriksa Command Code CLI...";
+  }
+  if (checkBtn) checkBtn.disabled = true;
+  if (loginBtn) loginBtn.disabled = true;
+
+  try {
+    const status = await invoke<CommandCodeAuthStatus>("commandcode_auth_status");
+    if (badge) {
+      if (status.installed && status.authenticated) {
+        badge.textContent = "Terautentikasi";
+        badge.className =
+          "shrink-0 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-200";
+      } else if (status.installed) {
+        badge.textContent = "Belum Login";
+        badge.className =
+          "shrink-0 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200";
+      } else {
+        badge.textContent = "CLI Belum Terpasang";
+        badge.className =
+          "shrink-0 rounded-full border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 text-[10px] font-semibold text-rose-200";
+      }
+    }
+    if (detail) {
+      detail.textContent = status.detail;
+      detail.title = status.detail;
+    }
+    if (loginBtn) {
+      loginBtn.disabled = !status.installed;
+      loginBtn.title = status.installed
+        ? "Buka terminal sistem untuk login Command Code CLI"
+        : "Pasang Command Code CLI terlebih dahulu (npm i -g command-code)";
+    }
+    if (showFeedback) {
+      showToast(status.detail, !status.installed || !status.authenticated);
+    }
+  } catch (err) {
+    if (badge) {
+      badge.textContent = "Gagal Memeriksa";
+      badge.className =
+        "shrink-0 rounded-full border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 text-[10px] font-semibold text-rose-200";
+    }
+    if (detail) detail.textContent = String(err);
+    if (loginBtn) loginBtn.disabled = false;
+    if (showFeedback) showToast(String(err), true);
+  } finally {
+    if (checkBtn) checkBtn.disabled = false;
+  }
+}
+
+function renderCommandCodeModelOptions(models: CommandCodeModelInfo[], selectedId: string): void {
+  const select = document.getElementById("commandcode-model-select") as HTMLSelectElement | null;
+  if (!select) return;
+  select.innerHTML = "";
+
+  const defaultOpt = document.createElement("option");
+  defaultOpt.value = "";
+  defaultOpt.textContent = "Default Command Code (otomatis)";
+  select.appendChild(defaultOpt);
+
+  for (const m of models) {
+    const opt = document.createElement("option");
+    opt.value = m.id;
+    opt.textContent = m.label !== m.id ? `${m.label} (${m.id})` : m.id;
+    select.appendChild(opt);
+  }
+
+  const cleanSelected = isLocalOllamaModelName(selectedId) ? "" : selectedId;
+  if (cleanSelected && !models.some((m) => m.id === cleanSelected)) {
+    const savedOpt = document.createElement("option");
+    savedOpt.value = cleanSelected;
+    savedOpt.textContent = `${cleanSelected} (tersimpan)`;
+    select.appendChild(savedOpt);
+  }
+
+  const manualOpt = document.createElement("option");
+  manualOpt.value = COMMANDCODE_CUSTOM_MODEL_VALUE;
+  manualOpt.textContent = "Input manual...";
+  select.appendChild(manualOpt);
+
+  select.value = commandCodeManualModelMode ? COMMANDCODE_CUSTOM_MODEL_VALUE : cleanSelected;
+}
+
+async function loadCommandCodeModels(forceRefresh = false): Promise<void> {
+  const select = document.getElementById("commandcode-model-select") as HTMLSelectElement | null;
+  const refreshBtn = document.getElementById(
+    "commandcode-models-refresh-btn"
+  ) as HTMLButtonElement | null;
+  const modelInput = document.getElementById("llm-model-input") as HTMLInputElement | null;
+  const rawSelected = modelInput?.value.trim() || studioState.aiConfig?.llmModel || "";
+  const selectedId = isLocalOllamaModelName(rawSelected) ? "" : rawSelected;
+
+  if (!forceRefresh && cachedCommandCodeModels) {
+    renderCommandCodeModelOptions(cachedCommandCodeModels, selectedId);
+    if (modelInput) {
+      modelInput.classList.toggle(
+        "hidden",
+        !commandCodeManualModelMode && cachedCommandCodeModels.length > 0
+      );
+    }
+    return;
+  }
+  if (loadingCommandCodeModels) return;
+  loadingCommandCodeModels = true;
+
+  if (select) {
+    select.disabled = true;
+    select.innerHTML = '<option value="">Memuat daftar model...</option>';
+  }
+  if (refreshBtn) refreshBtn.disabled = true;
+
+  try {
+    const models = await invoke<CommandCodeModelInfo[]>("commandcode_list_models");
+    cachedCommandCodeModels = models;
+    commandCodeManualModelMode = false;
+    renderCommandCodeModelOptions(models, selectedId);
+    if (modelInput) {
+      modelInput.classList.toggle("hidden", models.length > 0);
+    }
+    if (forceRefresh) {
+      showToast(`Berhasil memuat ${models.length} model Command Code.`);
+    }
+  } catch (err) {
+    // Fallback: aktifkan input manual agar pengguna tidak pernah buntu
+    commandCodeManualModelMode = true;
+    renderCommandCodeModelOptions(cachedCommandCodeModels ?? [], selectedId);
+    if (modelInput) {
+      modelInput.classList.remove("hidden");
+    }
+    showToast(`Gagal memuat model Command Code (gunakan input manual): ${String(err)}`, true);
+  } finally {
+    loadingCommandCodeModels = false;
+    if (select) select.disabled = false;
+    if (refreshBtn) refreshBtn.disabled = false;
+  }
+}
+
+export function updateChatContextStrip(): void {
+  const strip = document.getElementById("chat-context-strip");
+  if (!strip) return;
+  const includeCtx =
+    (document.getElementById("include-ws-ctx") as HTMLInputElement | null)?.checked ?? true;
+  const activeFile = studioState.activeFilePath;
+
+  if (!includeCtx) {
+    strip.innerHTML = `<span class="text-slate-500">Tanpa konteks workspace</span>`;
+    return;
+  }
+  if (activeFile) {
+    strip.innerHTML = `<span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background: var(--studio-primary-border)"></span><span class="shrink-0 text-slate-400">Konteks:</span><span class="truncate font-mono text-slate-200" title="${escapeHtml(activeFile)}">${escapeHtml(activeFile)}</span>`;
+  } else {
+    strip.innerHTML = `<span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background: var(--studio-primary-border)"></span><span class="truncate text-slate-400">Konteks: Struktur workspace (belum ada file aktif)</span>`;
+  }
+}
+
+function updateAiConfigDirtyState(): void {
+  const badge = document.getElementById("llm-unsaved-badge");
+  const cfg = studioState.aiConfig;
+  if (!badge || !cfg) return;
+
+  const sel = document.getElementById("llm-provider-select") as HTMLSelectElement | null;
+  const modelInput = document.getElementById("llm-model-input") as HTMLInputElement | null;
+  const gemKey = document.getElementById("gemini-key-input") as HTMLInputElement | null;
+  const antKey = document.getElementById("anthropic-key-input") as HTMLInputElement | null;
+  const oaiKey = document.getElementById("openai-key-input") as HTMLInputElement | null;
+  const ccKey = document.getElementById("commandcode-key-input") as HTMLInputElement | null;
+  const ccBin = document.getElementById("commandcode-bin-input") as HTMLInputElement | null;
+  const ollamaUrl = document.getElementById("ollama-url-input") as HTMLInputElement | null;
+  const wsInput = document.getElementById("studio-workspace-input") as HTMLInputElement | null;
+
+  const currentProvider = sel?.value || "gemini";
+  const savedProvider = cfg.llmProvider || "gemini";
+  const currentModel = (modelInput?.value ?? "").trim();
+  const savedModel =
+    currentProvider === "gemini" ? (cfg.geminiModel || "").trim() : (cfg.llmModel || "").trim();
+
+  const isDirty =
+    currentProvider !== savedProvider ||
+    currentModel !== savedModel ||
+    (gemKey?.value.trim() ?? "") !== (cfg.geminiApiKey || "").trim() ||
+    (antKey?.value.trim() ?? "") !== (cfg.anthropicApiKey || "").trim() ||
+    (oaiKey?.value.trim() ?? "") !== (cfg.openaiApiKey || "").trim() ||
+    (ccKey?.value.trim() ?? "") !== (cfg.commandcodeApiKey || "").trim() ||
+    (ccBin?.value.trim() ?? "") !== (cfg.commandcodeBinPath || "").trim() ||
+    (ollamaUrl?.value.trim() || "http://localhost:11434") !==
+      (cfg.ollamaBaseUrl || "http://localhost:11434").trim() ||
+    (wsInput?.value.trim() ?? "") !== (cfg.workspaceRoot || "").trim();
+
+  badge.classList.toggle("hidden", !isDirty);
+  badge.classList.toggle("inline-flex", isDirty);
 }
 
 export async function refreshCopilotAuthStatus(showFeedback = false): Promise<void> {
@@ -174,15 +393,31 @@ async function loadAgyModels(forceRefresh = false): Promise<void> {
 function syncModelPickerForProvider(provider: string): void {
   const modelInput = document.getElementById("llm-model-input") as HTMLInputElement | null;
   const agyWrap = document.getElementById("agy-model-wrap");
+  const ccWrap = document.getElementById("commandcode-model-wrap");
   const isAgy = provider === "antigravity";
+  const isCommandCode = provider === "commandcode";
 
-  modelInput?.classList.toggle("hidden", isAgy);
+  if (modelInput) {
+    const hideInput =
+      isAgy ||
+      (isCommandCode &&
+        !commandCodeManualModelMode &&
+        (cachedCommandCodeModels === null || cachedCommandCodeModels.length > 0));
+    modelInput.classList.toggle("hidden", hideInput);
+  }
   if (agyWrap) {
     agyWrap.classList.toggle("hidden", !isAgy);
     agyWrap.classList.toggle("flex", isAgy);
   }
+  if (ccWrap) {
+    ccWrap.classList.toggle("hidden", !isCommandCode);
+    ccWrap.classList.toggle("flex", isCommandCode);
+  }
   if (isAgy) {
     void loadAgyModels(false);
+  }
+  if (isCommandCode) {
+    void loadCommandCodeModels(false);
   }
 }
 
@@ -197,6 +432,17 @@ function syncCopilotAuthBarVisibility(provider: string): void {
   }
 }
 
+function syncCommandCodeAuthBarVisibility(provider: string): void {
+  const bar = document.getElementById("commandcode-auth-bar");
+  if (!bar) return;
+  const show = provider === "commandcode";
+  bar.classList.toggle("hidden", !show);
+  bar.classList.toggle("flex", show);
+  if (show) {
+    void refreshCommandCodeAuthStatus(false);
+  }
+}
+
 export function applyAiConfigToUi(cfg: AiConfig): void {
   studioState.aiConfig = cfg;
   const sel = document.getElementById("llm-provider-select") as HTMLSelectElement | null;
@@ -204,22 +450,31 @@ export function applyAiConfigToUi(cfg: AiConfig): void {
   const gemKey = document.getElementById("gemini-key-input") as HTMLInputElement | null;
   const antKey = document.getElementById("anthropic-key-input") as HTMLInputElement | null;
   const oaiKey = document.getElementById("openai-key-input") as HTMLInputElement | null;
+  const ccKey = document.getElementById("commandcode-key-input") as HTMLInputElement | null;
+  const ccBin = document.getElementById("commandcode-bin-input") as HTMLInputElement | null;
   const ollamaUrl = document.getElementById("ollama-url-input") as HTMLInputElement | null;
   const wsInput = document.getElementById("studio-workspace-input") as HTMLInputElement | null;
 
   const provider = cfg.llmProvider || "gemini";
   if (sel) sel.value = provider;
   if (modelInput) {
-    modelInput.value = provider === "gemini" ? cfg.geminiModel || "" : cfg.llmModel || "";
+    const rawModel = provider === "gemini" ? cfg.geminiModel || "" : cfg.llmModel || "";
+    modelInput.value =
+      provider !== "ollama" && isLocalOllamaModelName(rawModel) ? "" : rawModel;
     modelInput.placeholder = modelPlaceholderForProvider(provider);
   }
   syncModelPickerForProvider(provider);
   syncCopilotAuthBarVisibility(provider);
+  syncCommandCodeAuthBarVisibility(provider);
   if (gemKey) gemKey.value = cfg.geminiApiKey || "";
   if (antKey) antKey.value = cfg.anthropicApiKey || "";
   if (oaiKey) oaiKey.value = cfg.openaiApiKey || "";
+  if (ccKey) ccKey.value = cfg.commandcodeApiKey || "";
+  if (ccBin) ccBin.value = cfg.commandcodeBinPath || "";
   if (ollamaUrl) ollamaUrl.value = cfg.ollamaBaseUrl || "http://localhost:11434";
   if (wsInput) wsInput.value = cfg.workspaceRoot || "";
+  updateAiConfigDirtyState();
+  updateChatContextStrip();
 }
 
 export async function loadAiProviderConfig(): Promise<void> {
@@ -231,34 +486,67 @@ export async function loadAiProviderConfig(): Promise<void> {
   }
 }
 
+function renderErrorBubble(
+  bubble: HTMLDivElement,
+  errorText: string,
+  retryPrompt?: string
+): void {
+  bubble.className =
+    "max-w-[92%] space-y-2 rounded-lg border border-rose-500/40 bg-rose-500/15 p-3 text-xs leading-5 text-rose-200";
+  bubble.setAttribute("role", "alert");
+  bubble.innerHTML = "";
+
+  const textEl = document.createElement("div");
+  textEl.className = "whitespace-pre-wrap";
+  textEl.textContent = errorText;
+  bubble.appendChild(textEl);
+
+  const promptToRetry = retryPrompt ?? bubble.dataset.retryPrompt ?? "";
+  if (promptToRetry) {
+    bubble.dataset.retryPrompt = promptToRetry;
+    const actionRow = document.createElement("div");
+    actionRow.className = "flex items-center justify-end";
+    const retryBtn = document.createElement("button");
+    retryBtn.type = "button";
+    retryBtn.dataset.retryMsg = "1";
+    retryBtn.setAttribute("aria-label", "Coba kirim ulang pesan ini");
+    retryBtn.title = "Kirim ulang prompt ini";
+    retryBtn.textContent = "Coba Lagi";
+    retryBtn.className = "btn-neutral rounded px-2 py-0.5 text-[11px]";
+    actionRow.appendChild(retryBtn);
+    bubble.appendChild(actionRow);
+  }
+}
+
 export function appendChatMessage(
   role: "user" | "assistant" | "error",
   text: string,
-  timestamp?: string
+  timestamp?: string,
+  retryPrompt?: string
 ): HTMLDivElement | null {
   const container = document.getElementById("chat-messages");
   if (!container) return null;
   const bubble = document.createElement("div");
   if (role === "user") {
     bubble.className =
-      "ml-auto max-w-[85%] whitespace-pre-wrap rounded-lg border border-slate-700 bg-slate-800/90 p-2.5 text-xs text-slate-100";
+      "ml-auto max-w-[85%] whitespace-pre-wrap rounded-lg border border-slate-700 bg-slate-800/90 p-3 text-xs leading-5 text-slate-100";
     // ponytail: inline regex highlight for @file/folder tags on escaped HTML
     bubble.innerHTML = escapeHtml(text).replace(
       /(^|[\s(\["'])(@[^\s@,;)\]}"'`]+)/g,
       '$1<span class="rounded bg-cyan-500/20 px-1 font-mono text-cyan-200">$2</span>'
     );
   } else if (role === "error") {
-    bubble.className =
-      "max-w-[90%] whitespace-pre-wrap rounded-lg border border-rose-500/40 bg-rose-500/15 p-2.5 text-xs text-rose-200";
-    bubble.textContent = text;
+    renderErrorBubble(bubble, text, retryPrompt);
   } else {
     bubble.className =
-      "group relative max-w-[90%] rounded-lg border border-cyan-500/30 bg-slate-900/90 p-2.5 text-xs leading-relaxed text-cyan-50";
+      "group relative max-w-[92%] rounded-lg border border-slate-700/80 bg-slate-900/90 p-3 text-xs leading-5 text-slate-100";
     bubble.dataset.rawMarkdown = text;
+    if (retryPrompt) bubble.dataset.retryPrompt = retryPrompt;
     const copyBtn = document.createElement("button");
     copyBtn.type = "button";
     copyBtn.dataset.copyMsg = "1";
     copyBtn.title = "Salin jawaban";
+    copyBtn.setAttribute("aria-label", "Salin seluruh jawaban");
     copyBtn.textContent = "Salin";
     copyBtn.className =
       "btn-neutral float-right ml-2 mb-1 rounded px-1.5 py-0.5 text-[10px] opacity-60 transition group-hover:opacity-100";
@@ -413,7 +701,7 @@ export async function loadStudioChatHistory(): Promise<void> {
     const history = await invoke<StudioChatMessage[]>("studio_chat_history");
     container.innerHTML = "";
     if (history.length === 0) {
-      container.innerHTML = `<div class="rounded-lg border border-cyan-500/30 bg-cyan-500/10 p-2.5 text-[11px] text-cyan-100">Halo! Aku siap menganalisis struktur proyek, simbol kode, dan file aktifmu dengan streaming real-time. Aktifkan <b>Agent Mode (Tools)</b> bila ingin aku membaca/mengedit file atau menjalankan perintah langsung.</div>`;
+      container.innerHTML = `<div class="rounded-lg border border-slate-700/80 border-l-2 bg-slate-900/80 p-3 text-xs leading-5 text-slate-200" style="border-left-color: var(--studio-primary-border)">Siap membantu analisis proyek, simbol kode, dan file aktifmu. Pilih provider (Gemini, Antigravity, GitHub Copilot, Command Code CLI, OpenAI, Anthropic, atau Ollama) lalu ketik pertanyaan, <code class="rounded bg-slate-800 px-1 py-0.5 font-mono text-[11px]">@file</code>, atau <code class="rounded bg-slate-800 px-1 py-0.5 font-mono text-[11px]">/review</code>.</div>`;
       return;
     }
     for (const msg of history) {
@@ -473,37 +761,97 @@ export async function loadAgentLogs(): Promise<void> {
 }
 
 export async function setupChatEvents(): Promise<void> {
-  document.getElementById("toggle-keys-btn")?.addEventListener("click", () => {
-    const drawer = document.getElementById("llm-keys-drawer");
-    if (!drawer) return;
-    drawer.classList.toggle("hidden");
-    drawer.classList.toggle("grid");
+  const toggleKeysBtn = document.getElementById("toggle-keys-btn");
+  const keysDrawer = document.getElementById("llm-keys-drawer");
+  toggleKeysBtn?.addEventListener("click", () => {
+    if (!keysDrawer) return;
+    const isNowHidden = keysDrawer.classList.toggle("hidden");
+    keysDrawer.classList.toggle("grid", !isNowHidden);
+    toggleKeysBtn.setAttribute("aria-expanded", String(!isNowHidden));
   });
 
-  // Sync model input & Copilot auth bar when switching provider dropdown
+  keysDrawer?.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      keysDrawer.classList.add("hidden");
+      keysDrawer.classList.remove("grid");
+      toggleKeysBtn?.setAttribute("aria-expanded", "false");
+      toggleKeysBtn?.focus();
+    }
+  });
+
+  document.getElementById("include-ws-ctx")?.addEventListener("change", () => {
+    updateChatContextStrip();
+  });
+
+  // Sync model input & provider auth bars when switching provider dropdown
   document.getElementById("llm-provider-select")?.addEventListener("change", () => {
     const sel = document.getElementById("llm-provider-select") as HTMLSelectElement | null;
     const modelInput = document.getElementById("llm-model-input") as HTMLInputElement | null;
     if (!sel || !modelInput) return;
     if (studioState.aiConfig) {
-      modelInput.value =
+      const rawModel =
         sel.value === "gemini"
           ? studioState.aiConfig.geminiModel || ""
           : studioState.aiConfig.llmModel || "";
+      modelInput.value =
+        sel.value !== "ollama" && isLocalOllamaModelName(rawModel) ? "" : rawModel;
+    } else if (sel.value !== "ollama" && isLocalOllamaModelName(modelInput.value)) {
+      modelInput.value = "";
     }
+    commandCodeManualModelMode = false;
     modelInput.placeholder = modelPlaceholderForProvider(sel.value);
     syncModelPickerForProvider(sel.value);
     syncCopilotAuthBarVisibility(sel.value);
+    syncCommandCodeAuthBarVisibility(sel.value);
+    updateAiConfigDirtyState();
   });
 
   document.getElementById("agy-model-select")?.addEventListener("change", (event) => {
     const target = event.target as HTMLSelectElement;
     const modelInput = document.getElementById("llm-model-input") as HTMLInputElement | null;
     if (modelInput) modelInput.value = target.value;
+    updateAiConfigDirtyState();
   });
 
   document.getElementById("agy-models-refresh-btn")?.addEventListener("click", () => {
     void loadAgyModels(true);
+  });
+
+  document.getElementById("commandcode-model-select")?.addEventListener("change", (event) => {
+    const target = event.target as HTMLSelectElement;
+    const modelInput = document.getElementById("llm-model-input") as HTMLInputElement | null;
+    if (target.value === COMMANDCODE_CUSTOM_MODEL_VALUE) {
+      commandCodeManualModelMode = true;
+      if (modelInput) {
+        modelInput.classList.remove("hidden");
+        modelInput.focus();
+      }
+    } else {
+      commandCodeManualModelMode = false;
+      if (modelInput) {
+        modelInput.value = target.value;
+        modelInput.classList.add("hidden");
+      }
+    }
+    updateAiConfigDirtyState();
+  });
+
+  document.getElementById("commandcode-models-refresh-btn")?.addEventListener("click", () => {
+    void loadCommandCodeModels(true);
+  });
+
+  document.getElementById("commandcode-check-auth-btn")?.addEventListener("click", () => {
+    void refreshCommandCodeAuthStatus(true);
+  });
+
+  document.getElementById("commandcode-login-btn")?.addEventListener("click", async () => {
+    try {
+      const msg = await invoke<string>("commandcode_start_login");
+      showToast(msg);
+    } catch (err) {
+      showToast(String(err), true);
+    }
   });
 
   document.getElementById("copilot-check-auth-btn")?.addEventListener("click", () => {
@@ -519,7 +867,23 @@ export async function setupChatEvents(): Promise<void> {
     }
   });
 
+  for (const id of [
+    "llm-model-input",
+    "gemini-key-input",
+    "openai-key-input",
+    "anthropic-key-input",
+    "commandcode-key-input",
+    "commandcode-bin-input",
+    "ollama-url-input",
+    "studio-workspace-input",
+  ]) {
+    document.getElementById(id)?.addEventListener("input", () => {
+      updateAiConfigDirtyState();
+    });
+  }
+
   document.getElementById("save-llm-btn")?.addEventListener("click", async () => {
+    const saveBtn = document.getElementById("save-llm-btn") as HTMLButtonElement | null;
     if (!studioState.aiConfig) await loadAiProviderConfig();
     if (!studioState.aiConfig) return;
     const sel = document.getElementById("llm-provider-select") as HTMLSelectElement;
@@ -527,11 +891,18 @@ export async function setupChatEvents(): Promise<void> {
     const gemKey = document.getElementById("gemini-key-input") as HTMLInputElement;
     const antKey = document.getElementById("anthropic-key-input") as HTMLInputElement;
     const oaiKey = document.getElementById("openai-key-input") as HTMLInputElement;
+    const ccKey = document.getElementById("commandcode-key-input") as HTMLInputElement | null;
+    const ccBin = document.getElementById("commandcode-bin-input") as HTMLInputElement | null;
     const ollamaUrl = document.getElementById("ollama-url-input") as HTMLInputElement;
     const wsInput = document.getElementById("studio-workspace-input") as HTMLInputElement;
 
     const provider = sel.value;
     const modelVal = modelInput.value.trim();
+
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = "Menyimpan...";
+    }
 
     try {
       const saved = await invoke<AiConfig>("save_ai_config", {
@@ -544,14 +915,22 @@ export async function setupChatEvents(): Promise<void> {
           geminiApiKey: gemKey.value.trim(),
           anthropicApiKey: antKey.value.trim(),
           openaiApiKey: oaiKey.value.trim(),
+          commandcodeApiKey: ccKey?.value.trim() ?? "",
+          commandcodeBinPath: ccBin?.value.trim() ?? "",
           ollamaBaseUrl: ollamaUrl.value.trim() || "http://localhost:11434",
           workspaceRoot: wsInput.value.trim(),
         },
       });
       await applyWorkspaceSwitch(saved, false);
+      applyAiConfigToUi(saved);
       showToast(`Konfigurasi AI & Settings disinkronkan (${saved.llmProvider})`);
     } catch (err) {
       showToast(String(err), true);
+    } finally {
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = "Simpan";
+      }
     }
   });
 
@@ -600,19 +979,20 @@ export async function setupChatEvents(): Promise<void> {
   const chatForm = document.getElementById("chat-form");
   const chatInput = document.getElementById("chat-input");
   const chatSendBtn = document.getElementById("chat-send-btn") as HTMLButtonElement | null;
+  const chatStopBtn = document.getElementById("chat-stop-btn") as HTMLButtonElement | null;
   const agentStopBtn = document.getElementById("studio-agent-stop-btn");
   const activeStreams = new Map<string, HTMLDivElement>();
+  let activeNonAgentStreamId: string | null = null;
+  let lastStreamWasCancelled = false;
 
   await listen<ChatStreamPayload>(EVENT_CHAT_STREAM, (event) => {
-    const { streamId, chunk, done, error } = event.payload;
+    const { streamId, chunk, done, cancelled, error } = event.payload;
     const bubble = activeStreams.get(streamId);
     if (!bubble) return;
     const container = document.getElementById("chat-messages");
 
     if (error) {
-      bubble.className =
-        "max-w-[90%] whitespace-pre-wrap rounded-lg border border-rose-500/40 bg-rose-500/15 p-2.5 text-xs text-rose-200";
-      bubble.textContent = error;
+      renderErrorBubble(bubble, error, bubble.dataset.retryPrompt);
       activeStreams.delete(streamId);
       return;
     }
@@ -627,8 +1007,38 @@ export async function setupChatEvents(): Promise<void> {
       if (container) container.scrollTop = container.scrollHeight;
     }
 
+    if (cancelled) {
+      lastStreamWasCancelled = true;
+      if (bubble.dataset.placeholder === "1") {
+        bubble.dataset.placeholder = "0";
+        setAssistantBubbleMarkdown(bubble, "");
+      }
+      if (!bubble.querySelector("[data-stopped-note]")) {
+        const note = document.createElement("div");
+        note.dataset.stoppedNote = "1";
+        note.className = "mt-2 border-t border-slate-800 pt-1.5 text-[11px] text-slate-400";
+        note.textContent = "Respon dihentikan oleh pengguna.";
+        bubble.appendChild(note);
+      }
+      activeStreams.delete(streamId);
+      return;
+    }
+
     if (done) {
       activeStreams.delete(streamId);
+    }
+  });
+
+  chatStopBtn?.addEventListener("click", async () => {
+    if (!activeNonAgentStreamId) return;
+    chatStopBtn.disabled = true;
+    chatStopBtn.textContent = "Menghentikan...";
+    try {
+      await invoke<boolean>("studio_ai_chat_cancel", { streamId: activeNonAgentStreamId });
+    } catch (err) {
+      showToast(String(err), true);
+      chatStopBtn.disabled = false;
+      chatStopBtn.textContent = "Stop";
     }
   });
 
@@ -724,16 +1134,28 @@ export async function setupChatEvents(): Promise<void> {
     const streamId = `s-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const bubble = appendChatMessage(
       "assistant",
-      useAgent ? "Agent sedang menganalisis & menjalankan tools..." : "..."
+      useAgent ? "Agent sedang menganalisis & menjalankan tools..." : "Menunggu respon...",
+      undefined,
+      trimmedRaw
     );
     if (bubble) {
       bubble.dataset.placeholder = "1";
       activeStreams.set(streamId, bubble);
     }
 
+    lastStreamWasCancelled = false;
     if (chatSendBtn) {
       chatSendBtn.disabled = true;
       chatSendBtn.textContent = useAgent ? "Agent..." : "Streaming...";
+    }
+    if (!useAgent) {
+      activeNonAgentStreamId = streamId;
+      chatSendBtn?.classList.add("hidden");
+      if (chatStopBtn) {
+        chatStopBtn.disabled = false;
+        chatStopBtn.textContent = "Stop";
+        chatStopBtn.classList.remove("hidden");
+      }
     }
     if (useAgent) {
       isStudioAgentRunning = true;
@@ -766,7 +1188,9 @@ export async function setupChatEvents(): Promise<void> {
             ? "Antigravity Agent (agy) memulai sesi..."
             : provider === "copilot"
               ? "GitHub Copilot Agent (copilot) memulai sesi..."
-              : "Native Agent sedang menganalisis...";
+              : provider === "commandcode"
+                ? "Command Code Agent memulai sesi..."
+                : "Native Agent sedang menganalisis...";
         liveStatusBox.classList.remove("hidden");
         liveStatusBox.classList.add("flex");
       }
@@ -783,6 +1207,7 @@ export async function setupChatEvents(): Promise<void> {
       });
       if (
         bubble &&
+        !lastStreamWasCancelled &&
         (bubble.dataset.placeholder === "1" || !(bubble.dataset.rawMarkdown ?? "").trim())
       ) {
         bubble.dataset.placeholder = "0";
@@ -795,14 +1220,13 @@ export async function setupChatEvents(): Promise<void> {
     } catch (err) {
       activeStreams.delete(streamId);
       if (bubble) {
-        bubble.className =
-          "max-w-[90%] whitespace-pre-wrap rounded-lg border border-rose-500/40 bg-rose-500/15 p-2.5 text-xs text-rose-200";
-        bubble.textContent = String(err);
+        renderErrorBubble(bubble, String(err), trimmedRaw);
       } else {
-        appendChatMessage("error", String(err));
+        appendChatMessage("error", String(err), undefined, trimmedRaw);
       }
     } finally {
       isStudioAgentRunning = false;
+      activeNonAgentStreamId = null;
       if (activeAgentStepsDetails && activeAgentStepCount === 0) {
         activeAgentStepsDetails.remove();
       } else if (activeAgentStepsDetails && activeAgentIssueCount === 0) {
@@ -819,18 +1243,62 @@ export async function setupChatEvents(): Promise<void> {
       }
       liveStatusBox?.classList.add("hidden");
       liveStatusBox?.classList.remove("flex");
+      if (chatStopBtn) {
+        chatStopBtn.classList.add("hidden");
+        chatStopBtn.disabled = false;
+        chatStopBtn.textContent = "Stop";
+      }
       if (chatSendBtn) {
+        chatSendBtn.classList.remove("hidden");
         chatSendBtn.disabled = false;
         chatSendBtn.textContent = "Kirim";
+      }
+      if (lastStreamWasCancelled && chatInput instanceof HTMLTextAreaElement) {
+        chatInput.focus();
       }
     }
   };
 
   studioState.sendChatPromptFn = executeChatPrompt;
 
-  // Delegated copy handler for assistant chat bubbles
+  // Delegated click handler for assistant message copy, per-code-block copy, and error retry
   document.getElementById("chat-messages")?.addEventListener("click", async (event) => {
-    const btn = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-copy-msg]");
+    const target = event.target as HTMLElement | null;
+    if (!target) return;
+
+    const retryBtn = target.closest<HTMLButtonElement>("[data-retry-msg]");
+    if (retryBtn) {
+      if (chatSendBtn?.disabled || activeNonAgentStreamId) return;
+      const bubble = retryBtn.closest<HTMLDivElement>("[data-retry-prompt]");
+      const retryPrompt = bubble?.dataset.retryPrompt?.trim();
+      if (retryPrompt) {
+        await executeChatPrompt(retryPrompt);
+      }
+      return;
+    }
+
+    const copyCodeBtn = target.closest<HTMLButtonElement>("[data-copy-code]");
+    if (copyCodeBtn) {
+      const codeEl = copyCodeBtn.closest(".chat-code-block")?.querySelector("code");
+      const codeText = codeEl?.textContent ?? "";
+      if (!codeText) return;
+      try {
+        await navigator.clipboard.writeText(codeText);
+        copyCodeBtn.textContent = "Tersalin";
+        copyCodeBtn.setAttribute("aria-label", "Kode tersalin");
+        copyCodeBtn.classList.add("text-emerald-300", "border-emerald-500/40");
+        window.setTimeout(() => {
+          copyCodeBtn.textContent = "Salin Kode";
+          copyCodeBtn.setAttribute("aria-label", "Salin potongan kode");
+          copyCodeBtn.classList.remove("text-emerald-300", "border-emerald-500/40");
+        }, 1500);
+      } catch {
+        showToast("Gagal menyalin potongan kode ke clipboard.", true);
+      }
+      return;
+    }
+
+    const btn = target.closest<HTMLButtonElement>("[data-copy-msg]");
     if (!btn) return;
     const bubble = btn.closest<HTMLDivElement>("[data-raw-markdown]");
     const raw = bubble?.dataset.rawMarkdown ?? "";

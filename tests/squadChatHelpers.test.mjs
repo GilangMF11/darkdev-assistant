@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseAskMention, parseDecisionsHistory } from "../src/studio/squadChatHelpers.ts";
+import {
+  formatIssuesAsMarkdown,
+  parseAskMention,
+  parseDecisionsHistory,
+} from "../src/studio/squadChatHelpers.ts";
 
 test("parseAskMention routes explicit @role prefixes and aliases cleanly", () => {
   assert.deepEqual(parseAskMention("@reviewer cek validasi auth", "pm"), {
@@ -109,4 +113,34 @@ test("parseDecisionsHistory hydrates Handoff Maju and Loop Revisi notes", () => 
   assert.equal(entries.length, 2);
   assert.equal(entries[0].handoffNote, "@pm → @architect");
   assert.equal(entries[1].handoffNote, "@qa → @engineer (Loop 2/5, ISS-2)");
+});
+
+test("formatIssuesAsMarkdown formats issues into unified markdown document", () => {
+  assert.equal(formatIssuesAsMarkdown("Auth", []), "");
+  const md = formatIssuesAsMarkdown("Auth", [
+    {
+      id: "ISS-1",
+      reporterRole: "reviewer",
+      severity: "high",
+      title: "Validasi token kurang ketat",
+      detail: "- Cek `expiry`\n- Tolak **empty token**",
+      status: "open",
+      createdAt: "2026-12-09T09:00:00Z",
+    },
+    {
+      id: "ISS-2",
+      reporterRole: "qa",
+      severity: "medium",
+      title: "Edge case logout",
+      detail: "Sudah diperbaiki di commit terbaru.",
+      status: "resolved",
+      createdAt: "2026-12-09T09:05:00Z",
+    },
+  ]);
+  assert.match(md, /^# Issues Log — Auth/m);
+  assert.match(md, /1 terbuka · 1 selesai/);
+  assert.match(md, /## ISS-1 · Validasi token kurang ketat/);
+  assert.match(md, /\*\*Reporter:\*\* `@reviewer`/);
+  assert.match(md, /- Cek `expiry`/);
+  assert.match(md, /## ISS-2 · Edge case logout/);
 });

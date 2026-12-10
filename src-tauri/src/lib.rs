@@ -1907,13 +1907,38 @@ async fn studio_ai_chat(
     Ok(answer)
 }
 
+type SharedStreamHub = Arc<std::sync::Mutex<std::collections::HashMap<String, Arc<ai::StreamCancelHandle>>>>;
+
+fn new_shared_stream_hub() -> SharedStreamHub {
+    Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ChatStreamPayload {
     stream_id: String,
     chunk: String,
     done: bool,
+    cancelled: bool,
     error: Option<String>,
+}
+
+#[tauri::command]
+fn studio_ai_chat_cancel(
+    streams: State<'_, SharedStreamHub>,
+    stream_id: String,
+) -> Result<bool, String> {
+    let handle = streams
+        .lock()
+        .map_err(|_| "Stream hub lock poisoned".to_string())?
+        .get(&stream_id)
+        .cloned();
+    if let Some(h) = handle {
+        h.cancel();
+        Ok(true)
+    } else {
+        Ok(false)
+    }
 }
 
 #[tauri::command]
@@ -1924,6 +1949,7 @@ async fn studio_ai_chat_stream(
     shared: State<'_, SharedAppState>,
     memory: State<'_, SharedChatMemory>,
     approvals: State<'_, SharedApprovalHub>,
+    streams: State<'_, SharedStreamHub>,
     stream_id: String,
     prompt: String,
     include_workspace_context: bool,
@@ -1975,6 +2001,7 @@ async fn studio_ai_chat_stream(
                 stream_id: stream_id.clone(),
                 chunk: local_reply.clone(),
                 done: true,
+                cancelled: false,
                 error: None,
             },
         );
@@ -2037,6 +2064,7 @@ async fn studio_ai_chat_stream(
                 stream_id: stream_id.clone(),
                 chunk: final_chunk,
                 done: true,
+                cancelled: false,
                 error: None,
             },
         );
@@ -2053,10 +2081,15 @@ async fn studio_ai_chat_stream(
             (None, None) => None,
         };
 
+        let cancel_handle = Arc::new(ai::StreamCancelHandle::default());
+        if let Ok(mut guard) = streams.lock() {
+            guard.insert(stream_id.clone(), cancel_handle.clone());
+        }
+
         let emit_app = app.clone();
         let emit_id = stream_id.clone();
         let emit_target = window_label.clone();
-        let res = ai::ask_llm_stream(
+        let res = ai::ask_llm_stream_cancellable(
             trimmed,
             &history,
             active_app.as_ref(),
@@ -2064,6 +2097,7 @@ async fn studio_ai_chat_stream(
             ws_ctx.as_deref(),
             true,
             provider_override,
+            Some(cancel_handle.clone()),
             |delta| {
                 let _ = emit_app.emit_to(
                     &emit_target,
@@ -2072,12 +2106,39 @@ async fn studio_ai_chat_stream(
                         stream_id: emit_id.clone(),
                         chunk: delta.to_string(),
                         done: false,
+                        cancelled: false,
                         error: None,
                     },
                 );
             },
         )
         .await;
+
+        if let Ok(mut guard) = streams.lock() {
+            guard.remove(&stream_id);
+        }
+
+        if cancel_handle.is_cancelled() {
+            let partial = res.unwrap_or_default();
+            let _ = app.emit_to(
+                &window_label,
+                EVENT_CHAT_STREAM,
+                ChatStreamPayload {
+                    stream_id: stream_id.clone(),
+                    chunk: String::new(),
+                    done: true,
+                    cancelled: true,
+                    error: None,
+                },
+            );
+            if !partial.trim().is_empty() {
+                if let Ok(mut guard) = memory.lock() {
+                    guard.push_exchange(trimmed, &partial);
+                }
+                let _ = platform::append_studio_chat_exchange(&app, &ws_root_str, trimmed, &partial);
+            }
+            return Ok(partial);
+        }
 
         match res {
             Ok(full) => {
@@ -2088,6 +2149,7 @@ async fn studio_ai_chat_stream(
                         stream_id: stream_id.clone(),
                         chunk: String::new(),
                         done: true,
+                        cancelled: false,
                         error: None,
                     },
                 );
@@ -2101,6 +2163,7 @@ async fn studio_ai_chat_stream(
                         stream_id: stream_id.clone(),
                         chunk: String::new(),
                         done: true,
+                        cancelled: false,
                         error: Some(err.clone()),
                     },
                 );
@@ -2278,6 +2341,21 @@ async fn copilot_auth_status() -> Result<ai::CopilotAuthStatus, String> {
 #[tauri::command]
 fn copilot_start_login() -> Result<String, String> {
     ai::start_copilot_login()
+}
+
+#[tauri::command]
+async fn commandcode_auth_status() -> Result<ai::CommandCodeAuthStatus, String> {
+    Ok(ai::check_commandcode_auth_status().await)
+}
+
+#[tauri::command]
+fn commandcode_start_login() -> Result<String, String> {
+    ai::start_commandcode_login()
+}
+
+#[tauri::command]
+async fn commandcode_list_models() -> Result<Vec<ai::CommandCodeModelInfo>, String> {
+    ai::list_commandcode_models().await
 }
 
 #[tauri::command]
@@ -2560,6 +2638,7 @@ pub fn run() {
         .manage(audio_engine)
         .manage(new_shared_chat_memory())
         .manage(new_shared_approval_hub())
+        .manage(new_shared_stream_hub())
         .manage(new_shared_agent_log_store())
         .manage(clipboard_store)
         .manage(new_shared_terminal_manager())
@@ -2726,6 +2805,7 @@ pub fn run() {
             workspace_git_review_diff,
             studio_ai_chat,
             studio_ai_chat_stream,
+            studio_ai_chat_cancel,
             studio_chat_history,
             studio_chat_clear,
             studio_ai_refactor,
@@ -2742,6 +2822,9 @@ pub fn run() {
             agy_list_models,
             copilot_auth_status,
             copilot_start_login,
+            commandcode_auth_status,
+            commandcode_start_login,
+            commandcode_list_models,
             set_auto_check_updates,
             open_updater_modal,
             updater_get_status,

@@ -950,14 +950,16 @@
             <div class="space-y-2 border-b border-slate-800 bg-slate-900/60 px-3 py-2">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex flex-wrap items-center gap-2">
-                  <label class="text-[11px] font-medium text-slate-300">Provider:</label>
+                  <label for="llm-provider-select" class="text-[11px] font-medium text-slate-300">Provider:</label>
                   <select
                     id="llm-provider-select"
+                    aria-label="Pilih provider AI"
                     class="rounded border border-slate-600 bg-slate-900 px-2 py-1 text-[11px] text-white outline-none focus:border-cyan-400"
                   >
                     <option value="gemini">Gemini</option>
                     <option value="antigravity">Antigravity (agy)</option>
                     <option value="copilot">GitHub Copilot (CLI)</option>
+                    <option value="commandcode">Command Code (CLI)</option>
                     <option value="openai">OpenAI</option>
                     <option value="anthropic">Anthropic (Claude)</option>
                     <option value="ollama">Ollama (Local)</option>
@@ -965,6 +967,7 @@
                   <input
                     id="llm-model-input"
                     type="text"
+                    aria-label="Model AI"
                     placeholder="Model (opsional, mis. gpt-4o-mini / llama3.2)"
                     class="w-52 rounded border border-slate-600 bg-slate-900 px-2 py-1 text-[11px] text-white outline-none focus:border-cyan-400"
                   />
@@ -972,6 +975,7 @@
                     <select
                       id="agy-model-select"
                       title="Pilih model Antigravity (agy)"
+                      aria-label="Pilih model Antigravity (agy)"
                       class="w-56 rounded border border-slate-600 bg-slate-900 px-2 py-1 text-[11px] text-white outline-none focus:border-cyan-400"
                     >
                       <option value="">Default Antigravity (otomatis)</option>
@@ -980,6 +984,26 @@
                       id="agy-models-refresh-btn"
                       type="button"
                       title="Muat ulang daftar model dari agy models"
+                      aria-label="Muat ulang daftar model Antigravity"
+                      class="btn-neutral rounded px-1.5 py-1 text-[11px]"
+                    >
+                      ↻
+                    </button>
+                  </div>
+                  <div id="commandcode-model-wrap" class="hidden items-center gap-1">
+                    <select
+                      id="commandcode-model-select"
+                      title="Pilih model Command Code CLI"
+                      aria-label="Pilih model Command Code CLI"
+                      class="w-56 rounded border border-slate-600 bg-slate-900 px-2 py-1 text-[11px] text-white outline-none focus:border-cyan-400"
+                    >
+                      <option value="">Default Command Code (otomatis)</option>
+                    </select>
+                    <button
+                      id="commandcode-models-refresh-btn"
+                      type="button"
+                      title="Muat ulang daftar model Command Code"
+                      aria-label="Muat ulang daftar model Command Code"
                       class="btn-neutral rounded px-1.5 py-1 text-[11px]"
                     >
                       ↻
@@ -988,6 +1012,9 @@
                   <button
                     id="toggle-keys-btn"
                     type="button"
+                    aria-expanded="false"
+                    aria-controls="llm-keys-drawer"
+                    title="Tampilkan atau sembunyikan pengaturan API Keys dan path CLI"
                     class="btn-neutral rounded px-2.5 py-1 text-[11px]"
                   >
                     API Keys
@@ -995,10 +1022,20 @@
                   <button
                     id="save-llm-btn"
                     type="button"
+                    title="Simpan konfigurasi provider dan model AI"
                     class="btn-primary rounded px-2.5 py-1 text-[11px]"
                   >
                     Simpan
                   </button>
+                  <span
+                    id="llm-unsaved-badge"
+                    role="status"
+                    aria-live="polite"
+                    class="hidden items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200"
+                  >
+                    <span class="h-1.5 w-1.5 rounded-full bg-amber-400"></span>
+                    <span>Belum disimpan</span>
+                  </span>
                 </div>
                 <div class="flex flex-wrap items-center gap-3">
                   <label class="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-200">
@@ -1073,37 +1110,100 @@
                 </div>
               </div>
 
+              <!-- Command Code CLI Auth Bar (shown when provider === commandcode) -->
+              <div
+                id="commandcode-auth-bar"
+                role="status"
+                aria-live="polite"
+                class="hidden flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-700/80 bg-slate-950/75 px-3 py-1.5"
+              >
+                <div class="flex min-w-0 flex-1 items-center gap-2">
+                  <span
+                    id="commandcode-auth-badge"
+                    class="shrink-0 rounded-full border border-slate-600 bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-300"
+                  >
+                    Memeriksa...
+                  </span>
+                  <span id="commandcode-auth-detail" class="truncate text-[11px] text-slate-300">
+                    Memeriksa Command Code CLI...
+                  </span>
+                </div>
+                <div class="flex shrink-0 items-center gap-1.5">
+                  <button
+                    id="commandcode-check-auth-btn"
+                    type="button"
+                    title="Periksa ulang status instalasi dan autentikasi Command Code CLI"
+                    aria-label="Cek status autentikasi Command Code CLI"
+                    class="btn-neutral rounded px-2 py-0.5 text-[10px]"
+                  >
+                    Cek Status Auth
+                  </button>
+                  <button
+                    id="commandcode-login-btn"
+                    type="button"
+                    title="Buka terminal sistem untuk login Command Code CLI"
+                    aria-label="Login Command Code CLI"
+                    class="btn-success rounded px-2.5 py-0.5 text-[10px]"
+                  >
+                    Login Command Code
+                  </button>
+                </div>
+              </div>
+
               <!-- Collapsible Provider Keys, Workspace Root & Ollama URL (synced with Darkdev Settings) -->
-              <div id="llm-keys-drawer" class="hidden grid-cols-1 gap-2 rounded-lg border border-slate-800 bg-slate-950/70 p-2 md:grid-cols-3">
+              <div id="llm-keys-drawer" class="hidden grid-cols-1 gap-2 rounded-lg border border-slate-800 bg-slate-950/70 p-2.5 md:grid-cols-3">
                 <div>
-                  <label class="mb-0.5 block text-[10px] text-slate-300">Gemini API Key</label>
+                  <label for="gemini-key-input" class="mb-0.5 block text-[10px] text-slate-300">Gemini API Key</label>
                   <input
                     id="gemini-key-input"
                     type="password"
+                    autocomplete="off"
                     placeholder="AIza..."
                     class="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-100 outline-none focus:border-cyan-400"
                   />
                 </div>
                 <div>
-                  <label class="mb-0.5 block text-[10px] text-slate-300">OpenAI API Key</label>
+                  <label for="openai-key-input" class="mb-0.5 block text-[10px] text-slate-300">OpenAI API Key</label>
                   <input
                     id="openai-key-input"
                     type="password"
+                    autocomplete="off"
                     placeholder="sk-..."
                     class="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-100 outline-none focus:border-cyan-400"
                   />
                 </div>
                 <div>
-                  <label class="mb-0.5 block text-[10px] text-slate-300">Anthropic API Key</label>
+                  <label for="anthropic-key-input" class="mb-0.5 block text-[10px] text-slate-300">Anthropic API Key</label>
                   <input
                     id="anthropic-key-input"
                     type="password"
+                    autocomplete="off"
                     placeholder="sk-ant-..."
                     class="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-100 outline-none focus:border-cyan-400"
                   />
                 </div>
                 <div>
-                  <label class="mb-0.5 block text-[10px] text-slate-300">Ollama Base URL</label>
+                  <label for="commandcode-key-input" class="mb-0.5 block text-[10px] text-slate-300">Command Code API Key</label>
+                  <input
+                    id="commandcode-key-input"
+                    type="password"
+                    autocomplete="off"
+                    placeholder="Opsional — COMMAND_CODE_API_KEY"
+                    class="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-100 outline-none focus:border-cyan-400"
+                  />
+                </div>
+                <div>
+                  <label for="commandcode-bin-input" class="mb-0.5 block text-[10px] text-slate-300">Command Code CLI Path</label>
+                  <input
+                    id="commandcode-bin-input"
+                    type="text"
+                    autocomplete="off"
+                    placeholder="Otomatis (cmd / cmdc)"
+                    class="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-[11px] text-slate-100 outline-none focus:border-cyan-400"
+                  />
+                </div>
+                <div>
+                  <label for="ollama-url-input" class="mb-0.5 block text-[10px] text-slate-300">Ollama Base URL</label>
                   <input
                     id="ollama-url-input"
                     type="text"
@@ -1111,8 +1211,8 @@
                     class="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-[11px] text-slate-100 outline-none focus:border-cyan-400"
                   />
                 </div>
-                <div class="md:col-span-2">
-                  <label class="mb-0.5 block text-[10px] text-slate-300">Workspace Root (sinkron dengan Settings)</label>
+                <div class="md:col-span-3">
+                  <label for="studio-workspace-input" class="mb-0.5 block text-[10px] text-slate-300">Workspace Root (sinkron dengan Settings)</label>
                   <input
                     id="studio-workspace-input"
                     type="text"
@@ -1123,9 +1223,9 @@
               </div>
             </div>
 
-            <div id="chat-messages" class="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3">
-              <div class="rounded-lg border border-cyan-500/30 bg-cyan-500/10 p-2.5 text-[11px] text-cyan-100">
-                Halo! Aku siap menganalisis struktur proyek, simbol kode, dan file aktifmu. Pilih provider LLM (Gemini, OpenAI, Anthropic, atau Ollama lokal) lalu tanyakan apa saja.
+            <div id="chat-messages" aria-live="polite" aria-relevant="additions" class="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+              <div class="rounded-lg border border-slate-700/80 border-l-2 bg-slate-900/80 p-3 text-xs leading-5 text-slate-200" style="border-left-color: var(--studio-primary-border)">
+                Siap membantu analisis proyek, simbol kode, dan file aktifmu. Pilih provider (Gemini, Antigravity, GitHub Copilot, Command Code CLI, OpenAI, Anthropic, atau Ollama) lalu ketik pertanyaan, <code class="rounded bg-slate-800 px-1 py-0.5 font-mono text-[11px]">@file</code>, atau <code class="rounded bg-slate-800 px-1 py-0.5 font-mono text-[11px]">/review</code>.
               </div>
             </div>
 
@@ -1136,6 +1236,15 @@
             >
               <span class="inline-block h-2 w-2 animate-pulse rounded-full bg-fuchsia-400"></span>
               <span id="chat-live-status-text" class="truncate">Agent sedang bekerja...</span>
+            </div>
+
+            <!-- Active Workspace Context Strip -->
+            <div
+              id="chat-context-strip"
+              class="flex items-center gap-2 border-t border-slate-800/80 bg-slate-950/60 px-3 py-1 text-[11px] text-slate-400"
+            >
+              <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background: var(--studio-primary-border)"></span>
+              <span class="truncate">Konteks: Struktur workspace (belum ada file aktif)</span>
             </div>
 
             <!-- Slash Commands & Prompt Library Bar -->
@@ -1159,9 +1268,18 @@
               <button
                 id="chat-send-btn"
                 type="submit"
-                class="btn-primary shrink-0 rounded-lg px-4 py-1.5 text-xs"
+                class="btn-primary h-8 shrink-0 rounded-lg px-4 text-xs"
               >
                 Kirim
+              </button>
+              <button
+                id="chat-stop-btn"
+                type="button"
+                title="Hentikan respon AI yang sedang berjalan"
+                aria-label="Hentikan respon AI"
+                class="btn-danger hidden h-8 shrink-0 rounded-lg px-4 text-xs"
+              >
+                Stop
               </button>
             </form>
           </section>

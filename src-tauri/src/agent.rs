@@ -145,8 +145,26 @@ pub struct AgentApprovalHub {
     next_id: AtomicU64,
     cancelled: AtomicBool,
     auto_approve_session: AtomicBool,
+    preserve_auto_approve: AtomicBool,
+    preferred_window: Mutex<Option<String>>,
     active_child_pid: Mutex<Option<u32>>,
     pending: Mutex<HashMap<String, oneshot::Sender<bool>>>,
+}
+
+/// RAII scope for multi-stage flows (e.g. Senior Squad) so approval modals target the
+/// initiating Studio window and "Allow All Session" persists across auto-handoff turns.
+pub struct ApprovalSessionGuard<'a> {
+    hub: &'a AgentApprovalHub,
+}
+
+impl Drop for ApprovalSessionGuard<'_> {
+    fn drop(&mut self) {
+        self.hub.preserve_auto_approve.store(false, Ordering::SeqCst);
+        self.hub.auto_approve_session.store(false, Ordering::SeqCst);
+        if let Ok(mut guard) = self.hub.preferred_window.lock() {
+            *guard = None;
+        }
+    }
 }
 
 pub type SharedApprovalHub = Arc<AgentApprovalHub>;
@@ -158,7 +176,28 @@ pub fn new_shared_approval_hub() -> SharedApprovalHub {
 impl AgentApprovalHub {
     pub fn reset_cancel(&self) {
         self.cancelled.store(false, Ordering::SeqCst);
+        if !self.preserve_auto_approve.load(Ordering::SeqCst) {
+            self.auto_approve_session.store(false, Ordering::SeqCst);
+        }
+    }
+
+    pub fn begin_multi_step_session(&self, target_window: &str) -> ApprovalSessionGuard<'_> {
+        self.cancelled.store(false, Ordering::SeqCst);
         self.auto_approve_session.store(false, Ordering::SeqCst);
+        self.preserve_auto_approve.store(true, Ordering::SeqCst);
+        if let Ok(mut guard) = self.preferred_window.lock() {
+            let trimmed = target_window.trim();
+            *guard = if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.to_string())
+            };
+        }
+        ApprovalSessionGuard { hub: self }
+    }
+
+    pub fn preferred_window(&self) -> Option<String> {
+        self.preferred_window.lock().ok().and_then(|g| g.clone())
     }
 
     pub fn is_cancelled(&self) -> bool {
@@ -219,7 +258,10 @@ impl AgentApprovalHub {
         if self.is_cancelled() {
             return false;
         }
-        if self.auto_approve_session.load(Ordering::SeqCst) && tool != "copilot_agent" {
+        if self.auto_approve_session.load(Ordering::SeqCst)
+            && tool != "copilot_agent"
+            && tool != "commandcode_agent"
+        {
             return true;
         }
 
@@ -233,14 +275,23 @@ impl AgentApprovalHub {
         }
 
         // Target only one window so the approval modal never appears twice:
-        // prefer the last-focused visible Studio window, then any visible Studio window, else "main".
-        let target_label = app
-            .try_state::<crate::state::SharedStudioWindows>()
-            .and_then(|sw| sw.last_focused())
+        // prefer the explicit initiating window (e.g. Squad's Studio window), then last-focused
+        // visible Studio window, then any visible Studio window, else "main".
+        let target_label = self
+            .preferred_window()
             .filter(|label| {
                 app.get_webview_window(label)
                     .and_then(|w| w.is_visible().ok())
                     .unwrap_or(false)
+            })
+            .or_else(|| {
+                app.try_state::<crate::state::SharedStudioWindows>()
+                    .and_then(|sw| sw.last_focused())
+                    .filter(|label| {
+                        app.get_webview_window(label)
+                            .and_then(|w| w.is_visible().ok())
+                            .unwrap_or(false)
+                    })
             })
             .or_else(|| {
                 app.webview_windows()
@@ -926,6 +977,10 @@ pub async fn run_agent_turn_with_provider(
         }
         LlmProvider::Copilot => {
             run_copilot_agent_turn(app, approval_hub, workspace_root, prompt, history, stream_id)
+                .await
+        }
+        LlmProvider::CommandCode => {
+            run_commandcode_agent_turn(app, approval_hub, workspace_root, prompt, history, stream_id)
                 .await
         }
     }
@@ -1865,6 +1920,247 @@ async fn run_copilot_agent_turn(
     })
 }
 
+async fn run_commandcode_agent_turn(
+    app: &AppHandle,
+    approval_hub: &SharedApprovalHub,
+    workspace_root: &Path,
+    prompt: &str,
+    history: &[ChatTurn],
+    stream_id: Option<&str>,
+) -> Result<AgentTurnResult, String> {
+    approval_hub.reset_cancel();
+    let prompt_trimmed = prompt.trim();
+    if prompt_trimmed.is_empty() {
+        return Err("Prompt tidak boleh kosong.".to_string());
+    }
+
+    let bin = crate::ai::resolve_commandcode_binary();
+    crate::ai::validate_commandcode_binary_path(&bin)?;
+
+    emit_activity(app, "Menunggu izin menjalankan Command Code Agent...");
+    let ws_str = workspace_root.to_string_lossy().to_string();
+
+    let approved = approval_hub
+        .request_approval(
+            app,
+            "commandcode_agent",
+            format!("Jalankan Command Code Agent di {ws_str}"),
+            truncate_bytes(prompt_trimmed.to_string(), 350),
+        )
+        .await;
+
+    if !approved {
+        let msg = "DENIED: User menolak menjalankan Command Code Agent.".to_string();
+        record_tool_log(
+            app,
+            "commandcode",
+            "commandcode_agent",
+            &json!({ "workspace": ws_str }),
+            &msg,
+        );
+        return Ok(AgentTurnResult {
+            answer: "Meow! Eksekusi Command Code Agent dibatalkan.".to_string(),
+            used_tools: 0,
+            streamed: false,
+        });
+    }
+
+    let model = std::env::var("DARKDEV_LLM_MODEL")
+        .ok()
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty());
+
+    let mut full_prompt = String::new();
+    if !history.is_empty() {
+        full_prompt.push_str("=== RIWAYAT PERCAKAPAN TERAKHIR ===\n");
+        for turn in history.iter().rev().take(6).rev() {
+            let role = match turn.role {
+                ChatRole::User => "User",
+                ChatRole::Model => "Assistant",
+            };
+            full_prompt.push_str(&format!(
+                "{role}: {}\n",
+                truncate_bytes(turn.text.clone(), 2000)
+            ));
+        }
+        full_prompt.push('\n');
+    }
+    full_prompt.push_str(&truncate_bytes(prompt_trimmed.to_string(), 20_000));
+
+    let args = crate::ai::build_commandcode_cli_args(&full_prompt, model.as_deref());
+    let ws_path = workspace_root.to_path_buf();
+    let approval_for_worker = approval_hub.clone();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Result<String, String>>();
+
+    emit_activity(app, "Menjalankan Command Code Agent...");
+
+    // ponytail: worker thread khusus Command Code Agent (selaras dengan run_copilot_agent_turn)
+    std::thread::spawn(move || {
+        use std::io::{BufRead, BufReader};
+        use std::process::{Command, Stdio};
+
+        let mut cmd = Command::new(&bin);
+        cmd.args(&args)
+            .current_dir(&ws_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        crate::platform::hide_console_window(&mut cmd);
+
+        let mut child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(err) => {
+                let _ = tx.send(Err(crate::ai::redact_commandcode_secrets(&format!(
+                    "Gagal menjalankan Command Code CLI ('{bin}'): {err}. Pastikan `command-code` terpasang (`npm i -g command-code`) dan sudah login."
+                ))));
+                return;
+            }
+        };
+
+        let pid = child.id();
+        approval_for_worker.set_active_child_pid(Some(pid));
+        if approval_for_worker.is_cancelled() {
+            let _ = child.kill();
+        }
+        let stderr_handle = child.stderr.take().map(crate::ai::spawn_stderr_drain);
+
+        if let Some(stdout) = child.stdout.take() {
+            let mut reader = BufReader::new(stdout);
+            let mut buf = Vec::new();
+            while reader.read_until(b'\n', &mut buf).unwrap_or(0) > 0 {
+                let raw_line = String::from_utf8_lossy(&buf).into_owned();
+                buf.clear();
+                let clean = crate::ai::strip_ansi_str(&raw_line);
+                if tx.send(Ok(clean)).is_err() {
+                    let _ = child.kill();
+                    break;
+                }
+            }
+        }
+
+        let status = child.wait();
+        approval_for_worker.clear_active_child_pid(pid);
+        let stderr_text = stderr_handle
+            .and_then(|h| h.join().ok())
+            .unwrap_or_default();
+
+        match status {
+            Ok(st) => {
+                if !st.success() && !approval_for_worker.is_cancelled() {
+                    let raw_detail = if !stderr_text.is_empty() {
+                        crate::ai::strip_ansi_str(&stderr_text).trim().to_string()
+                    } else {
+                        format!("exit code {:?}", st.code())
+                    };
+                    let detail = crate::ai::redact_commandcode_secrets(&raw_detail);
+                    let _ = tx.send(Err(format!("Command Code CLI error: {detail}")));
+                }
+            }
+            Err(err) => {
+                if !approval_for_worker.is_cancelled() {
+                    let _ = tx.send(Err(format!(
+                        "Gagal menunggu proses Command Code CLI: {err}"
+                    )));
+                }
+            }
+        }
+    });
+
+    let mut streamed = String::new();
+    let mut emitted_to_stream = false;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(600);
+
+    loop {
+        if approval_hub.is_cancelled() {
+            approval_hub.cancel_all();
+            record_tool_log(
+                app,
+                "commandcode",
+                "commandcode_agent",
+                &json!({ "workspace": ws_str }),
+                "CANCELLED: Eksekusi Command Code Agent dihentikan oleh user.",
+            );
+            return Ok(AgentTurnResult {
+                answer: "Meow! Eksekusi Command Code Agent dihentikan oleh user.".to_string(),
+                used_tools: 1,
+                streamed: emitted_to_stream,
+            });
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            approval_hub.cancel_all();
+            let err = "Command Code Agent timeout setelah 10 menit.".to_string();
+            record_tool_log(
+                app,
+                "commandcode",
+                "commandcode_agent",
+                &json!({ "workspace": ws_str }),
+                &format!("ERROR: {err}"),
+            );
+            return Err(err);
+        }
+
+        let wait_slice = remaining.min(Duration::from_millis(250));
+        match tokio::time::timeout(wait_slice, rx.recv()).await {
+            Ok(Some(Ok(chunk))) => {
+                // ponytail: cap in-memory transcript to 512 KB to avoid unbounded growth
+                const MAX_STREAMED_BYTES: usize = 512 * 1024;
+                if streamed.len() < MAX_STREAMED_BYTES {
+                    let avail = MAX_STREAMED_BYTES - streamed.len();
+                    if chunk.len() <= avail {
+                        streamed.push_str(&chunk);
+                    } else {
+                        streamed.push_str(&truncate_bytes(chunk.clone(), avail));
+                    }
+                }
+                if let Some(sid) = stream_id {
+                    emitted_to_stream = true;
+                    let _ = app.emit(
+                        crate::state::EVENT_CHAT_STREAM,
+                        json!({
+                            "streamId": sid,
+                            "chunk": chunk,
+                            "done": false,
+                            "error": Value::Null,
+                        }),
+                    );
+                }
+            }
+            Ok(Some(Err(err))) => {
+                record_tool_log(
+                    app,
+                    "commandcode",
+                    "commandcode_agent",
+                    &json!({ "workspace": ws_str }),
+                    &format!("ERROR: {err}"),
+                );
+                return Err(err);
+            }
+            Ok(None) => break,
+            Err(_) => continue,
+        }
+    }
+
+    let answer = streamed.trim().to_string();
+    if answer.is_empty() {
+        return Err("Respon Command Code Agent kosong.".to_string());
+    }
+
+    record_tool_log(
+        app,
+        "commandcode",
+        "commandcode_agent",
+        &json!({ "workspace": ws_str }),
+        &truncate_bytes(answer.clone(), 240),
+    );
+
+    Ok(AgentTurnResult {
+        answer,
+        used_tools: 1,
+        streamed: emitted_to_stream,
+    })
+}
+
 async fn run_antigravity_agent_turn(
     app: &AppHandle,
     approval_hub: &SharedApprovalHub,
@@ -1940,12 +2236,17 @@ async fn run_antigravity_agent_turn(
 
         emit_activity(app, "Antigravity Agent (agy) sedang bekerja...");
 
+        // User already granted explicit approval in Darkdev's Approval Modal above;
+        // in non-interactive `--print` mode with closed stdin, `agy` requires
+        // `--dangerously-skip-permissions` so `write_file`/`edit_file`/`run_command`
+        // do not immediately fail with "permission check failed: user denied permission".
         let args = crate::ai::build_agy_cli_args(
             &full_prompt,
             model.as_deref(),
             Some("auto"),
             "stream-json",
             resume_conv_id.as_deref(),
+            true,
             true,
         );
 
@@ -2505,5 +2806,23 @@ mod tests {
         assert_eq!(list[1].status, "denied");
         store.clear();
         assert!(store.list().is_empty());
+    }
+
+    #[test]
+    fn multi_step_approval_session_preserves_window_and_auto_approve_until_drop() {
+        let hub = AgentApprovalHub::default();
+        {
+            let _guard = hub.begin_multi_step_session("studio-2");
+            assert_eq!(hub.preferred_window().as_deref(), Some("studio-2"));
+            hub.auto_approve_session.store(true, Ordering::SeqCst);
+
+            // reset_cancel() between auto-handoff turns must preserve auto_approve_session
+            hub.reset_cancel();
+            assert!(hub.auto_approve_session.load(Ordering::SeqCst));
+            assert_eq!(hub.preferred_window().as_deref(), Some("studio-2"));
+        }
+        // Dropping the guard resets both preferred_window and auto_approve_session
+        assert!(hub.preferred_window().is_none());
+        assert!(!hub.auto_approve_session.load(Ordering::SeqCst));
     }
 }

@@ -1,4 +1,4 @@
-import type { SquadRole } from "../types";
+import type { SquadIssue, SquadRole } from "../types";
 
 export interface ParsedAskMention {
   role: SquadRole;
@@ -88,4 +88,26 @@ export function parseDecisionsHistory(decisionsMd: string): ParsedDecisionEntry[
     }
   }
   return entries;
+}
+
+/**
+ * Formats `issues.json` entries into standard Markdown so the Issues tab renders
+ * with the exact same `.md` view layout and typography as Role Artifacts and Decisions.
+ */
+export function formatIssuesAsMarkdown(title: string, issues: SquadIssue[]): string {
+  if (issues.length === 0) return "";
+  const openCount = issues.filter((i) => i.status === "open").length;
+  const resolvedCount = issues.length - openCount;
+  const summary =
+    openCount === 0
+      ? `> **Status:** Semua temuan (${issues.length}) telah terselesaikan.`
+      : `> **Status:** ${openCount} terbuka · ${resolvedCount} selesai (total ${issues.length} temuan).`;
+
+  const sections = issues.map((iss) => {
+    const meta = `**Reporter:** \`@${iss.reporterRole}\` · **Severity:** \`${iss.severity}\` · **Status:** \`${iss.status}\``;
+    const detail = (iss.detail ?? "").trim() || "_Tidak ada detail tambahan._";
+    return `## ${iss.id} · ${iss.title}\n\n${meta}\n\n${detail}`;
+  });
+
+  return `# Issues Log — ${title}\n\n${summary}\n\n---\n\n${sections.join("\n\n---\n\n")}\n`;
 }

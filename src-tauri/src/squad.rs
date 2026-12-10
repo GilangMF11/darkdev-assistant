@@ -13,8 +13,15 @@ use tauri::{AppHandle, Emitter};
 // ponytail: per-window squad cancel deferred; single global cancel flag
 static SQUAD_CANCEL_FLAG: AtomicBool = AtomicBool::new(false);
 
+static SQUAD_CANCEL_NOTIFY: std::sync::OnceLock<tokio::sync::Notify> = std::sync::OnceLock::new();
+
+fn cancel_notify() -> &'static tokio::sync::Notify {
+    SQUAD_CANCEL_NOTIFY.get_or_init(tokio::sync::Notify::new)
+}
+
 pub fn request_cancel() {
     SQUAD_CANCEL_FLAG.store(true, Ordering::SeqCst);
+    cancel_notify().notify_waiters();
 }
 
 pub fn clear_cancel() {
@@ -23,6 +30,34 @@ pub fn clear_cancel() {
 
 pub fn is_cancel_requested() -> bool {
     SQUAD_CANCEL_FLAG.load(Ordering::SeqCst)
+}
+
+async fn wait_for_cancel() {
+    loop {
+        if is_cancel_requested() {
+            return;
+        }
+        let notified = cancel_notify().notified();
+        if is_cancel_requested() {
+            return;
+        }
+        notified.await;
+    }
+}
+
+/// Detects when a mutating agent stage (Engineer/QA) was denied in the approval modal
+/// or cancelled by the user so auto-handoff never marks it complete or advances.
+pub fn is_agent_denied_or_aborted(output: &str, hub_cancelled: bool) -> bool {
+    if hub_cancelled {
+        return true;
+    }
+    let lc = output.trim().to_ascii_lowercase();
+    lc.contains("eksekusi antigravity agent dibatalkan")
+        || lc.contains("eksekusi github copilot agent dibatalkan")
+        || lc.contains("dihentikan oleh user")
+        || lc.contains("dibatalkan oleh user")
+        || lc.contains("permission check failed")
+        || lc.contains("terblokir oleh izin")
 }
 
 /// Default and bounded automatic revision loops (backward handoffs) before escalating to user.
@@ -1306,7 +1341,7 @@ async fn execute_single_stage(
         .and_then(|m| m.modified().ok());
 
     let exec_result: Result<String, String> = if role.is_mutating_agent() {
-        agent::run_agent_turn_with_provider(
+        let agent_fut = agent::run_agent_turn_with_provider(
             app,
             approval_hub,
             workspace,
@@ -1316,9 +1351,15 @@ async fn execute_single_stage(
             None,
             provider_override,
             None,
-        )
-        .await
-        .map(|res| {
+        );
+        let turn_res = tokio::select! {
+            res = agent_fut => res,
+            _ = wait_for_cancel() => {
+                approval_hub.cancel_all();
+                Err("Eksekusi Squad dibatalkan oleh pengguna.".to_string())
+            }
+        };
+        turn_res.map(|res| {
             let _ = app.emit_to(
                 target_window,
                 EVENT_SQUAD_STREAM,
@@ -1340,7 +1381,7 @@ async fn execute_single_stage(
         let app_clone = app.clone();
         let slug_stream = slug_owned.clone();
         let target_stream = target_window.to_string();
-        ai::ask_llm_stream(
+        let llm_fut = ai::ask_llm_stream(
             &context_pack,
             &[],
             None,
@@ -1368,9 +1409,12 @@ async fn execute_single_stage(
                     },
                 );
             },
-        )
-        .await
-        .map(|ans| {
+        );
+        let stream_res = tokio::select! {
+            res = llm_fut => res,
+            _ = wait_for_cancel() => Err("Eksekusi Squad dibatalkan oleh pengguna.".to_string()),
+        };
+        stream_res.map(|ans| {
             let _ = app.emit_to(
                 target_window,
                 EVENT_SQUAD_STREAM,
@@ -1407,7 +1451,10 @@ async fn execute_single_stage(
         }
     };
 
-    if is_cancel_requested() {
+    if is_cancel_requested()
+        || (role.is_mutating_agent()
+            && is_agent_denied_or_aborted(&output, approval_hub.is_cancelled()))
+    {
         rollback_running_stage(
             app,
             target_window,
@@ -1417,7 +1464,14 @@ async fn execute_single_stage(
             rollback_status,
             prev_verdict,
         );
-        return Err("Eksekusi Squad dibatalkan oleh pengguna.".to_string());
+        return Err(if is_cancel_requested() || approval_hub.is_cancelled() {
+            "Eksekusi Squad dibatalkan oleh pengguna.".to_string()
+        } else {
+            format!(
+                "Izin eksekusi {} ditolak oleh pengguna. Auto-handoff dihentikan.",
+                role.display_name()
+            )
+        });
     }
 
     // Save artifact file (preserving richer file if Engineer/QA wrote it directly via write_file)
@@ -1503,6 +1557,7 @@ pub async fn run_stage(
     extra_instruction: Option<&str>,
 ) -> Result<SquadStageResult, String> {
     clear_cancel();
+    let _approval_session = approval_hub.begin_multi_step_session(target_window);
     let dir = session_dir(workspace, slug)?;
     let mut board = load_board(&dir)?;
 
@@ -1726,6 +1781,7 @@ pub async fn ask_role(
     question: &str,
 ) -> Result<SquadAskResult, String> {
     clear_cancel();
+    let _approval_session = approval_hub.begin_multi_step_session(target_window);
     let q = question.trim();
     if q.is_empty() {
         return Err("Pertanyaan ke peran tidak boleh kosong.".to_string());
@@ -1745,7 +1801,7 @@ pub async fn ask_role(
     let slug_stream = slug_owned.clone();
     let target_stream = target_window.to_string();
 
-    let stream_res = ai::ask_llm_stream(
+    let ask_fut = ai::ask_llm_stream(
         &ctx,
         &[],
         None,
@@ -1773,8 +1829,11 @@ pub async fn ask_role(
                 },
             );
         },
-    )
-    .await;
+    );
+    let stream_res = tokio::select! {
+        res = ask_fut => res,
+        _ = wait_for_cancel() => Err("Permintaan tanya peran dibatalkan oleh pengguna.".to_string()),
+    };
 
     let _ = app.emit_to(
         target_window,
@@ -2634,5 +2693,26 @@ mod tests {
         assert!(empty_path.is_file());
 
         let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn agent_denial_and_cancel_stop_auto_handoff() {
+        assert!(is_agent_denied_or_aborted("ok", true));
+        assert!(is_agent_denied_or_aborted(
+            "Meow! Eksekusi Antigravity Agent dibatalkan.",
+            false
+        ));
+        assert!(is_agent_denied_or_aborted(
+            "Meow! Eksekusi GitHub Copilot Agent dibatalkan.",
+            false
+        ));
+        assert!(is_agent_denied_or_aborted(
+            "Meow! Eksekusi Agent dihentikan oleh user.",
+            false
+        ));
+        assert!(!is_agent_denied_or_aborted(
+            "# Dev Handoff\nSemua 98 test lulus.",
+            false
+        ));
     }
 }

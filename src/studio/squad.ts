@@ -17,7 +17,12 @@ import {
   StageStatus,
 } from "../types";
 import { openFileInEditor, reloadOpenTabsFromDisk } from "./editor";
-import { parseAskMention, parseDecisionsHistory } from "./squadChatHelpers";
+import { dismissActiveModal } from "./modals";
+import {
+  formatIssuesAsMarkdown,
+  parseAskMention,
+  parseDecisionsHistory,
+} from "./squadChatHelpers";
 import { escapeHtml, showToast, switchTab } from "./state";
 import { refreshWorkspace } from "./workspace";
 
@@ -637,31 +642,9 @@ function renderViewer(): void {
         '<p class="text-slate-400">Belum ada temuan review atau bug QA.</p>';
       return;
     }
-    const allResolvedBanner =
-      openIssueCount === 0
-        ? `<div class="mb-2 rounded-lg border border-emerald-500/35 bg-emerald-950/25 px-3 py-2 text-xs text-emerald-200">Semua temuan (${activeDetail.issues.length}) telah terselesaikan.</div>`
-        : "";
-    body.innerHTML =
-      allResolvedBanner +
-      activeDetail.issues
-        .map((iss) => {
-          const resolved = iss.status !== "open";
-          return `
-        <div class="mb-2 rounded-lg border p-3 ${
-          resolved
-            ? "border-slate-800 bg-slate-900/40 text-slate-400"
-            : "border-rose-500/35 bg-rose-950/20 text-rose-200"
-        }">
-          <div class="mb-1 flex items-center justify-between gap-2">
-            <span class="font-mono text-[11px] font-semibold ${resolved ? "text-slate-300" : "text-rose-200"}">${escapeHtml(iss.id)} · ${escapeHtml(iss.title)}</span>
-            <span class="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] ${
-              resolved ? "text-emerald-300" : "text-amber-300"
-            }">${escapeHtml(iss.severity)} · ${escapeHtml(iss.status)}</span>
-          </div>
-          <p class="whitespace-pre-wrap text-[11px] ${resolved ? "text-slate-400" : "text-slate-200"}">${escapeHtml(iss.detail)}</p>
-        </div>`;
-        })
-        .join("");
+    body.innerHTML = renderMarkdownToHtml(
+      formatIssuesAsMarkdown(board.title, activeDetail.issues)
+    );
     return;
   }
 
@@ -976,6 +959,7 @@ export async function setupSquadEvents(): Promise<void> {
   document.getElementById("squad-stop-btn")?.addEventListener("click", async () => {
     try {
       await invoke("squad_cancel");
+      dismissActiveModal();
       finalizeActiveStreamBubble("Dibatalkan oleh pengguna");
       showToast("Permintaan hentikan Squad dikirim.");
     } catch (err) {

@@ -69,10 +69,17 @@ function parseTableAlignments(line: string): string[] | null {
   );
 }
 
+function renderCodeBlock(code: string, lang: string): string {
+  const safeLang = escapeHtml(lang.trim());
+  const safeCode = escapeHtml(code);
+  return `<div class="chat-code-block my-2 overflow-hidden rounded-lg border border-slate-800 bg-slate-950/90"><div class="flex items-center justify-between border-b border-slate-800/80 bg-slate-900/80 px-2.5 py-1"><span class="font-mono text-[10px] text-slate-400">${safeLang || "kode"}</span><button type="button" data-copy-code="1" aria-label="Salin potongan kode" title="Salin potongan kode" class="btn-neutral rounded px-1.5 py-0.5 text-[10px]">Salin Kode</button></div><pre class="overflow-x-auto p-2.5 font-mono text-[11px] leading-5 text-emerald-200"><code>${safeCode}</code></pre></div>`;
+}
+
 export function renderMarkdownToHtml(markdown: string): string {
   const lines = markdown.replace(/\r\n/g, "\n").split("\n");
   const out: string[] = [];
   let inCodeBlock = false;
+  let codeLang = "";
   let codeLines: string[] = [];
   let listType: "ul" | "ol" | null = null;
 
@@ -88,15 +95,16 @@ export function renderMarkdownToHtml(markdown: string): string {
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? "";
-    if (line.trim().startsWith("```")) {
+    const trimmedFence = line.trim();
+    if (trimmedFence.startsWith("```")) {
       closeList();
       if (inCodeBlock) {
-        out.push(
-          `<pre class="my-2 overflow-x-auto rounded-lg border border-slate-800 bg-slate-900 p-2.5 font-mono text-[11px] text-emerald-200"><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`
-        );
+        out.push(renderCodeBlock(codeLines.join("\n"), codeLang));
         codeLines = [];
+        codeLang = "";
         inCodeBlock = false;
       } else {
+        codeLang = trimmedFence.slice(3).trim().split(/\s+/)[0] ?? "";
         inCodeBlock = true;
       }
       continue;
@@ -216,9 +224,7 @@ export function renderMarkdownToHtml(markdown: string): string {
 
   closeList();
   if (inCodeBlock && codeLines.length > 0) {
-    out.push(
-      `<pre class="my-2 overflow-x-auto rounded-lg border border-slate-800 bg-slate-900 p-2.5 font-mono text-[11px] text-emerald-200"><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`
-    );
+    out.push(renderCodeBlock(codeLines.join("\n"), codeLang));
   }
 
   return out.join("\n");

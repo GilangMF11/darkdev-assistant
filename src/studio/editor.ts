@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { renderMarkdownToHtml } from "../markdownPreview";
 import { detectLanguage, highlightCode } from "../syntaxHighlight";
+import { updateChatContextStrip } from "./chat";
 import { loadGitDiff, refreshGitStatus } from "./git";
 import {
   openConfirmModal,
@@ -182,6 +183,7 @@ export function activateEditorTab(relPath: string | null, skipTreeRender = false
     if (pathLabel) pathLabel.textContent = "Pilih file dari sidebar untuk mulai mengedit";
     setEditorToolbarEnabled(false);
     syncEditorVisuals();
+    updateChatContextStrip();
     if (!skipTreeRender) {
       void renderFileTree();
     }
@@ -196,6 +198,7 @@ export function activateEditorTab(relPath: string | null, skipTreeRender = false
   if (pathLabel) pathLabel.textContent = relPath;
   setEditorToolbarEnabled(true);
   syncEditorVisuals();
+  updateChatContextStrip();
   switchTab("editor");
   if (!skipTreeRender) {
     void renderFileTree();

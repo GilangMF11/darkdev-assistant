@@ -9,6 +9,7 @@ pub enum LlmProvider {
     Ollama,
     Antigravity,
     Copilot,
+    CommandCode,
 }
 
 impl LlmProvider {
@@ -27,6 +28,7 @@ impl LlmProvider {
             "ollama" | "local" => Self::Ollama,
             "antigravity" | "agy" => Self::Antigravity,
             "copilot" | "github-copilot" | "gh-copilot" => Self::Copilot,
+            "commandcode" | "command-code" | "cmdc" => Self::CommandCode,
             _ => Self::Gemini,
         }
     }
@@ -39,7 +41,74 @@ impl LlmProvider {
             Self::Ollama => "ollama",
             Self::Antigravity => "antigravity",
             Self::Copilot => "copilot",
+            Self::CommandCode => "commandcode",
         }
+    }
+}
+
+/// Handle pembatalan ringan untuk chat streaming non-agent (HTTP & CLI child process).
+#[derive(Default)]
+pub struct StreamCancelHandle {
+    cancelled: std::sync::atomic::AtomicBool,
+    notify: tokio::sync::Notify,
+    child_pid: std::sync::Mutex<Option<u32>>,
+}
+
+impl StreamCancelHandle {
+    pub fn cancel(&self) {
+        self.cancelled
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Ok(mut guard) = self.child_pid.lock() {
+            if let Some(pid) = guard.take() {
+                terminate_process_pid(pid);
+            }
+        }
+        self.notify.notify_waiters();
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    pub fn set_child_pid(&self, pid: Option<u32>) {
+        if let Some(p) = pid {
+            if self.is_cancelled() {
+                terminate_process_pid(p);
+                return;
+            }
+        }
+        if let Ok(mut guard) = self.child_pid.lock() {
+            *guard = pid;
+        }
+        if let Some(p) = pid {
+            if self.is_cancelled() {
+                if let Ok(mut guard) = self.child_pid.lock() {
+                    if *guard == Some(p) {
+                        *guard = None;
+                    }
+                }
+                terminate_process_pid(p);
+            }
+        }
+    }
+
+    pub fn clear_child_pid(&self, pid: u32) {
+        if let Ok(mut guard) = self.child_pid.lock() {
+            if *guard == Some(pid) {
+                *guard = None;
+            }
+        }
+    }
+
+    pub async fn cancelled(&self) {
+        if self.is_cancelled() {
+            return;
+        }
+        let notified = self.notify.notified();
+        if self.is_cancelled() {
+            return;
+        }
+        notified.await;
     }
 }
 
@@ -102,11 +171,13 @@ pub async fn ask_llm(
         LlmProvider::Copilot => {
             ask_copilot(prompt, history, &system_text).await
         }
+        LlmProvider::CommandCode => {
+            ask_commandcode(prompt, history, &system_text).await
+        }
     }
 }
 
-/// Unified multi-provider streaming chat entrypoint (Gemini, OpenAI, Anthropic, Ollama).
-/// Calls `on_chunk` for each text delta as it arrives and returns the full concatenated response.
+/// Unified multi-provider streaming chat entrypoint (backward-compatible wrapper without cancel token).
 pub async fn ask_llm_stream<F>(
     prompt: &str,
     history: &[ChatTurn],
@@ -115,6 +186,35 @@ pub async fn ask_llm_stream<F>(
     workspace_context: Option<&str>,
     detailed_mode: bool,
     provider_override: Option<LlmProvider>,
+    on_chunk: F,
+) -> Result<String, String>
+where
+    F: FnMut(&str),
+{
+    ask_llm_stream_cancellable(
+        prompt,
+        history,
+        active_app,
+        image_jpeg_b64,
+        workspace_context,
+        detailed_mode,
+        provider_override,
+        None,
+        on_chunk,
+    )
+    .await
+}
+
+/// Unified multi-provider streaming chat entrypoint with optional cancellation handle.
+pub async fn ask_llm_stream_cancellable<F>(
+    prompt: &str,
+    history: &[ChatTurn],
+    active_app: Option<&ActiveApp>,
+    image_jpeg_b64: Option<&str>,
+    workspace_context: Option<&str>,
+    detailed_mode: bool,
+    provider_override: Option<LlmProvider>,
+    cancel: Option<std::sync::Arc<StreamCancelHandle>>,
     mut on_chunk: F,
 ) -> Result<String, String>
 where
@@ -125,22 +225,57 @@ where
 
     match provider {
         LlmProvider::Gemini => {
-            stream_gemini(prompt, history, &system_text, image_jpeg_b64, &mut on_chunk).await
+            stream_gemini(
+                prompt,
+                history,
+                &system_text,
+                image_jpeg_b64,
+                cancel.as_deref(),
+                &mut on_chunk,
+            )
+            .await
         }
         LlmProvider::OpenAi => {
-            stream_openai(prompt, history, &system_text, image_jpeg_b64, &mut on_chunk).await
+            stream_openai(
+                prompt,
+                history,
+                &system_text,
+                image_jpeg_b64,
+                cancel.as_deref(),
+                &mut on_chunk,
+            )
+            .await
         }
         LlmProvider::Anthropic => {
-            stream_anthropic(prompt, history, &system_text, image_jpeg_b64, &mut on_chunk).await
+            stream_anthropic(
+                prompt,
+                history,
+                &system_text,
+                image_jpeg_b64,
+                cancel.as_deref(),
+                &mut on_chunk,
+            )
+            .await
         }
         LlmProvider::Ollama => {
-            stream_ollama(prompt, history, &system_text, image_jpeg_b64, &mut on_chunk).await
+            stream_ollama(
+                prompt,
+                history,
+                &system_text,
+                image_jpeg_b64,
+                cancel.as_deref(),
+                &mut on_chunk,
+            )
+            .await
         }
         LlmProvider::Antigravity => {
-            stream_antigravity(prompt, history, &system_text, &mut on_chunk).await
+            stream_antigravity(prompt, history, &system_text, cancel, &mut on_chunk).await
         }
         LlmProvider::Copilot => {
-            stream_copilot(prompt, history, &system_text, &mut on_chunk).await
+            stream_copilot(prompt, history, &system_text, cancel, &mut on_chunk).await
+        }
+        LlmProvider::CommandCode => {
+            stream_commandcode(prompt, history, &system_text, cancel, &mut on_chunk).await
         }
     }
 }
@@ -625,7 +760,7 @@ pub fn extract_stream_delta(provider: LlmProvider, raw_line: &str) -> Option<Str
             }
         }
         LlmProvider::Ollama => val.pointer("/message/content").and_then(|v| v.as_str()),
-        LlmProvider::Antigravity | LlmProvider::Copilot => None,
+        LlmProvider::Antigravity | LlmProvider::Copilot | LlmProvider::CommandCode => None,
     };
 
     delta.filter(|s| !s.is_empty()).map(String::from)
@@ -634,6 +769,7 @@ pub fn extract_stream_delta(provider: LlmProvider, raw_line: &str) -> Option<Str
 async fn consume_response_stream<F>(
     mut res: reqwest::Response,
     provider: LlmProvider,
+    cancel: Option<&StreamCancelHandle>,
     on_chunk: &mut F,
 ) -> Result<String, String>
 where
@@ -642,11 +778,28 @@ where
     let mut full = String::new();
     let mut buffer = String::new();
 
-    while let Some(bytes) = res
-        .chunk()
-        .await
-        .map_err(|err| format!("Gagal membaca stream {}: {err}", provider.as_str()))?
-    {
+    loop {
+        if cancel.is_some_and(StreamCancelHandle::is_cancelled) {
+            return Ok(full.trim().to_string());
+        }
+
+        let next_chunk = if let Some(handle) = cancel {
+            tokio::select! {
+                _ = handle.cancelled() => {
+                    return Ok(full.trim().to_string());
+                }
+                chunk = res.chunk() => chunk,
+            }
+        } else {
+            res.chunk().await
+        };
+
+        let Some(bytes) = next_chunk
+            .map_err(|err| format!("Gagal membaca stream {}: {err}", provider.as_str()))?
+        else {
+            break;
+        };
+
         buffer.push_str(&String::from_utf8_lossy(&bytes));
         while let Some(nl_idx) = buffer.find('\n') {
             let line = buffer[..nl_idx].to_string();
@@ -667,7 +820,11 @@ where
 
     let trimmed = full.trim().to_string();
     if trimmed.is_empty() {
-        Err(format!("Respon stream {} kosong.", provider.as_str()))
+        if cancel.is_some_and(StreamCancelHandle::is_cancelled) {
+            Ok(String::new())
+        } else {
+            Err(format!("Respon stream {} kosong.", provider.as_str()))
+        }
     } else {
         Ok(trimmed)
     }
@@ -678,6 +835,7 @@ async fn stream_gemini<F>(
     history: &[ChatTurn],
     system_text: &str,
     image_jpeg_b64: Option<&str>,
+    cancel: Option<&StreamCancelHandle>,
     on_chunk: &mut F,
 ) -> Result<String, String>
 where
@@ -716,7 +874,7 @@ where
         return Err(format!("Gemini API error: {detail}"));
     }
 
-    consume_response_stream(res, LlmProvider::Gemini, on_chunk).await
+    consume_response_stream(res, LlmProvider::Gemini, cancel, on_chunk).await
 }
 
 async fn stream_openai<F>(
@@ -724,6 +882,7 @@ async fn stream_openai<F>(
     history: &[ChatTurn],
     system_text: &str,
     image_jpeg_b64: Option<&str>,
+    cancel: Option<&StreamCancelHandle>,
     on_chunk: &mut F,
 ) -> Result<String, String>
 where
@@ -762,7 +921,7 @@ where
         return Err(format!("OpenAI API error: {detail}"));
     }
 
-    consume_response_stream(res, LlmProvider::OpenAi, on_chunk).await
+    consume_response_stream(res, LlmProvider::OpenAi, cancel, on_chunk).await
 }
 
 async fn stream_anthropic<F>(
@@ -770,6 +929,7 @@ async fn stream_anthropic<F>(
     history: &[ChatTurn],
     system_text: &str,
     image_jpeg_b64: Option<&str>,
+    cancel: Option<&StreamCancelHandle>,
     on_chunk: &mut F,
 ) -> Result<String, String>
 where
@@ -809,7 +969,7 @@ where
         return Err(format!("Anthropic API error: {detail}"));
     }
 
-    consume_response_stream(res, LlmProvider::Anthropic, on_chunk).await
+    consume_response_stream(res, LlmProvider::Anthropic, cancel, on_chunk).await
 }
 
 async fn stream_ollama<F>(
@@ -817,6 +977,7 @@ async fn stream_ollama<F>(
     history: &[ChatTurn],
     system_text: &str,
     image_jpeg_b64: Option<&str>,
+    cancel: Option<&StreamCancelHandle>,
     on_chunk: &mut F,
 ) -> Result<String, String>
 where
@@ -849,7 +1010,7 @@ where
         return Err(format!("Ollama error ({status}): {detail}"));
     }
 
-    consume_response_stream(res, LlmProvider::Ollama, on_chunk).await
+    consume_response_stream(res, LlmProvider::Ollama, cancel, on_chunk).await
 }
 
 fn build_antigravity_prompt(prompt: &str, history: &[ChatTurn], system_text: &str) -> String {
@@ -1017,6 +1178,7 @@ pub fn build_agy_cli_args(
     output_format: &str,
     resume_conversation_id: Option<&str>,
     sandbox: bool,
+    skip_permissions: bool,
 ) -> Vec<String> {
     let mut args = vec![
         "--disable-slash-commands".to_string(),
@@ -1029,6 +1191,9 @@ pub fn build_agy_cli_args(
     }
     if sandbox {
         args.push("--sandbox".to_string());
+    }
+    if skip_permissions {
+        args.push("--dangerously-skip-permissions".to_string());
     }
     if let Some(cid) = resume_conversation_id
         .map(str::trim)
@@ -1069,7 +1234,7 @@ async fn ask_antigravity(
         .map(|m| m.trim().to_string())
         .filter(|m| !m.is_empty());
 
-    let args = build_agy_cli_args(&full_prompt, model.as_deref(), None, "text", None, false);
+    let args = build_agy_cli_args(&full_prompt, model.as_deref(), None, "text", None, false, false);
 
     let mut cmd = tokio::process::Command::new(&agy_bin);
     cmd.args(&args);
@@ -1114,6 +1279,7 @@ async fn stream_antigravity<F>(
     prompt: &str,
     history: &[ChatTurn],
     system_text: &str,
+    cancel: Option<std::sync::Arc<StreamCancelHandle>>,
     on_chunk: &mut F,
 ) -> Result<String, String>
 where
@@ -1125,13 +1291,14 @@ where
         .ok()
         .map(|m| m.trim().to_string())
         .filter(|m| !m.is_empty());
-    let args = build_agy_cli_args(&full_prompt, model.as_deref(), None, "stream-json", None, false);
+    let args = build_agy_cli_args(&full_prompt, model.as_deref(), None, "stream-json", None, false, false);
     let ws = crate::platform::default_workspace_root();
 
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Result<AgyStreamEvent, String>>();
     let child_pid: std::sync::Arc<std::sync::Mutex<Option<u32>>> =
         std::sync::Arc::new(std::sync::Mutex::new(None));
     let child_pid_worker = child_pid.clone();
+    let cancel_worker = cancel.clone();
 
     std::thread::spawn(move || {
         use std::io::{BufRead, BufReader};
@@ -1154,8 +1321,12 @@ where
             }
         };
 
+        let pid = child.id();
         if let Ok(mut guard) = child_pid_worker.lock() {
-            *guard = Some(child.id());
+            *guard = Some(pid);
+        }
+        if let Some(ref handle) = cancel_worker {
+            handle.set_child_pid(Some(pid));
         }
 
         let stderr_handle = child.stderr.take().map(spawn_stderr_drain);
@@ -1164,7 +1335,10 @@ where
             let reader = BufReader::new(stdout);
             for line in reader.lines().map_while(Result::ok) {
                 if let Some(ev) = parse_agy_stream_line(&line) {
-                    let _ = tx.send(Ok(ev));
+                    if tx.send(Ok(ev)).is_err() {
+                        let _ = child.kill();
+                        break;
+                    }
                 }
             }
         }
@@ -1173,12 +1347,18 @@ where
         if let Ok(mut guard) = child_pid_worker.lock() {
             *guard = None;
         }
+        if let Some(ref handle) = cancel_worker {
+            handle.clear_child_pid(pid);
+        }
         let stderr_tail = stderr_handle
             .and_then(|h| h.join().ok())
             .unwrap_or_default();
 
+        let was_cancelled = cancel_worker
+            .as_deref()
+            .is_some_and(StreamCancelHandle::is_cancelled);
         if let Ok(st) = status {
-            if !st.success() {
+            if !st.success() && !was_cancelled {
                 let detail = if !stderr_tail.is_empty() {
                     stderr_tail
                 } else {
@@ -1194,7 +1374,20 @@ where
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(180);
 
     loop {
-        match tokio::time::timeout_at(deadline, rx.recv()).await {
+        if cancel.as_deref().is_some_and(StreamCancelHandle::is_cancelled) {
+            return Ok(streamed.trim().to_string());
+        }
+        let next_msg = if let Some(ref handle) = cancel {
+            tokio::select! {
+                _ = handle.cancelled() => {
+                    return Ok(streamed.trim().to_string());
+                }
+                res = tokio::time::timeout_at(deadline, rx.recv()) => res,
+            }
+        } else {
+            tokio::time::timeout_at(deadline, rx.recv()).await
+        };
+        match next_msg {
             Ok(Some(Ok(AgyStreamEvent::TextDelta(delta)))) => {
                 on_chunk(&delta);
                 streamed.push_str(&delta);
@@ -1205,7 +1398,12 @@ where
                 }
             }
             Ok(Some(Ok(_))) => {}
-            Ok(Some(Err(err))) => return Err(err),
+            Ok(Some(Err(err))) => {
+                if cancel.as_deref().is_some_and(StreamCancelHandle::is_cancelled) {
+                    return Ok(streamed.trim().to_string());
+                }
+                return Err(err);
+            }
             Ok(None) => break,
             Err(_) => {
                 if let Ok(mut guard) = child_pid.lock() {
@@ -1223,6 +1421,8 @@ where
     } else if !final_text.is_empty() {
         on_chunk(&final_text);
         final_text
+    } else if cancel.as_deref().is_some_and(StreamCancelHandle::is_cancelled) {
+        String::new()
     } else {
         return Err("Respon stream Antigravity CLI kosong.".to_string());
     };
@@ -1673,6 +1873,7 @@ async fn stream_copilot<F>(
     prompt: &str,
     history: &[ChatTurn],
     system_text: &str,
+    cancel: Option<std::sync::Arc<StreamCancelHandle>>,
     on_chunk: &mut F,
 ) -> Result<String, String>
 where
@@ -1691,6 +1892,7 @@ where
     let child_pid: std::sync::Arc<std::sync::Mutex<Option<u32>>> =
         std::sync::Arc::new(std::sync::Mutex::new(None));
     let child_pid_worker = child_pid.clone();
+    let cancel_worker = cancel.clone();
 
     // ponytail: intentionally keep this worker inline instead of abstracting with agent::run_copilot_agent_turn
     std::thread::spawn(move || {
@@ -1717,8 +1919,12 @@ where
             }
         };
 
+        let pid = child.id();
         if let Ok(mut guard) = child_pid_worker.lock() {
-            *guard = Some(child.id());
+            *guard = Some(pid);
+        }
+        if let Some(ref handle) = cancel_worker {
+            handle.set_child_pid(Some(pid));
         }
 
         let stderr_handle = child.stderr.take().map(spawn_stderr_drain);
@@ -1741,12 +1947,18 @@ where
         if let Ok(mut guard) = child_pid_worker.lock() {
             *guard = None;
         }
+        if let Some(ref handle) = cancel_worker {
+            handle.clear_child_pid(pid);
+        }
         let stderr_text = stderr_handle
             .and_then(|h| h.join().ok())
             .unwrap_or_default();
 
+        let was_cancelled = cancel_worker
+            .as_deref()
+            .is_some_and(StreamCancelHandle::is_cancelled);
         if let Ok(st) = status {
-            if !st.success() {
+            if !st.success() && !was_cancelled {
                 if saw_not_found || stderr_text.contains("GitHub Copilot CLI was not found") {
                     let _ = tx.send(Err(
                         "GitHub Copilot CLI belum terpasang. Pasang dengan `brew install copilot-cli` atau `npm i -g @github/copilot`, lalu jalankan `copilot login`."
@@ -1768,6 +1980,9 @@ where
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(180);
 
     loop {
+        if cancel.as_deref().is_some_and(StreamCancelHandle::is_cancelled) {
+            return Ok(full.trim().to_string());
+        }
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
             if let Ok(mut guard) = child_pid.lock() {
@@ -1777,12 +1992,27 @@ where
             }
             return Err("GitHub Copilot CLI stream timeout setelah 180 detik.".to_string());
         }
-        match tokio::time::timeout(remaining, rx.recv()).await {
+        let next_msg = if let Some(ref handle) = cancel {
+            tokio::select! {
+                _ = handle.cancelled() => {
+                    return Ok(full.trim().to_string());
+                }
+                res = tokio::time::timeout(remaining, rx.recv()) => res,
+            }
+        } else {
+            tokio::time::timeout(remaining, rx.recv()).await
+        };
+        match next_msg {
             Ok(Some(Ok(chunk))) => {
                 on_chunk(&chunk);
                 full.push_str(&chunk);
             }
-            Ok(Some(Err(err))) => return Err(err),
+            Ok(Some(Err(err))) => {
+                if cancel.as_deref().is_some_and(StreamCancelHandle::is_cancelled) {
+                    return Ok(full.trim().to_string());
+                }
+                return Err(err);
+            }
             Ok(None) => break,
             Err(_) => {
                 if let Ok(mut guard) = child_pid.lock() {
@@ -1797,7 +2027,745 @@ where
 
     let trimmed = full.trim().to_string();
     if trimmed.is_empty() {
-        Err("Respon stream GitHub Copilot CLI kosong.".to_string())
+        if cancel.as_deref().is_some_and(StreamCancelHandle::is_cancelled) {
+            Ok(String::new())
+        } else {
+            Err("Respon stream GitHub Copilot CLI kosong.".to_string())
+        }
+    } else {
+        Ok(trimmed)
+    }
+}
+
+// === Command Code CLI Integration ===
+
+pub type CommandCodeModelInfo = AgyModelInfo;
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandCodeAuthStatus {
+    pub installed: bool,
+    pub authenticated: bool,
+    pub binary_path: String,
+    pub version: Option<String>,
+    pub credential_source: Option<String>,
+    pub detail: String,
+}
+
+/// Menghapus ANSI escape sequences (CSI/OSC) dan segmen spinner sebelum `\r`.
+pub fn strip_ansi_str(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    chars.next();
+                    while let Some(ch) = chars.next() {
+                        if ('@'..='~').contains(&ch) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    chars.next();
+                    while let Some(ch) = chars.next() {
+                        if ch == '\x07' {
+                            break;
+                        }
+                        if ch == '\x1b' && chars.peek() == Some(&'\\') {
+                            chars.next();
+                            break;
+                        }
+                    }
+                }
+                Some(_) => {
+                    chars.next();
+                }
+                None => {}
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Resolves binary Command Code CLI lintas OS (`cmd` di macOS/Linux, `cmdc` di Windows)
+/// serta lokasi umum agar tetap terdeteksi dari macOS `.app` bundle.
+pub fn resolve_commandcode_binary() -> String {
+    if let Ok(custom) = std::env::var("DARKDEV_COMMANDCODE_BIN") {
+        let trimmed = custom.trim();
+        if !trimmed.is_empty() {
+            return crate::platform::expand_tilde_path(trimmed);
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    let bin_name = "cmdc";
+    #[cfg(not(target_os = "windows"))]
+    let bin_name = "cmd";
+
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        let home_path = std::path::PathBuf::from(home);
+        for rel in [
+            format!(".local/bin/{bin_name}"),
+            format!(".npm-global/bin/{bin_name}"),
+        ] {
+            let candidate = home_path.join(rel);
+            if candidate.is_file() {
+                return candidate.to_string_lossy().to_string();
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    for path in ["/opt/homebrew/bin/cmd", "/usr/local/bin/cmd"] {
+        if std::path::Path::new(path).is_file() {
+            return path.to_string();
+        }
+    }
+
+    bin_name.to_string()
+}
+
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(crate) fn is_forbidden_windows_cmd_exe(bin: &str) -> bool {
+    let trimmed = bin.trim();
+    let base = trimmed
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(trimmed)
+        .to_ascii_lowercase();
+    base == "cmd" || base == "cmd.exe"
+}
+
+/// Memvalidasi path binary Command Code CLI dari karakter kontrol/metakarakter shell.
+pub fn validate_commandcode_binary_path(bin: &str) -> Result<(), String> {
+    let trimmed = bin.trim();
+    if trimmed.is_empty()
+        || trimmed.chars().any(|c| {
+            c.is_control()
+                || matches!(
+                    c,
+                    '"' | '\'' | '&' | '|' | ';' | '`' | '$' | '%' | '^' | '<' | '>'
+                )
+        })
+    {
+        return Err(
+            "Path binary Command Code CLI tidak valid atau mengandung karakter terlarang."
+                .to_string(),
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    if is_forbidden_windows_cmd_exe(trimmed) {
+        return Err(
+            "Di Windows, gunakan binary `cmdc` untuk Command Code CLI agar tidak bentrok dengan `cmd.exe`."
+                .to_string(),
+        );
+    }
+
+    Ok(())
+}
+
+pub(crate) fn redact_secret_value(text: &str, secret: &str) -> String {
+    let key = secret.trim();
+    if key.len() >= 6 && text.contains(key) {
+        text.replace(key, "[REDACTED]")
+    } else {
+        text.to_string()
+    }
+}
+
+/// Menghapus nilai `COMMAND_CODE_API_KEY` dari teks error/log agar tidak bocor ke UI.
+pub fn redact_commandcode_secrets(text: &str) -> String {
+    match std::env::var("COMMAND_CODE_API_KEY") {
+        Ok(key) => redact_secret_value(text, &key),
+        Err(_) => text.to_string(),
+    }
+}
+
+/// Menyusun argumen CLI Command Code (`--model <id>` opsional + `-p <prompt>`),
+/// sekaligus memblokir model lokal Ollama, flag injection, dan prompt leading-dash.
+pub fn build_commandcode_cli_args(full_prompt: &str, model: Option<&str>) -> Vec<String> {
+    let mut args = Vec::new();
+    if let Some(m) = model.map(str::trim).filter(|m| !m.is_empty()) {
+        // ponytail: sanitasi nama model lintas-provider tanpa skema map per-provider di .env
+        let lc = m.to_ascii_lowercase();
+        let looks_local = lc.starts_with("llama")
+            || lc.starts_with("qwen")
+            || lc.starts_with("mistral")
+            || lc.starts_with("deepseek")
+            || lc.contains(':');
+        let valid_chars = m
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '/' | '@' | '-'));
+        let invalid_model = m.starts_with('-') || !valid_chars;
+        if !looks_local && !invalid_model {
+            args.push("--model".to_string());
+            args.push(m.to_string());
+        }
+    }
+    let safe_prompt = if full_prompt.starts_with('-') {
+        format!(" {full_prompt}")
+    } else {
+        full_prompt.to_string()
+    };
+    args.push("-p".to_string());
+    args.push(safe_prompt);
+    args
+}
+
+/// Mem-parse output `cmd --list-models` dengan sanitasi ANSI dan spinner `\r`.
+pub fn parse_commandcode_models_output(raw: &str) -> Vec<CommandCodeModelInfo> {
+    let cleaned = strip_ansi_str(raw);
+    let mut models = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    for raw_line in cleaned.lines() {
+        let segment = raw_line.rsplit('\r').next().unwrap_or(raw_line).trim();
+        let segment = segment
+            .trim_start_matches(|c: char| matches!(c, '•' | '*' | '▸' | '>' | '✓' | '✔'))
+            .trim();
+        if segment.is_empty() {
+            continue;
+        }
+        let lc = segment.to_ascii_lowercase();
+        if lc.starts_with("fetching")
+            || lc.starts_with("loading")
+            || lc.starts_with("available model")
+            || lc.starts_with("models:")
+            || lc.starts_with("model ")
+            || lc.starts_with("usage:")
+            || segment.chars().all(|c| matches!(c, '-' | '=' | '─' | ' '))
+        {
+            continue;
+        }
+
+        let mut parts = segment.splitn(2, char::is_whitespace);
+        let raw_id = parts.next().unwrap_or("").trim().trim_end_matches(':');
+        let label = parts
+            .next()
+            .unwrap_or("")
+            .trim()
+            .trim_start_matches(['-', '–', '—', ':'])
+            .trim();
+
+        if raw_id.is_empty()
+            || raw_id.starts_with('-')
+            || raw_id.len() < 3
+            || !(raw_id.contains('-') || raw_id.contains('/') || raw_id.contains('.'))
+            || !raw_id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | '@'))
+        {
+            continue;
+        }
+
+        if seen.insert(raw_id.to_string()) {
+            models.push(CommandCodeModelInfo {
+                id: raw_id.to_string(),
+                label: if label.is_empty() {
+                    raw_id.to_string()
+                } else {
+                    label.to_string()
+                },
+            });
+        }
+    }
+
+    models
+}
+
+fn has_valid_commandcode_auth_file() -> bool {
+    let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) else {
+        return false;
+    };
+    let auth_path = std::path::PathBuf::from(home).join(".commandcode/auth.json");
+    let Ok(raw) = std::fs::read_to_string(&auth_path) else {
+        return false;
+    };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return false;
+    };
+    match val {
+        serde_json::Value::Object(map) => !map.is_empty(),
+        _ => false,
+    }
+}
+
+/// Memeriksa status instalasi dan autentikasi Command Code CLI secara aman.
+pub async fn check_commandcode_auth_status() -> CommandCodeAuthStatus {
+    let binary_path = resolve_commandcode_binary();
+    if let Err(err) = validate_commandcode_binary_path(&binary_path) {
+        return CommandCodeAuthStatus {
+            installed: false,
+            authenticated: false,
+            binary_path,
+            version: None,
+            credential_source: None,
+            detail: err,
+        };
+    }
+
+    let mut ver_cmd = tokio::process::Command::new(&binary_path);
+    ver_cmd.arg("--version");
+    crate::platform::hide_console_window_tokio(&mut ver_cmd);
+    let version_out = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        ver_cmd.output(),
+    )
+    .await;
+
+    let (installed, version, install_err) = match version_out {
+        Ok(Ok(out)) => {
+            let stdout = strip_ansi_str(&String::from_utf8_lossy(&out.stdout))
+                .trim()
+                .to_string();
+            let stderr = strip_ansi_str(&String::from_utf8_lossy(&out.stderr))
+                .trim()
+                .to_string();
+            let combined_lc = format!("{stdout}\n{stderr}").to_ascii_lowercase();
+            let looks_like_windows_cmd = combined_lc.contains("microsoft windows");
+            if !out.status.success() || looks_like_windows_cmd {
+                (
+                    false,
+                    None,
+                    "Instal dengan: npm i -g command-code (atau atur Command Code CLI Path di API Keys)."
+                        .to_string(),
+                )
+            } else {
+                let first_line = stdout.lines().next().unwrap_or("").trim().to_string();
+                (
+                    true,
+                    if first_line.is_empty() {
+                        None
+                    } else {
+                        Some(first_line)
+                    },
+                    String::new(),
+                )
+            }
+        }
+        Ok(Err(_)) | Err(_) => (
+            false,
+            None,
+            "Instal dengan: npm i -g command-code (atau atur Command Code CLI Path di API Keys)."
+                .to_string(),
+        ),
+    };
+
+    if !installed {
+        return CommandCodeAuthStatus {
+            installed: false,
+            authenticated: false,
+            binary_path,
+            version: None,
+            credential_source: None,
+            detail: install_err,
+        };
+    }
+
+    let ver_prefix = version
+        .as_deref()
+        .map(|v| format!("Command Code {v} · "))
+        .unwrap_or_else(|| "Command Code CLI · ".to_string());
+
+    // 1. Cek COMMAND_CODE_API_KEY
+    if let Ok(key) = std::env::var("COMMAND_CODE_API_KEY") {
+        if !key.trim().is_empty() {
+            return CommandCodeAuthStatus {
+                installed: true,
+                authenticated: true,
+                binary_path,
+                version,
+                credential_source: Some("COMMAND_CODE_API_KEY".to_string()),
+                detail: format!("{ver_prefix}Kredensial: COMMAND_CODE_API_KEY"),
+            };
+        }
+    }
+
+    // 2. Cek ~/.commandcode/auth.json
+    if has_valid_commandcode_auth_file() {
+        return CommandCodeAuthStatus {
+            installed: true,
+            authenticated: true,
+            binary_path,
+            version,
+            credential_source: Some("~/.commandcode/auth.json".to_string()),
+            detail: format!("{ver_prefix}Kredensial: ~/.commandcode/auth.json"),
+        };
+    }
+
+    // 3. Fallback: `<bin> status` (timeout 4s)
+    let mut status_cmd = tokio::process::Command::new(&binary_path);
+    status_cmd.arg("status");
+    crate::platform::hide_console_window_tokio(&mut status_cmd);
+    if let Ok(Ok(st_out)) = tokio::time::timeout(
+        std::time::Duration::from_secs(4),
+        status_cmd.output(),
+    )
+    .await
+    {
+        if st_out.status.success() {
+            let combined_lc = format!(
+                "{}\n{}",
+                String::from_utf8_lossy(&st_out.stdout),
+                String::from_utf8_lossy(&st_out.stderr)
+            )
+            .to_ascii_lowercase();
+            let explicitly_logged_out = combined_lc.contains("not logged in")
+                || combined_lc.contains("not authenticated")
+                || combined_lc.contains("unauthenticated")
+                || combined_lc.contains("belum login");
+            if !explicitly_logged_out {
+                return CommandCodeAuthStatus {
+                    installed: true,
+                    authenticated: true,
+                    binary_path,
+                    version,
+                    credential_source: Some("cmd status".to_string()),
+                    detail: format!("{ver_prefix}Kredensial: cmd status"),
+                };
+            }
+        }
+    }
+
+    CommandCodeAuthStatus {
+        installed: true,
+        authenticated: false,
+        binary_path,
+        version,
+        credential_source: None,
+        detail: format!(
+            "{ver_prefix}terpasang. Jalankan login atau isi Command Code API Key di API Keys."
+        ),
+    }
+}
+
+/// Membuka terminal sistem native untuk menjalankan `<bin> login`.
+pub fn start_commandcode_login() -> Result<String, String> {
+    let bin = resolve_commandcode_binary();
+    validate_commandcode_binary_path(&bin)?;
+
+    let escaped = bin.replace('\'', "'\\''");
+    let cmd_str = format!("'{escaped}' login");
+
+    #[cfg(target_os = "macos")]
+    {
+        let script = format!(
+            "tell application \"Terminal\"\nactivate\ndo script \"{}\"\nend tell",
+            cmd_str.replace('\\', "\\\\").replace('"', "\\\"")
+        );
+        let status = std::process::Command::new("osascript")
+            .args(["-e", &script])
+            .status()
+            .map_err(|err| format!("Gagal membuka Terminal untuk login Command Code: {err}"))?;
+        if status.success() {
+            return Ok(
+                "Terminal dibuka untuk menjalankan login Command Code CLI. Selesaikan login lalu klik 'Cek Status Auth'."
+                    .to_string(),
+            );
+        }
+        return Err(
+            "Gagal meluncurkan Terminal. Jalankan `cmd login` secara manual di terminal."
+                .to_string(),
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "start", "cmd", "/K", &format!("\"{bin}\" login")])
+            .status()
+            .map_err(|err| format!("Gagal membuka Command Prompt: {err}"))?;
+        if status.success() {
+            return Ok(
+                "Command Prompt dibuka untuk login Command Code CLI (`cmdc login`). Selesaikan login lalu klik 'Cek Status Auth'."
+                    .to_string(),
+            );
+        }
+        return Err(
+            "Gagal meluncurkan Command Prompt. Jalankan `cmdc login` secara manual.".to_string(),
+        );
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let launched = std::process::Command::new("x-terminal-emulator")
+            .args(["-e", "sh", "-c", &format!("{cmd_str}; exec sh")])
+            .spawn()
+            .or_else(|_| {
+                std::process::Command::new("gnome-terminal")
+                    .args(["--", "sh", "-c", &format!("{cmd_str}; exec sh")])
+                    .spawn()
+            });
+        match launched {
+            Ok(_) => Ok(
+                "Terminal dibuka untuk login Command Code CLI. Selesaikan login lalu klik 'Cek Status Auth'."
+                    .to_string(),
+            ),
+            Err(_) => Err(
+                "Tidak dapat membuka terminal otomatis. Jalankan `cmd login` secara manual di terminal."
+                    .to_string(),
+            ),
+        }
+    }
+}
+
+/// Mengambil daftar model dari `<bin> --list-models`.
+pub async fn list_commandcode_models() -> Result<Vec<CommandCodeModelInfo>, String> {
+    let bin = resolve_commandcode_binary();
+    validate_commandcode_binary_path(&bin)?;
+
+    let mut cmd = tokio::process::Command::new(&bin);
+    cmd.arg("--list-models");
+    crate::platform::hide_console_window_tokio(&mut cmd);
+
+    let output = tokio::time::timeout(std::time::Duration::from_secs(20), cmd.output())
+        .await
+        .map_err(|_| "Timeout mengambil daftar model Command Code CLI (--list-models).".to_string())?
+        .map_err(|err| {
+            redact_commandcode_secrets(&format!(
+                "Gagal menjalankan Command Code CLI ('{bin}' --list-models): {err}"
+            ))
+        })?;
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let parsed = parse_commandcode_models_output(&stdout);
+    if !parsed.is_empty() {
+        return Ok(parsed);
+    }
+    if !output.status.success() {
+        let detail = redact_commandcode_secrets(strip_ansi_str(&stderr).trim());
+        return Err(if detail.is_empty() {
+            format!(
+                "Command Code `--list-models` gagal (exit {:?}).",
+                output.status.code()
+            )
+        } else {
+            format!("Command Code `--list-models` gagal: {detail}")
+        });
+    }
+    Err("Tidak ada model ditemukan dari `cmd --list-models`. Kamu tetap bisa mengetik model ID secara manual.".to_string())
+}
+
+async fn ask_commandcode(
+    prompt: &str,
+    history: &[ChatTurn],
+    system_text: &str,
+) -> Result<String, String> {
+    let bin = resolve_commandcode_binary();
+    validate_commandcode_binary_path(&bin)?;
+    let full_prompt = build_antigravity_prompt(prompt, history, system_text);
+    let model = std::env::var("DARKDEV_LLM_MODEL")
+        .ok()
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty());
+    let args = build_commandcode_cli_args(&full_prompt, model.as_deref());
+
+    let mut cmd = tokio::process::Command::new(&bin);
+    cmd.args(&args);
+    crate::platform::hide_console_window_tokio(&mut cmd);
+
+    let ws = crate::platform::default_workspace_root();
+    if !ws.is_empty() && std::path::Path::new(&ws).is_dir() {
+        cmd.current_dir(&ws);
+    }
+
+    let output = tokio::time::timeout(std::time::Duration::from_secs(180), cmd.output())
+        .await
+        .map_err(|_| "Command Code CLI timeout setelah 180 detik.".to_string())?
+        .map_err(|err| {
+            redact_commandcode_secrets(&format!(
+                "Gagal menjalankan Command Code CLI ('{bin}'): {err}. Pastikan `command-code` terpasang (`npm i -g command-code`) dan sudah login."
+            ))
+        })?;
+
+    let stdout = strip_ansi_str(&String::from_utf8_lossy(&output.stdout))
+        .trim()
+        .to_string();
+    let stderr = strip_ansi_str(&String::from_utf8_lossy(&output.stderr))
+        .trim()
+        .to_string();
+
+    if !output.status.success() {
+        let raw_detail = if !stderr.is_empty() {
+            stderr
+        } else if !stdout.is_empty() {
+            stdout
+        } else {
+            format!("exit code {:?}", output.status.code())
+        };
+        let detail = redact_commandcode_secrets(&raw_detail);
+        return Err(format!("Command Code CLI error: {detail}"));
+    }
+
+    if stdout.is_empty() {
+        Err("Respon Command Code CLI kosong.".to_string())
+    } else {
+        Ok(stdout)
+    }
+}
+
+async fn stream_commandcode<F>(
+    prompt: &str,
+    history: &[ChatTurn],
+    system_text: &str,
+    cancel: Option<std::sync::Arc<StreamCancelHandle>>,
+    on_chunk: &mut F,
+) -> Result<String, String>
+where
+    F: FnMut(&str),
+{
+    let bin = resolve_commandcode_binary();
+    validate_commandcode_binary_path(&bin)?;
+    let full_prompt = build_antigravity_prompt(prompt, history, system_text);
+    let model = std::env::var("DARKDEV_LLM_MODEL")
+        .ok()
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty());
+    let args = build_commandcode_cli_args(&full_prompt, model.as_deref());
+    let ws = crate::platform::default_workspace_root();
+
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Result<String, String>>();
+    let child_pid: std::sync::Arc<std::sync::Mutex<Option<u32>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(None));
+    let child_pid_worker = child_pid.clone();
+    let cancel_worker = cancel.clone();
+
+    // ponytail: worker thread khusus Command Code CLI (tanpa trait runner generik)
+    std::thread::spawn(move || {
+        use std::io::{BufRead, BufReader};
+        use std::process::{Command, Stdio};
+
+        let mut cmd = Command::new(&bin);
+        cmd.args(&args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        crate::platform::hide_console_window(&mut cmd);
+        if !ws.is_empty() && std::path::Path::new(&ws).is_dir() {
+            cmd.current_dir(&ws);
+        }
+
+        let mut child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(err) => {
+                let _ = tx.send(Err(redact_commandcode_secrets(&format!(
+                    "Gagal menjalankan Command Code CLI ('{bin}'): {err}. Pastikan `command-code` terpasang (`npm i -g command-code`) dan sudah login."
+                ))));
+                return;
+            }
+        };
+
+        let pid = child.id();
+        if let Ok(mut guard) = child_pid_worker.lock() {
+            *guard = Some(pid);
+        }
+        if let Some(ref handle) = cancel_worker {
+            handle.set_child_pid(Some(pid));
+        }
+
+        let stderr_handle = child.stderr.take().map(spawn_stderr_drain);
+
+        if let Some(stdout) = child.stdout.take() {
+            let reader = BufReader::new(stdout);
+            for line in reader.lines().map_while(Result::ok) {
+                let clean = strip_ansi_str(&line);
+                let final_seg = clean.rsplit('\r').next().unwrap_or(&clean);
+                if tx.send(Ok(format!("{final_seg}\n"))).is_err() {
+                    let _ = child.kill();
+                    break;
+                }
+            }
+        }
+
+        let status = child.wait();
+        if let Ok(mut guard) = child_pid_worker.lock() {
+            *guard = None;
+        }
+        if let Some(ref handle) = cancel_worker {
+            handle.clear_child_pid(pid);
+        }
+        let stderr_text = stderr_handle
+            .and_then(|h| h.join().ok())
+            .unwrap_or_default();
+
+        let was_cancelled = cancel_worker
+            .as_deref()
+            .is_some_and(StreamCancelHandle::is_cancelled);
+        if let Ok(st) = status {
+            if !st.success() && !was_cancelled {
+                let raw_detail = if !stderr_text.is_empty() {
+                    strip_ansi_str(&stderr_text).trim().to_string()
+                } else {
+                    format!("exit code {:?}", st.code())
+                };
+                let detail = redact_commandcode_secrets(&raw_detail);
+                let _ = tx.send(Err(format!("Command Code CLI error: {detail}")));
+            }
+        }
+    });
+
+    let mut full = String::new();
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(180);
+
+    loop {
+        if cancel.as_deref().is_some_and(StreamCancelHandle::is_cancelled) {
+            return Ok(full.trim().to_string());
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            if let Ok(mut guard) = child_pid.lock() {
+                if let Some(pid) = guard.take() {
+                    terminate_process_pid(pid);
+                }
+            }
+            return Err("Command Code CLI stream timeout setelah 180 detik.".to_string());
+        }
+        let next_msg = if let Some(ref handle) = cancel {
+            tokio::select! {
+                _ = handle.cancelled() => {
+                    return Ok(full.trim().to_string());
+                }
+                res = tokio::time::timeout(remaining, rx.recv()) => res,
+            }
+        } else {
+            tokio::time::timeout(remaining, rx.recv()).await
+        };
+        match next_msg {
+            Ok(Some(Ok(chunk))) => {
+                on_chunk(&chunk);
+                full.push_str(&chunk);
+            }
+            Ok(Some(Err(err))) => {
+                if cancel.as_deref().is_some_and(StreamCancelHandle::is_cancelled) {
+                    return Ok(full.trim().to_string());
+                }
+                return Err(err);
+            }
+            Ok(None) => break,
+            Err(_) => {
+                if let Ok(mut guard) = child_pid.lock() {
+                    if let Some(pid) = guard.take() {
+                        terminate_process_pid(pid);
+                    }
+                }
+                return Err("Command Code CLI stream timeout setelah 180 detik.".to_string());
+            }
+        }
+    }
+
+    let trimmed = full.trim().to_string();
+    if trimmed.is_empty() {
+        if cancel.as_deref().is_some_and(StreamCancelHandle::is_cancelled) {
+            Ok(String::new())
+        } else {
+            Err("Respon stream Command Code CLI kosong.".to_string())
+        }
     } else {
         Ok(trimmed)
     }
@@ -1921,19 +2889,22 @@ mod tests {
             "stream-json",
             Some("conv-123"),
             true,
+            true,
         );
         let print_idx = args.iter().position(|a| a == "--print").expect("--print flag");
         assert_eq!(args.get(print_idx + 1).map(String::as_str), Some("halo"));
         assert!(args.contains(&"auto".to_string()));
         assert!(args.contains(&"--sandbox".to_string()));
+        assert!(args.contains(&"--dangerously-skip-permissions".to_string()));
         assert!(args.contains(&"conv-123".to_string()));
 
         // Foreign OpenAI/Ollama model names are skipped cleanly
-        let skipped = build_agy_cli_args("halo", Some("gpt-4o-mini"), None, "text", None, false);
+        let skipped = build_agy_cli_args("halo", Some("gpt-4o-mini"), None, "text", None, false, false);
         assert!(!skipped.contains(&"--model".to_string()));
+        assert!(!skipped.contains(&"--dangerously-skip-permissions".to_string()));
 
         // Flag-like resume conversation IDs are rejected to prevent argument injection
-        let injected = build_agy_cli_args("halo", None, None, "text", Some("--evil"), false);
+        let injected = build_agy_cli_args("halo", None, None, "text", Some("--evil"), false, false);
         assert!(!injected.contains(&"--resume".to_string()));
         assert!(!is_valid_agy_conversation_id("--evil"));
         assert!(!is_valid_agy_conversation_id("has space"));
@@ -2001,5 +2972,85 @@ mod tests {
         assert_eq!(agy_models[0].id, "gemini-4-neon-high");
         assert_eq!(agy_models[0].label, "Gemini 4 Neon (High)");
         assert_eq!(agy_models[1].id, "claude-sonnet-5-5-medium");
+    }
+
+    #[test]
+    fn commandcode_provider_validation_args_parser_and_redaction() {
+        // 1. LlmProvider parse & as_str
+        assert_eq!(LlmProvider::parse("commandcode"), LlmProvider::CommandCode);
+        assert_eq!(LlmProvider::parse("command-code"), LlmProvider::CommandCode);
+        assert_eq!(LlmProvider::parse("cmdc"), LlmProvider::CommandCode);
+        assert_eq!(LlmProvider::CommandCode.as_str(), "commandcode");
+
+        // 2. Binary path validation & Windows cmd.exe guard
+        assert!(validate_commandcode_binary_path("/usr/local/bin/cmd").is_ok());
+        assert!(validate_commandcode_binary_path("cmdc").is_ok());
+        assert!(validate_commandcode_binary_path("").is_err());
+        assert!(validate_commandcode_binary_path("cmd; rm -rf /").is_err());
+        assert!(validate_commandcode_binary_path("cmd | cat").is_err());
+        assert!(validate_commandcode_binary_path("cmd\n--evil").is_err());
+        assert!(is_forbidden_windows_cmd_exe("cmd"));
+        assert!(is_forbidden_windows_cmd_exe("C:\\Windows\\System32\\CMD.EXE"));
+        assert!(!is_forbidden_windows_cmd_exe("cmdc"));
+        assert!(!is_forbidden_windows_cmd_exe("C:\\Users\\dev\\cmdc.exe"));
+
+        // 3. CLI args builder (model filter + flag injection + leading dash prompt)
+        let valid_args = build_commandcode_cli_args("ringkas file ini", Some("claude-sonnet-5"));
+        assert_eq!(
+            valid_args,
+            vec!["--model", "claude-sonnet-5", "-p", "ringkas file ini"]
+        );
+
+        let no_ollama = build_commandcode_cli_args("halo", Some("llama3.2:latest"));
+        assert_eq!(no_ollama, vec!["-p", "halo"]);
+
+        let no_flag_model = build_commandcode_cli_args("halo", Some("--danger"));
+        assert_eq!(no_flag_model, vec!["-p", "halo"]);
+
+        let no_space_model = build_commandcode_cli_args("halo", Some("claude sonnet"));
+        assert_eq!(no_space_model, vec!["-p", "halo"]);
+
+        let leading_dash_prompt = build_commandcode_cli_args("--version", None);
+        assert_eq!(leading_dash_prompt, vec!["-p", " --version"]);
+
+        // 4. ANSI strip & `--list-models` parser
+        let raw_models = "\x1b[36mAvailable models:\x1b[0m\n---\n\r⠋ Fetching...\r\x1b[32mclaude-sonnet-5\x1b[0m   Claude Sonnet 5\n• kimi-k2.5 - Kimi K2.5\nclaude-sonnet-5   Duplicate Should Skip\n";
+        let models = parse_commandcode_models_output(raw_models);
+        assert_eq!(models.len(), 2);
+        assert_eq!(models[0].id, "claude-sonnet-5");
+        assert_eq!(models[0].label, "Claude Sonnet 5");
+        assert_eq!(models[1].id, "kimi-k2.5");
+        assert_eq!(models[1].label, "Kimi K2.5");
+
+        // 5. Secret redaction
+        assert_eq!(
+            redact_secret_value("Auth failed for key cc_live_secret12345!", "cc_live_secret12345"),
+            "Auth failed for key [REDACTED]!"
+        );
+        assert_eq!(
+            redact_secret_value("short key abc stays", "abc"),
+            "short key abc stays"
+        );
+    }
+
+    #[tokio::test]
+    async fn stream_cancel_handle_notifies_and_sets_flag() {
+        let handle = std::sync::Arc::new(StreamCancelHandle::default());
+        assert!(!handle.is_cancelled());
+
+        let waiter = handle.clone();
+        let task = tokio::spawn(async move {
+            waiter.cancelled().await;
+            waiter.is_cancelled()
+        });
+
+        tokio::task::yield_now().await;
+        handle.cancel();
+        assert!(handle.is_cancelled());
+        let observed = tokio::time::timeout(std::time::Duration::from_secs(1), task)
+            .await
+            .expect("cancelled waiter should resolve")
+            .expect("task should join");
+        assert!(observed);
     }
 }

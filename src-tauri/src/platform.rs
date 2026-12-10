@@ -93,6 +93,10 @@ pub struct AiConfig {
     pub ollama_base_url: String,
     #[serde(default)]
     pub llm_model: String,
+    #[serde(default)]
+    pub commandcode_api_key: String,
+    #[serde(default)]
+    pub commandcode_bin_path: String,
 }
 
 fn default_llm_provider() -> String {
@@ -150,13 +154,7 @@ pub fn read_ai_config() -> AiConfig {
     let workspace_root = default_workspace_root();
     let llm_provider = std::env::var("DARKDEV_LLM_PROVIDER")
         .ok()
-        .map(|v| v.trim().to_ascii_lowercase())
-        .filter(|v| {
-            matches!(
-                v.as_str(),
-                "gemini" | "openai" | "anthropic" | "ollama" | "antigravity"
-            )
-        })
+        .map(|v| crate::ai::LlmProvider::parse(&v).as_str().to_string())
         .unwrap_or_else(default_llm_provider);
     let anthropic_api_key = std::env::var("ANTHROPIC_API_KEY")
         .ok()
@@ -171,6 +169,14 @@ pub fn read_ai_config() -> AiConfig {
         .ok()
         .map(|v| v.trim().to_string())
         .unwrap_or_default();
+    let commandcode_api_key = std::env::var("COMMAND_CODE_API_KEY")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .unwrap_or_default();
+    let commandcode_bin_path = std::env::var("DARKDEV_COMMANDCODE_BIN")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .unwrap_or_default();
 
     AiConfig {
         gemini_model,
@@ -182,6 +188,8 @@ pub fn read_ai_config() -> AiConfig {
         anthropic_api_key,
         ollama_base_url,
         llm_model,
+        commandcode_api_key,
+        commandcode_bin_path,
     }
 }
 
@@ -201,19 +209,17 @@ pub fn save_ai_config(app: &AppHandle, config: &AiConfig) -> Result<AiConfig, St
         config.tts_voice.trim().to_string()
     };
     let workspace_root = expand_tilde_path(&config.workspace_root);
-    let llm_provider = match config.llm_provider.trim().to_ascii_lowercase().as_str() {
-        "openai" => "openai".to_string(),
-        "anthropic" => "anthropic".to_string(),
-        "ollama" => "ollama".to_string(),
-        "antigravity" | "agy" => "antigravity".to_string(),
-        _ => "gemini".to_string(),
-    };
+    let llm_provider = crate::ai::LlmProvider::parse(&config.llm_provider)
+        .as_str()
+        .to_string();
     let ollama_base_url = if config.ollama_base_url.trim().is_empty() {
         default_ollama_url()
     } else {
         config.ollama_base_url.trim().trim_end_matches('/').to_string()
     };
     let llm_model = config.llm_model.trim().to_string();
+    let commandcode_api_key = config.commandcode_api_key.trim().to_string();
+    let commandcode_bin_path = expand_tilde_path(&config.commandcode_bin_path);
 
     std::env::set_var("GEMINI_MODEL", &model);
     std::env::set_var("DARKDEV_TTS_VOICE", &tts_voice);
@@ -239,6 +245,16 @@ pub fn save_ai_config(app: &AppHandle, config: &AiConfig) -> Result<AiConfig, St
     } else {
         std::env::set_var("DARKDEV_LLM_MODEL", &llm_model);
     }
+    if commandcode_api_key.is_empty() {
+        std::env::remove_var("COMMAND_CODE_API_KEY");
+    } else {
+        std::env::set_var("COMMAND_CODE_API_KEY", &commandcode_api_key);
+    }
+    if commandcode_bin_path.is_empty() {
+        std::env::remove_var("DARKDEV_COMMANDCODE_BIN");
+    } else {
+        std::env::set_var("DARKDEV_COMMANDCODE_BIN", &commandcode_bin_path);
+    }
     if workspace_root.is_empty() {
         std::env::remove_var("DARKDEV_WORKSPACE");
     } else {
@@ -254,7 +270,7 @@ pub fn save_ai_config(app: &AppHandle, config: &AiConfig) -> Result<AiConfig, St
 
     let env_path = config_dir.join(".env");
     let content = format!(
-        "# Disimpan otomatis oleh Darkdev Assistant Settings\nDARKDEV_LLM_PROVIDER={llm_provider}\nDARKDEV_LLM_MODEL={llm_model}\nGEMINI_MODEL={model}\nGEMINI_API_KEY={gemini_key}\nOPENAI_API_KEY={openai_key}\nANTHROPIC_API_KEY={anthropic_key}\nOLLAMA_BASE_URL={ollama_base_url}\nDARKDEV_TTS_VOICE={tts_voice}\nDARKDEV_WORKSPACE={workspace_root}\n"
+        "# Disimpan otomatis oleh Darkdev Assistant Settings\nDARKDEV_LLM_PROVIDER={llm_provider}\nDARKDEV_LLM_MODEL={llm_model}\nGEMINI_MODEL={model}\nGEMINI_API_KEY={gemini_key}\nOPENAI_API_KEY={openai_key}\nANTHROPIC_API_KEY={anthropic_key}\nCOMMAND_CODE_API_KEY={commandcode_api_key}\nDARKDEV_COMMANDCODE_BIN={commandcode_bin_path}\nOLLAMA_BASE_URL={ollama_base_url}\nDARKDEV_TTS_VOICE={tts_voice}\nDARKDEV_WORKSPACE={workspace_root}\n"
     );
     std::fs::write(&env_path, content)
         .map_err(|err| format!("Gagal menyimpan file konfigurasi: {err}"))?;
@@ -273,6 +289,8 @@ pub fn save_ai_config(app: &AppHandle, config: &AiConfig) -> Result<AiConfig, St
         anthropic_api_key: anthropic_key,
         ollama_base_url,
         llm_model,
+        commandcode_api_key,
+        commandcode_bin_path,
     })
 }
 

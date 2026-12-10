@@ -4,11 +4,20 @@ import { escapeHtml, studioState } from "./state";
 
 let activeModalCancel: (() => void) | null = null;
 
+/** Dismisses any open approval/prompt/confirm modal (e.g. when Stop Squad is clicked). */
+export function dismissActiveModal(): void {
+  if (activeModalCancel) {
+    activeModalCancel();
+  }
+}
+
 export function restoreStudioViewportAfterModal(): void {
   window.scrollTo(0, 0);
   document.documentElement.scrollTop = 0;
   document.body.scrollTop = 0;
-  if (studioState.activeFilePath) {
+  const editorPanel = document.getElementById("panel-editor");
+  const editorVisible = Boolean(editorPanel && !editorPanel.classList.contains("hidden"));
+  if (editorVisible && studioState.activeFilePath) {
     const textarea = document.getElementById("editor-textarea");
     if (textarea instanceof HTMLTextAreaElement && !textarea.disabled) {
       textarea.focus({ preventScroll: true });
