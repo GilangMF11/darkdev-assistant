@@ -2,8 +2,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { renderMarkdownToHtml } from "../markdownPreview";
 import {
+  AiConfig,
+  ChatStreamPayload,
+  EVENT_AI_CONFIG_CHANGED,
+  EVENT_CHAT_STREAM,
   EVENT_SQUAD_STREAM,
   EVENT_SQUAD_UPDATE,
+  RoleAiProfile,
   SquadAskResult,
   SquadBoard,
   SquadHandoffMode,
@@ -22,9 +27,38 @@ import {
   formatIssuesAsMarkdown,
   parseAskMention,
   parseDecisionsHistory,
+  resolveEffectiveProfile,
 } from "./squadChatHelpers";
+import {
+  CANVAS_VIEWPORTS,
+  CanvasViewport,
+  SlopWarning,
+  analyzeAntiSlop,
+  formatCanvasModeBadge,
+  prepareSandboxedCanvasHtml,
+} from "./squadCanvasHelpers";
 import { escapeHtml, showToast, switchTab } from "./state";
 import { refreshWorkspace } from "./workspace";
+
+const SQUAD_ROLES: readonly SquadRole[] = [
+  "pm",
+  "ui_ux",
+  "architect",
+  "engineer",
+  "reviewer",
+  "qa",
+];
+
+const ROLE_AI_PROVIDERS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: "", label: "Ikuti Global" },
+  { value: "gemini", label: "Gemini" },
+  { value: "openai", label: "OpenAI" },
+  { value: "anthropic", label: "Anthropic" },
+  { value: "ollama", label: "Ollama" },
+  { value: "antigravity", label: "Antigravity (agy)" },
+  { value: "copilot", label: "GitHub Copilot" },
+  { value: "commandcode", label: "Command Code" },
+];
 
 const ROLE_LABELS: Record<SquadRole, string> = {
   pm: "1. Senior PM",
@@ -70,6 +104,7 @@ function getHandoffMode(board: SquadBoard | null | undefined): SquadHandoffMode 
 
 interface ActiveStreamBubble {
   key: string;
+  role: SquadRole;
   buffer: string;
   el: HTMLElement;
   bodyEl: HTMLElement;
@@ -79,11 +114,306 @@ interface ActiveStreamBubble {
 let sessions: SquadBoard[] = [];
 let activeDetail: SquadSessionDetail | null = null;
 let selectedRole: SquadRole = "pm";
-let activeView: "artifact" | "decisions" | "issues" = "artifact";
+let activeView: "artifact" | "canvas" | "decisions" | "issues" = "artifact";
+let canvasViewport: CanvasViewport = "desktop";
+let slopDrawerOpen = false;
+let lastRenderedCanvasSlug: string | null = null;
+let lastRenderedCanvasHtml: string | null = null;
 let discoveredSkills: SquadSkillInfo[] = [];
+let globalAiConfig: AiConfig | null = null;
 let isRunningStage = false;
+let isSavingRoleAi = false;
 let hydratedSlug: string | null = null;
 let activeStreamBubble: ActiveStreamBubble | null = null;
+
+async function ensureGlobalAiConfig(force = false): Promise<AiConfig | null> {
+  if (globalAiConfig && !force) return globalAiConfig;
+  try {
+    globalAiConfig = await invoke<AiConfig>("get_ai_config");
+  } catch {
+    // Keep last known config if IPC fails transiently
+  }
+  return globalAiConfig;
+}
+
+function formatEffectiveAiTag(role: SquadRole): string {
+  const eff = resolveEffectiveProfile(role, activeDetail?.board.roleAi, globalAiConfig);
+  return `${eff.provider}/${eff.model || "default"}`;
+}
+
+function cloneRoleAiMap(
+  source: Record<string, RoleAiProfile> | null | undefined
+): Record<string, RoleAiProfile> {
+  const out: Record<string, RoleAiProfile> = {};
+  if (!source) return out;
+  for (const role of SQUAD_ROLES) {
+    const entry = source[role];
+    if (!entry) continue;
+    const provider = entry.provider?.trim() || null;
+    const model = entry.model?.trim() || null;
+    if (provider || model) {
+      out[role] = { provider, model };
+    }
+  }
+  return out;
+}
+
+function announceRoleAiStatus(message: string): void {
+  const el = document.getElementById("squad-ai-status");
+  if (el) el.textContent = message;
+}
+
+function setResetAllConfirmVisible(visible: boolean, restoreFocus = false): void {
+  const triggerBtn = document.getElementById("squad-ai-reset-all") as HTMLButtonElement | null;
+  const confirmBox = document.getElementById("squad-ai-reset-confirm");
+  const yesBtn = document.getElementById("squad-ai-reset-confirm-yes") as HTMLButtonElement | null;
+  triggerBtn?.classList.toggle("hidden", visible);
+  confirmBox?.classList.toggle("hidden", !visible);
+  if (visible) {
+    yesBtn?.focus();
+  } else if (restoreFocus) {
+    triggerBtn?.focus();
+  }
+}
+
+async function saveRoleAi(
+  nextMap: Record<string, RoleAiProfile>,
+  statusMessage: string
+): Promise<void> {
+  if (!activeDetail || isRunningStage || isSavingRoleAi) return;
+  isSavingRoleAi = true;
+  renderRoleAiConfig();
+  try {
+    const updated = await invoke<SquadBoard>("squad_update_session_settings", {
+      slug: activeDetail.board.slug,
+      handoffMode: null,
+      maxRevisionLoops: null,
+      resetLoopCount: false,
+      roleAi: nextMap,
+    });
+    if (activeDetail && activeDetail.board.slug === updated.slug) {
+      activeDetail.board = updated;
+    }
+    announceRoleAiStatus(statusMessage);
+    showToast(statusMessage);
+  } catch (err) {
+    showToast(String(err), true);
+  } finally {
+    isSavingRoleAi = false;
+    setResetAllConfirmVisible(false);
+    renderRoleAiConfig();
+    renderStepper();
+    renderViewer();
+  }
+}
+
+function renderRoleAiConfig(): void {
+  const summaryEl = document.getElementById("squad-ai-global-summary");
+  const lockNoteEl = document.getElementById("squad-ai-lock-note");
+  const emptyEl = document.getElementById("squad-ai-empty");
+  const bulkBarEl = document.getElementById("squad-ai-bulk-bar");
+  const resetAllBtn = document.getElementById("squad-ai-reset-all") as HTMLButtonElement | null;
+  const listEl = document.getElementById("squad-ai-role-list");
+
+  const globalProvider = (globalAiConfig?.llmProvider ?? "").trim().toLowerCase() || "gemini";
+  const globalModel =
+    (globalProvider === "gemini" ? globalAiConfig?.geminiModel : globalAiConfig?.llmModel)?.trim() ||
+    "(default provider)";
+  if (summaryEl) {
+    summaryEl.textContent = `Global: ${globalProvider} · ${globalModel}`;
+  }
+
+  if (!listEl) return;
+
+  if (!activeDetail) {
+    lockNoteEl?.classList.add("hidden");
+    emptyEl?.classList.remove("hidden");
+    bulkBarEl?.classList.add("hidden");
+    setResetAllConfirmVisible(false);
+    listEl.innerHTML = "";
+    return;
+  }
+
+  const board = activeDetail.board;
+  const roleAi = board.roleAi ?? {};
+  const locked = isRunningStage || isSavingRoleAi;
+  const hasAnyOverride = SQUAD_ROLES.some((r) => {
+    const entry = roleAi[r];
+    return Boolean(entry?.provider?.trim() || entry?.model?.trim());
+  });
+
+  emptyEl?.classList.add("hidden");
+  bulkBarEl?.classList.remove("hidden");
+  lockNoteEl?.classList.toggle("hidden", !isRunningStage);
+  if (resetAllBtn) {
+    resetAllBtn.disabled = locked || !hasAnyOverride;
+  }
+  if (locked || !hasAnyOverride) {
+    setResetAllConfirmVisible(false);
+  }
+
+  listEl.innerHTML = "";
+  for (const role of SQUAD_ROLES) {
+    const entry = roleAi[role] ?? {};
+    const explicitProvider = (entry.provider ?? "").trim().toLowerCase();
+    const explicitModel = (entry.model ?? "").trim();
+    const eff = resolveEffectiveProfile(role, roleAi, globalAiConfig);
+    const isCustom = !eff.providerInherited || !eff.modelInherited;
+
+    const row = document.createElement("div");
+    row.className =
+      "space-y-1.5 rounded border border-slate-800 bg-slate-900/60 px-2.5 py-2";
+
+    const top = document.createElement("div");
+    top.className = "flex flex-wrap items-center gap-2";
+
+    const roleMeta = document.createElement("div");
+    roleMeta.className = "flex min-w-[118px] items-center gap-2";
+    const dot = document.createElement("span");
+    dot.setAttribute("aria-hidden", "true");
+    dot.className = isCustom
+      ? "inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--studio-primary-border)]"
+      : "inline-block h-1.5 w-1.5 shrink-0 rounded-full border border-slate-600";
+    const nameSpan = document.createElement("span");
+    nameSpan.className = "text-[11px] font-medium text-slate-200";
+    nameSpan.textContent = ROLE_LABELS[role];
+    roleMeta.append(dot, nameSpan);
+
+    const providerSel = document.createElement("select");
+    providerSel.className =
+      "h-7 min-w-[132px] rounded border border-slate-700 bg-slate-950 px-2 text-[11px] text-slate-100 outline-none focus:border-[var(--studio-primary-border)] disabled:opacity-50";
+    providerSel.setAttribute("aria-label", `Provider AI untuk ${ROLE_LABELS[role]}`);
+    providerSel.disabled = locked;
+    for (const optDef of ROLE_AI_PROVIDERS) {
+      const opt = document.createElement("option");
+      opt.value = optDef.value;
+      opt.textContent = optDef.label;
+      providerSel.appendChild(opt);
+    }
+    providerSel.value = explicitProvider;
+
+    const modelInput = document.createElement("input");
+    modelInput.type = "text";
+    modelInput.maxLength = 120;
+    modelInput.value = explicitModel;
+    modelInput.placeholder = `Ikuti global (${eff.model || "default"})`;
+    modelInput.disabled = locked;
+    modelInput.setAttribute("aria-label", `Model kustom untuk ${ROLE_LABELS[role]}`);
+    modelInput.className =
+      "h-7 min-w-[160px] flex-1 rounded border border-slate-700 bg-slate-950 px-2 font-mono text-[11px] text-slate-100 placeholder:text-slate-500 outline-none focus:border-[var(--studio-primary-border)] disabled:opacity-50";
+
+    const resetBtn = document.createElement("button");
+    resetBtn.type = "button";
+    resetBtn.textContent = "Reset";
+    resetBtn.disabled = locked || !isCustom;
+    resetBtn.className = "btn-neutral h-7 rounded px-2 text-[11px] font-medium disabled:opacity-40";
+
+    const applyAllBtn = document.createElement("button");
+    applyAllBtn.type = "button";
+    applyAllBtn.textContent = "Terapkan ke semua";
+    applyAllBtn.disabled = locked;
+    applyAllBtn.className =
+      "btn-neutral h-7 rounded px-2 text-[11px] font-medium disabled:opacity-40";
+
+    const footer = document.createElement("div");
+    footer.className = "flex flex-wrap items-center justify-between gap-2 pl-3.5 text-[10px]";
+    const readout = document.createElement("span");
+    readout.className = "font-mono text-slate-400";
+    const provTag = eff.providerInherited ? " (global)" : "";
+    const modelTag = eff.modelInherited ? " (global)" : "";
+    readout.textContent = `Aktif: ${eff.provider}${provTag} / ${eff.model || "(default provider)"}${modelTag}`;
+
+    const errorEl = document.createElement("span");
+    errorEl.setAttribute("role", "alert");
+    errorEl.className = "hidden text-[10px] text-rose-300";
+
+    providerSel.addEventListener("change", () => {
+      const next = cloneRoleAiMap(activeDetail?.board.roleAi);
+      const nextProv = providerSel.value.trim() || null;
+      const curModel = next[role]?.model?.trim() || null;
+      if (nextProv || curModel) {
+        next[role] = { provider: nextProv, model: curModel };
+      } else {
+        delete next[role];
+      }
+      void saveRoleAi(next, `Provider @${role} diperbarui.`);
+    });
+
+    const commitModel = () => {
+      const raw = modelInput.value;
+      if (raw.length > 0 && raw.trim().length === 0) {
+        modelInput.setAttribute("aria-invalid", "true");
+        errorEl.textContent = "Nama model tidak boleh hanya spasi.";
+        errorEl.classList.remove("hidden");
+        return;
+      }
+      modelInput.removeAttribute("aria-invalid");
+      errorEl.textContent = "";
+      errorEl.classList.add("hidden");
+
+      const trimmed = raw.trim();
+      if (trimmed === explicitModel) return;
+      const next = cloneRoleAiMap(activeDetail?.board.roleAi);
+      const curProv = next[role]?.provider?.trim() || null;
+      if (curProv || trimmed) {
+        next[role] = { provider: curProv, model: trimmed || null };
+      } else {
+        delete next[role];
+      }
+      void saveRoleAi(next, `Model @${role} diperbarui.`);
+    };
+
+    modelInput.addEventListener("blur", (event) => {
+      // Do not destroy row DOM before click fires when moving focus directly to row action buttons.
+      if (event.relatedTarget === applyAllBtn || event.relatedTarget === resetBtn) {
+        return;
+      }
+      commitModel();
+    });
+    modelInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        modelInput.blur();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        modelInput.value = explicitModel;
+        modelInput.removeAttribute("aria-invalid");
+        errorEl.textContent = "";
+        errorEl.classList.add("hidden");
+      }
+    });
+
+    resetBtn.addEventListener("click", () => {
+      const next = cloneRoleAiMap(activeDetail?.board.roleAi);
+      delete next[role];
+      void saveRoleAi(next, `Konfigurasi @${role} di-reset ke global.`);
+    });
+
+    applyAllBtn.addEventListener("click", () => {
+      if (modelInput.value.length > 0 && !modelInput.value.trim()) {
+        modelInput.setAttribute("aria-invalid", "true");
+        errorEl.textContent = "Nama model tidak boleh hanya spasi.";
+        errorEl.classList.remove("hidden");
+        modelInput.focus();
+        return;
+      }
+      const next: Record<string, RoleAiProfile> = {};
+      const prov = providerSel.value.trim() || null;
+      const mod = modelInput.value.trim() || null;
+      if (prov || mod) {
+        for (const r of SQUAD_ROLES) {
+          next[r] = { provider: prov, model: mod };
+        }
+      }
+      void saveRoleAi(next, `Konfigurasi @${role} diterapkan ke semua peran.`);
+    });
+
+    top.append(roleMeta, providerSel, modelInput, resetBtn, applyAllBtn);
+    footer.append(readout, errorEl);
+    row.append(top, footer);
+    listEl.appendChild(row);
+  }
+}
 
 function formatShortTime(iso?: string): string {
   const dt = iso ? new Date(iso) : new Date();
@@ -195,7 +525,7 @@ function ensureRoleStreamBubble(
   finalizeActiveStreamBubble();
   const sourceLabel = kind === "ask" ? "Klarifikasi" : "Eksekusi Stage";
   const created = createRoleBubble(role, sourceLabel, "", true);
-  activeStreamBubble = { key, buffer: "", ...created };
+  activeStreamBubble = { key, role, buffer: "", ...created };
   return activeStreamBubble;
 }
 
@@ -452,10 +782,15 @@ function setBusyUi(busy: boolean, liveRole?: SquadRole): void {
   stopBtn?.classList.toggle("hidden", !busy);
   if (statusEl) {
     const modeTag = getHandoffMode(activeDetail?.board) === "auto" ? "Auto" : "Gate";
-    statusEl.textContent = busy ? `Live @${liveRole ?? selectedRole} · ${modeTag}` : "Idle";
+    const targetRole = liveRole ?? selectedRole;
+    statusEl.textContent = busy
+      ? `Live @${targetRole} · ${formatEffectiveAiTag(targetRole)} · ${modeTag}`
+      : "Idle";
     statusEl.className = `shrink-0 font-mono text-[11px] ${busy ? "text-slate-100" : "text-slate-400"}`;
   }
   renderTopControls();
+  renderRoleAiConfig();
+  renderCanvasView();
 }
 
 function refocusAskInputIfSafe(): void {
@@ -531,6 +866,9 @@ function renderStepper(): void {
     const isRunning = stage.status === "running";
     const btn = document.createElement("button");
     btn.type = "button";
+    const effTag = formatEffectiveAiTag(stage.role);
+    btn.title = `${ROLE_LABELS[stage.role]} · ${effTag}`;
+    btn.setAttribute("aria-label", `${ROLE_LABELS[stage.role]}, ${badge.label}, ${effTag}`);
     btn.setAttribute("aria-pressed", String(isSelected));
     if (isCurrent) {
       btn.setAttribute("aria-current", "step");
@@ -563,6 +901,208 @@ function renderStepper(): void {
   }
 }
 
+function announceCanvasStatus(message: string): void {
+  const el = document.getElementById("squad-canvas-status-live");
+  if (el) el.textContent = message;
+}
+
+function getActiveStudioTheme(): string {
+  return document.documentElement.dataset.theme ?? "";
+}
+
+function applyCanvasViewportUi(): void {
+  const spec = CANVAS_VIEWPORTS[canvasViewport];
+  const readoutEl = document.getElementById("squad-canvas-width-readout");
+  const shellEl = document.getElementById("squad-canvas-frame-shell");
+  const stageEl = document.getElementById("squad-canvas-stage");
+
+  if (readoutEl) readoutEl.textContent = spec.readout;
+  if (shellEl) {
+    shellEl.style.width = spec.width;
+    shellEl.style.maxWidth = "100%";
+  }
+  if (stageEl) {
+    stageEl.classList.toggle("p-3", canvasViewport !== "desktop");
+    stageEl.classList.toggle("p-2", canvasViewport === "desktop");
+  }
+  document.querySelectorAll<HTMLButtonElement>(".squad-canvas-viewport-btn").forEach((btn) => {
+    const active = btn.dataset.viewport === canvasViewport;
+    btn.setAttribute("aria-checked", String(active));
+    btn.classList.toggle("btn-primary", active);
+    btn.classList.toggle("text-slate-400", !active);
+    btn.classList.toggle("hover:text-slate-100", !active);
+  });
+}
+
+function renderSlopControls(warnings: SlopWarning[], hasPreview: boolean): void {
+  const badgeBtn = document.getElementById("squad-slop-badge-btn") as HTMLButtonElement | null;
+  const drawerEl = document.getElementById("squad-slop-drawer");
+
+  if (!badgeBtn || !drawerEl) return;
+  if (!hasPreview) {
+    badgeBtn.classList.add("hidden");
+    drawerEl.classList.add("hidden");
+    slopDrawerOpen = false;
+    badgeBtn.setAttribute("aria-expanded", "false");
+    return;
+  }
+
+  badgeBtn.classList.remove("hidden");
+  if (warnings.length === 0) {
+    slopDrawerOpen = false;
+    badgeBtn.disabled = true;
+    badgeBtn.setAttribute("aria-expanded", "false");
+    badgeBtn.className =
+      "h-7 rounded border border-emerald-500/40 bg-emerald-950/30 px-2 text-[11px] font-medium text-emerald-200";
+    badgeBtn.textContent = "Anti-Slop: Lolos";
+    drawerEl.classList.add("hidden");
+    drawerEl.innerHTML = "";
+    return;
+  }
+
+  badgeBtn.disabled = false;
+  badgeBtn.setAttribute("aria-expanded", String(slopDrawerOpen));
+  badgeBtn.className =
+    "h-7 rounded border border-amber-500/45 bg-amber-950/35 px-2 text-[11px] font-medium text-amber-200 hover:bg-amber-950/55";
+  badgeBtn.textContent = `Anti-Slop: ${warnings.length} Peringatan`;
+
+  drawerEl.classList.toggle("hidden", !slopDrawerOpen);
+  drawerEl.innerHTML = `
+    <div class="flex items-center justify-between gap-2 text-slate-300">
+      <span class="font-semibold">Pemeriksaan Anti-AI-Slop (Advisory)</span>
+      <span class="text-[10px] text-slate-400">Tidak memblokir Approve jika disengaja</span>
+    </div>
+    <ul class="space-y-1">
+      ${warnings
+        .map(
+          (w) => `<li class="flex flex-wrap items-center gap-2 rounded border border-slate-800 bg-slate-950/80 px-2 py-1">
+            <span class="font-mono text-[10px] text-amber-200">${escapeHtml(w.rule)}</span>
+            <span class="text-slate-200">${escapeHtml(w.label)}</span>
+            <span class="font-mono text-[10px] text-slate-400">${escapeHtml(w.snippet)}</span>
+          </li>`
+        )
+        .join("")}
+    </ul>
+  `;
+}
+
+function renderCanvasView(forceReloadIframe = false): void {
+  const toolbarEl = document.getElementById("squad-canvas-toolbar");
+  const stageEl = document.getElementById("squad-canvas-stage");
+  const stateEl = document.getElementById("squad-canvas-state");
+  const shellEl = document.getElementById("squad-canvas-frame-shell");
+  const iframeEl = document.getElementById("squad-canvas-iframe") as HTMLIFrameElement | null;
+  const modeBadgeEl = document.getElementById("squad-canvas-mode-badge");
+  const openBtn = document.getElementById("squad-open-editor-btn") as HTMLButtonElement | null;
+
+  const previewHtml = activeDetail?.artifacts["02_design_preview.html"] ?? "";
+  const hasPreview = Boolean(previewHtml.trim());
+  const warnings = hasPreview ? analyzeAntiSlop(previewHtml, getActiveStudioTheme()) : [];
+
+  // Always keep tab indicator dot synced even when on another tab
+  const tabDot = document.getElementById("squad-canvas-tab-dot");
+  tabDot?.classList.toggle("hidden", !hasPreview || warnings.length === 0);
+
+  if (activeView !== "canvas") {
+    toolbarEl?.classList.add("hidden");
+    toolbarEl?.classList.remove("flex");
+    stageEl?.classList.add("hidden");
+    document.getElementById("squad-slop-drawer")?.classList.add("hidden");
+    return;
+  }
+
+  toolbarEl?.classList.remove("hidden");
+  toolbarEl?.classList.add("flex");
+  stageEl?.classList.remove("hidden");
+  applyCanvasViewportUi();
+  if (openBtn) openBtn.disabled = !hasPreview;
+
+  const uiStage = activeDetail?.board.stages.find((s) => s.role === "ui_ux");
+  const effUi = resolveEffectiveProfile("ui_ux", activeDetail?.board.roleAi, globalAiConfig);
+  const badge = formatCanvasModeBadge(activeDetail?.board.uiUxExecMode, effUi.provider);
+  if (modeBadgeEl) {
+    modeBadgeEl.textContent = badge.label;
+    modeBadgeEl.title = badge.title;
+    modeBadgeEl.className = badge.isMcp
+      ? "rounded border border-[var(--studio-primary-border)] bg-slate-900 px-2 py-0.5 font-mono text-[10px] text-slate-100"
+      : "rounded border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[10px] text-slate-300";
+  }
+
+  renderSlopControls(warnings, hasPreview);
+
+  if (!stateEl || !shellEl || !iframeEl) return;
+
+  if (!activeDetail) {
+    shellEl.classList.add("hidden");
+    stateEl.classList.remove("hidden");
+    lastRenderedCanvasSlug = null;
+    lastRenderedCanvasHtml = null;
+    stateEl.innerHTML = `
+      <div class="max-w-sm space-y-1 text-center">
+        <p class="text-xs font-semibold text-slate-100">Belum ada sesi Squad aktif</p>
+        <p class="text-xs text-slate-400">Buat atau pilih sesi Senior Squad untuk melihat pratinjau desain di Canvas.</p>
+      </div>`;
+    return;
+  }
+
+  if (uiStage?.status === "running" && !hasPreview) {
+    shellEl.classList.add("hidden");
+    stateEl.classList.remove("hidden");
+    stateEl.innerHTML = `
+      <div class="w-full max-w-md space-y-3 rounded-lg border border-slate-800 bg-slate-900/50 p-4">
+        <div class="h-3 w-40 rounded bg-slate-800"></div>
+        <div class="h-24 w-full rounded border border-slate-800 bg-slate-950"></div>
+        <p class="font-mono text-[11px] text-slate-400">Menyusun spesifikasi dan prototipe UI/UX...</p>
+      </div>`;
+    return;
+  }
+
+  if (!hasPreview) {
+    shellEl.classList.add("hidden");
+    stateEl.classList.remove("hidden");
+    lastRenderedCanvasSlug = null;
+    lastRenderedCanvasHtml = null;
+    if (uiStage?.status === "skipped") {
+      stateEl.innerHTML = `
+        <div class="max-w-sm space-y-1 rounded-lg border border-slate-800 bg-slate-900/40 p-5 text-center">
+          <p class="text-xs font-semibold text-slate-100">Tahap UI/UX dilewati pada sesi ini</p>
+          <p class="text-xs text-slate-400">Preset sesi ini tidak menyertakan tahap desain antarmuka.</p>
+        </div>`;
+      return;
+    }
+    stateEl.innerHTML = `
+      <div class="max-w-sm space-y-3 rounded-lg border border-slate-800 bg-slate-900/50 p-5 text-center">
+        <div class="space-y-1">
+          <p class="text-xs font-semibold text-slate-100">Pratinjau desain belum tersedia</p>
+          <p class="text-xs text-slate-400">Jalankan tahap 2. UI/UX untuk menghasilkan <span class="font-mono text-slate-200">02_design_spec.md</span> dan prototipe interaktif <span class="font-mono text-slate-200">02_design_preview.html</span>.</p>
+        </div>
+        <button type="button" data-canvas-run-uiux class="btn-primary h-7 rounded px-3 text-[11px] font-medium" ${isRunningStage ? "disabled" : ""}>
+          Jalankan 2. UI/UX
+        </button>
+      </div>`;
+    stateEl.querySelector("[data-canvas-run-uiux]")?.addEventListener("click", () => {
+      if (!activeDetail || isRunningStage) return;
+      selectedRole = "ui_ux";
+      syncAskRole("ui_ux");
+      renderStepper();
+      void executeStage(activeDetail.board.slug, "ui_ux", null);
+    });
+    return;
+  }
+
+  stateEl.classList.add("hidden");
+  shellEl.classList.remove("hidden");
+  if (
+    forceReloadIframe ||
+    lastRenderedCanvasSlug !== activeDetail.board.slug ||
+    lastRenderedCanvasHtml !== previewHtml
+  ) {
+    iframeEl.srcdoc = prepareSandboxedCanvasHtml(previewHtml);
+    lastRenderedCanvasSlug = activeDetail.board.slug;
+    lastRenderedCanvasHtml = previewHtml;
+  }
+}
+
 function renderViewer(): void {
   const body = document.getElementById("squad-viewer-body");
   const roleLabel = document.getElementById("squad-active-role-label");
@@ -578,10 +1118,29 @@ function renderViewer(): void {
     const active = btn.dataset.squadView === activeView;
     btn.classList.toggle("btn-primary", active);
     btn.classList.toggle("btn-neutral", !active);
+    btn.setAttribute("aria-selected", String(active));
     if (btn.dataset.squadView === "issues") {
       btn.textContent = openIssueCount > 0 ? `Issues (${openIssueCount})` : "Issues";
     }
   });
+
+  const instrEl = document.getElementById("squad-stage-instruction") as HTMLInputElement | null;
+  if (instrEl) {
+    instrEl.placeholder =
+      selectedRole === "ui_ux"
+        ? "Instruksi tambahan atau referensi Figma/Stitch MCP sebelum 'Jalankan 2. UI/UX'..."
+        : "Instruksi tambahan opsional sebelum klik 'Jalankan Peran'...";
+  }
+
+  body?.classList.toggle("hidden", activeView === "canvas");
+  renderCanvasView();
+  if (activeView === "canvas") {
+    if (!activeDetail) {
+      if (runBtn) runBtn.disabled = true;
+      if (approveBtn) approveBtn.disabled = true;
+      return;
+    }
+  }
 
   if (!body) return;
   if (!activeDetail) {
@@ -624,6 +1183,10 @@ function renderViewer(): void {
       stage?.status === "skipped" ||
       stage?.status === "approved" ||
       (mode === "auto" && stage?.status !== "waiting_approval");
+  }
+
+  if (activeView === "canvas") {
+    return;
   }
 
   if (activeView === "decisions") {
@@ -688,6 +1251,7 @@ async function openSessionBySlug(
     renderSessionSelector();
     renderStepper();
     renderViewer();
+    renderRoleAiConfig();
     if (!opts.preserveThread || slugChanged) {
       hydrateChatThread(detail.board.slug, detail.decisions);
     }
@@ -702,10 +1266,12 @@ export async function loadSquadData(): Promise<void> {
     const [list, skills] = await Promise.all([
       invoke<SquadBoard[]>("squad_list_sessions"),
       invoke<SquadSkillInfo[]>("squad_list_skills"),
+      ensureGlobalAiConfig(true),
     ]);
     sessions = list;
     discoveredSkills = skills;
     renderSkillsDrawer();
+    renderRoleAiConfig();
     renderSessionSelector();
 
     const firstSession = sessions[0];
@@ -772,8 +1338,10 @@ async function executeStage(
     }
     await openSessionBySlug(slug, { preserveThread: true });
     if (
+      role === "ui_ux" ||
       role === "engineer" ||
       role === "qa" ||
+      result.role === "ui_ux" ||
       result.role === "engineer" ||
       result.role === "qa" ||
       result.handoff
@@ -801,7 +1369,34 @@ export async function setupSquadEvents(): Promise<void> {
   });
 
   document.getElementById("squad-config-toggle-btn")?.addEventListener("click", () => {
-    document.getElementById("squad-config-drawer")?.classList.toggle("hidden");
+    const drawer = document.getElementById("squad-config-drawer");
+    const btn = document.getElementById("squad-config-toggle-btn");
+    if (!drawer) return;
+    const isNowHidden = drawer.classList.toggle("hidden");
+    btn?.setAttribute("aria-expanded", String(!isNowHidden));
+    if (!isNowHidden) {
+      void ensureGlobalAiConfig().then(() => renderRoleAiConfig());
+    }
+  });
+
+  document.getElementById("squad-ai-reset-all")?.addEventListener("click", () => {
+    if (!activeDetail || isRunningStage || isSavingRoleAi) return;
+    setResetAllConfirmVisible(true);
+  });
+
+  document.getElementById("squad-ai-reset-confirm-no")?.addEventListener("click", () => {
+    setResetAllConfirmVisible(false, true);
+  });
+
+  document.getElementById("squad-ai-reset-confirm-yes")?.addEventListener("click", () => {
+    void saveRoleAi({}, "Semua peran di-reset ke konfigurasi global.");
+  });
+
+  document.getElementById("squad-ai-reset-confirm")?.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setResetAllConfirmVisible(false, true);
+    }
   });
 
   document.getElementById("squad-refresh-btn")?.addEventListener("click", () => {
@@ -820,12 +1415,36 @@ export async function setupSquadEvents(): Promise<void> {
 
   document.querySelectorAll<HTMLButtonElement>(".squad-view-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const view = btn.dataset.squadView as "artifact" | "decisions" | "issues" | undefined;
+      const view = btn.dataset.squadView as "artifact" | "canvas" | "decisions" | "issues" | undefined;
       if (view) {
         activeView = view;
         renderViewer();
       }
     });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>(".squad-canvas-viewport-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const next = btn.dataset.viewport as CanvasViewport | undefined;
+      if (!next || next === canvasViewport) return;
+      canvasViewport = next;
+      applyCanvasViewportUi();
+      const spec = CANVAS_VIEWPORTS[next];
+      announceCanvasStatus(`Viewport diubah ke ${spec.label} ${spec.readout}`);
+    });
+  });
+
+  document.getElementById("squad-slop-badge-btn")?.addEventListener("click", () => {
+    slopDrawerOpen = !slopDrawerOpen;
+    renderCanvasView();
+  });
+
+  document.getElementById("squad-canvas-reload-btn")?.addEventListener("click", async () => {
+    if (!activeDetail) return;
+    await openSessionBySlug(activeDetail.board.slug, { preserveThread: true });
+    renderCanvasView(true);
+    announceCanvasStatus("Canvas dimuat ulang");
+    showToast("Pratinjau Canvas dimuat ulang dari disk.");
   });
 
   document.querySelectorAll<HTMLButtonElement>(".squad-mode-btn").forEach((btn) => {
@@ -879,6 +1498,7 @@ export async function setupSquadEvents(): Promise<void> {
     const titleEl = document.getElementById("squad-new-title") as HTMLInputElement | null;
     const presetEl = document.getElementById("squad-new-preset") as HTMLSelectElement | null;
     const briefEl = document.getElementById("squad-new-brief") as HTMLTextAreaElement | null;
+    const designRefEl = document.getElementById("squad-new-design-ref") as HTMLInputElement | null;
     const modeEl = document.getElementById("squad-new-handoff-mode") as HTMLSelectElement | null;
     const maxLoopsEl = document.getElementById("squad-new-max-loops") as HTMLSelectElement | null;
     if (!titleEl || !presetEl || !briefEl) return;
@@ -888,13 +1508,15 @@ export async function setupSquadEvents(): Promise<void> {
         title: titleEl.value.trim(),
         brief: briefEl.value.trim(),
         preset: presetEl.value as SquadPreset,
-        roleModels: null,
+        roleAi: null,
         roleSkills: null,
         handoffMode: (modeEl?.value as SquadHandoffMode) || "auto",
         maxRevisionLoops: maxLoopsEl ? Number(maxLoopsEl.value) : DEFAULT_MAX_LOOPS,
+        designRef: designRefEl?.value.trim() || null,
       });
       titleEl.value = "";
       briefEl.value = "";
+      if (designRefEl) designRefEl.value = "";
       document.getElementById("squad-create-form")?.classList.add("hidden");
       showToast(`Sesi Senior Squad '${board.title}' dibuat.`);
       await loadSquadData();
@@ -909,11 +1531,13 @@ export async function setupSquadEvents(): Promise<void> {
     const slug = activeDetail.board.slug;
     const stage = activeDetail.board.stages.find((s) => s.role === selectedRole);
     const relFile =
-      activeView === "decisions"
-        ? `.darkdev/squad/${slug}/decisions.md`
-        : activeView === "issues"
-          ? `.darkdev/squad/${slug}/issues.json`
-          : `.darkdev/squad/${slug}/${stage?.artifactFile ?? "01_prd.md"}`;
+      activeView === "canvas"
+        ? `.darkdev/squad/${slug}/02_design_preview.html`
+        : activeView === "decisions"
+          ? `.darkdev/squad/${slug}/decisions.md`
+          : activeView === "issues"
+            ? `.darkdev/squad/${slug}/issues.json`
+            : `.darkdev/squad/${slug}/${stage?.artifactFile ?? "01_prd.md"}`;
     await openFileInEditor(relFile, true);
     switchTab("editor");
   });
@@ -1041,6 +1665,27 @@ export async function setupSquadEvents(): Promise<void> {
   });
 
   await Promise.all([
+    listen<AiConfig>(EVENT_AI_CONFIG_CHANGED, (event) => {
+      globalAiConfig = event.payload;
+      renderRoleAiConfig();
+      renderStepper();
+      renderCanvasView();
+    }),
+    listen<ChatStreamPayload>(EVENT_CHAT_STREAM, (event) => {
+      const { streamId, chunk } = event.payload;
+      const bubble = activeStreamBubble;
+      if (
+        !activeDetail ||
+        !bubble ||
+        !streamId.startsWith(`squad-${activeDetail.board.slug}-${bubble.role}-`) ||
+        !chunk
+      ) {
+        return;
+      }
+      bubble.buffer += chunk;
+      bubble.bodyEl.innerHTML = renderMarkdownToHtml(bubble.buffer);
+      scrollThreadIfNearBottom(48);
+    }),
     listen<SquadBoard>(EVENT_SQUAD_UPDATE, (event) => {
       const updated = event.payload;
       if (activeDetail && activeDetail.board.slug === updated.slug) {
@@ -1062,6 +1707,7 @@ export async function setupSquadEvents(): Promise<void> {
         }
         renderStepper();
         renderViewer();
+        renderRoleAiConfig();
         if (anyStageFinished || stageChanged) {
           // Refresh artifacts/decisions/issues from disk so newly written `.md` files (e.g. 05_dev_handoff.md)
           // appear immediately even mid-handoff without clobbering the user's selected role.

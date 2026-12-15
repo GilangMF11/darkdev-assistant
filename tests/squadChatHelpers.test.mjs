@@ -4,6 +4,7 @@ import {
   formatIssuesAsMarkdown,
   parseAskMention,
   parseDecisionsHistory,
+  resolveEffectiveProfile,
 } from "../src/studio/squadChatHelpers.ts";
 
 test("parseAskMention routes explicit @role prefixes and aliases cleanly", () => {
@@ -143,4 +144,53 @@ test("formatIssuesAsMarkdown formats issues into unified markdown document", () 
   assert.match(md, /\*\*Reporter:\*\* `@reviewer`/);
   assert.match(md, /- Cek `expiry`/);
   assert.match(md, /## ISS-2 · Edge case logout/);
+});
+
+test("resolveEffectiveProfile inherits global provider and model when role is empty", () => {
+  const profile = resolveEffectiveProfile("pm", {}, { llmProvider: "gemini", geminiModel: "gemini-2.5-flash", llmModel: "" });
+  assert.deepEqual(profile, {
+    provider: "gemini",
+    model: "gemini-2.5-flash",
+    providerInherited: true,
+    modelInherited: true,
+  });
+});
+
+test("resolveEffectiveProfile falls back to gemini when no role or global provider", () => {
+  const profile = resolveEffectiveProfile("qa", undefined, null);
+  assert.deepEqual(profile, {
+    provider: "gemini",
+    model: "",
+    providerInherited: true,
+    modelInherited: true,
+  });
+});
+
+test("resolveEffectiveProfile honours independent provider and model overrides", () => {
+  const cfg = { llmProvider: "gemini", geminiModel: "gemini-2.5-flash", llmModel: "gpt-4o-mini" };
+  const providerOnly = resolveEffectiveProfile("architect", { architect: { provider: "anthropic" } }, cfg);
+  assert.deepEqual(providerOnly, {
+    provider: "anthropic",
+    model: "gpt-4o-mini",
+    providerInherited: false,
+    modelInherited: true,
+  });
+  const modelOnly = resolveEffectiveProfile("engineer", { engineer: { model: "  my-custom-model  " } }, cfg);
+  assert.deepEqual(modelOnly, {
+    provider: "gemini",
+    model: "my-custom-model",
+    providerInherited: true,
+    modelInherited: false,
+  });
+});
+
+test("resolveEffectiveProfile uses the non-gemini global model for other providers", () => {
+  const cfg = { llmProvider: "openai", geminiModel: "gemini-2.5-flash", llmModel: "gpt-5" };
+  const profile = resolveEffectiveProfile("reviewer", { reviewer: { provider: "openai", model: "gpt-5-mini" } }, cfg);
+  assert.deepEqual(profile, {
+    provider: "openai",
+    model: "gpt-5-mini",
+    providerInherited: false,
+    modelInherited: false,
+  });
 });

@@ -396,6 +396,11 @@ export interface SquadSkillInfo {
   path: string;
 }
 
+export interface RoleAiProfile {
+  provider?: string | null;
+  model?: string | null;
+}
+
 export interface SquadBoard {
   slug: string;
   title: string;
@@ -403,11 +408,15 @@ export interface SquadBoard {
   preset: SquadPreset;
   activeStage: SquadRole;
   stages: SquadStageInfo[];
-  roleModels: Record<string, string>;
+  roleAi?: Record<string, RoleAiProfile>;
+  /** @deprecated Legacy field; migrated automatically to roleAi by backend. */
+  roleModels?: Record<string, string>;
   roleSkills: Record<string, string[]>;
   autoLoopCount: number;
   handoffMode?: SquadHandoffMode;
   maxRevisionLoops?: number;
+  designRef?: string | null;
+  uiUxExecMode?: string | null;
   createdAt: string;
   updatedAt: string;
 }

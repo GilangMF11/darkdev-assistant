@@ -83,23 +83,25 @@
       <!-- Right-Click Context Menu -->
       <div
         id="context-menu"
-        class="hidden absolute z-30 w-40 rounded-xl border border-cyan-400/40 bg-slate-950/90 p-1.5 text-xs text-slate-100 shadow-lg shadow-cyan-500/15 backdrop-blur-md"
+        class="hidden absolute z-30 w-[160px] max-h-[344px] overflow-y-auto rounded-xl border border-cyan-400/40 bg-slate-950/92 p-1.5 text-[11px] text-slate-100 shadow-lg shadow-cyan-500/15 backdrop-blur-md"
       >
-        <div class="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-cyan-400">
-          Darkdev Mode
+        <div class="mb-1 flex items-center justify-between gap-1.5 px-1.5 py-0.5">
+          <label
+            for="pet-mode-select"
+            class="text-[10px] font-semibold uppercase tracking-wider text-cyan-400"
+          >
+            Mode
+          </label>
+          <select
+            id="pet-mode-select"
+            class="w-[90px] cursor-pointer rounded-md border border-cyan-400/35 bg-slate-900/95 px-1.5 py-0.5 text-[11px] font-medium text-cyan-200 outline-none focus:border-cyan-400"
+          >
+            <option value="idle">Idle</option>
+            <option value="working">Working</option>
+            <option value="talking">Talking</option>
+            <option value="sleep">Sleep</option>
+          </select>
         </div>
-        <button data-state="idle" class="menu-btn w-full rounded-md px-2 py-1 text-left hover:bg-cyan-500/20">
-          Idle
-        </button>
-        <button data-state="working" class="menu-btn w-full rounded-md px-2 py-1 text-left hover:bg-cyan-500/20">
-          Working
-        </button>
-        <button data-state="talking" class="menu-btn w-full rounded-md px-2 py-1 text-left hover:bg-cyan-500/20">
-          Talking
-        </button>
-        <button data-state="sleep" class="menu-btn w-full rounded-md px-2 py-1 text-left hover:bg-cyan-500/20">
-          Sleep
-        </button>
         <div class="my-1 border-t border-slate-700/80"></div>
         <button
           id="open-prompt-btn"

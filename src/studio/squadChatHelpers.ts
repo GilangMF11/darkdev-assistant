@@ -1,4 +1,34 @@
-import type { SquadIssue, SquadRole } from "../types";
+import type { AiConfig, RoleAiProfile, SquadIssue, SquadRole } from "../types";
+
+export interface EffectiveProfile {
+  provider: string;
+  model: string;
+  providerInherited: boolean;
+  modelInherited: boolean;
+}
+
+/**
+ * Resolves the effective provider/model for a role, mirroring the backend rules:
+ * explicit role override wins, otherwise the global AI config applies at runtime.
+ */
+export function resolveEffectiveProfile(
+  role: SquadRole,
+  roleAi: Record<string, RoleAiProfile> | null | undefined,
+  cfg: AiConfig | null
+): EffectiveProfile {
+  const entry = roleAi?.[role] ?? {};
+  const providerOverride = (entry.provider ?? "").trim().toLowerCase();
+  const modelOverride = (entry.model ?? "").trim();
+  const provider =
+    providerOverride || (cfg?.llmProvider ?? "").trim().toLowerCase() || "gemini";
+  const globalModel = (provider === "gemini" ? cfg?.geminiModel : cfg?.llmModel)?.trim() ?? "";
+  return {
+    provider,
+    model: modelOverride || globalModel,
+    providerInherited: !providerOverride,
+    modelInherited: !modelOverride,
+  };
+}
 
 export interface ParsedAskMention {
   role: SquadRole;

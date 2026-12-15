@@ -30,6 +30,12 @@ const APPROVAL_TIMEOUT_SECS: u64 = 120;
 /// Timeout for a single `run_command` execution (supports longer builds/tests).
 const COMMAND_TIMEOUT_SECS: u64 = 180;
 
+/// Prompt byte limit for CLI agent providers (smaller on Windows due to CreateProcess arg limit).
+#[cfg(target_os = "windows")]
+const MAX_CLI_AGENT_PROMPT_BYTES: usize = 24_000;
+#[cfg(not(target_os = "windows"))]
+const MAX_CLI_AGENT_PROMPT_BYTES: usize = 64_000;
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApprovalRequestPayload {
@@ -919,6 +925,7 @@ pub async fn run_agent_turn_with_provider(
     active_app: Option<&ActiveApp>,
     image_jpeg_b64: Option<&str>,
     provider_override: Option<LlmProvider>,
+    model_override: Option<&str>,
     stream_id: Option<&str>,
 ) -> Result<AgentTurnResult, String> {
     let provider = provider_override.unwrap_or_else(LlmProvider::from_env);
@@ -932,6 +939,7 @@ pub async fn run_agent_turn_with_provider(
                 history,
                 active_app,
                 image_jpeg_b64,
+                model_override,
             )
             .await
         }
@@ -944,6 +952,7 @@ pub async fn run_agent_turn_with_provider(
                 history,
                 active_app,
                 image_jpeg_b64,
+                model_override,
             )
             .await
         }
@@ -956,6 +965,7 @@ pub async fn run_agent_turn_with_provider(
                 history,
                 active_app,
                 image_jpeg_b64,
+                model_override,
             )
             .await
         }
@@ -968,20 +978,45 @@ pub async fn run_agent_turn_with_provider(
                 history,
                 active_app,
                 image_jpeg_b64,
+                model_override,
             )
             .await
         }
         LlmProvider::Antigravity => {
-            run_antigravity_agent_turn(app, approval_hub, workspace_root, prompt, history, stream_id)
-                .await
+            run_antigravity_agent_turn(
+                app,
+                approval_hub,
+                workspace_root,
+                prompt,
+                history,
+                model_override,
+                stream_id,
+            )
+            .await
         }
         LlmProvider::Copilot => {
-            run_copilot_agent_turn(app, approval_hub, workspace_root, prompt, history, stream_id)
-                .await
+            run_copilot_agent_turn(
+                app,
+                approval_hub,
+                workspace_root,
+                prompt,
+                history,
+                model_override,
+                stream_id,
+            )
+            .await
         }
         LlmProvider::CommandCode => {
-            run_commandcode_agent_turn(app, approval_hub, workspace_root, prompt, history, stream_id)
-                .await
+            run_commandcode_agent_turn(
+                app,
+                approval_hub,
+                workspace_root,
+                prompt,
+                history,
+                model_override,
+                stream_id,
+            )
+            .await
         }
     }
 }
@@ -1007,6 +1042,7 @@ pub async fn run_agent_turn(
         image_jpeg_b64,
         None,
         None,
+        None,
     )
     .await
 }
@@ -1019,6 +1055,7 @@ async fn run_gemini_agent_turn(
     history: &[ChatTurn],
     active_app: Option<&ActiveApp>,
     image_jpeg_b64: Option<&str>,
+    model_override: Option<&str>,
 ) -> Result<AgentTurnResult, String> {
     let api_key = std::env::var("GEMINI_API_KEY")
         .ok()
@@ -1026,14 +1063,13 @@ async fn run_gemini_agent_turn(
         .filter(|k| !k.is_empty())
         .ok_or_else(|| "GEMINI_API_KEY belum diset di .env.".to_string())?;
 
-    let model = std::env::var("GEMINI_MODEL")
-        .ok()
-        .map(|m| m.trim().to_string())
-        .filter(|m| !m.is_empty())
-        .unwrap_or_else(|| "gemini-3.8-flash".to_string());
+    let model = crate::ai::resolve_model_or(model_override, "GEMINI_MODEL", "gemini-3.8-flash");
+    if !crate::ai::is_safe_model_id(&model) || model.contains('/') {
+        return Err(format!("Nama model Gemini tidak valid: '{model}'."));
+    }
 
     let url = format!(
-        "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     );
 
     let mut contents: Vec<Value> = history
@@ -1110,6 +1146,7 @@ async fn run_gemini_agent_turn(
 
         let res = client
             .post(&url)
+            .header("x-goog-api-key", &api_key)
             .json(&body)
             .send()
             .await
@@ -1218,17 +1255,14 @@ async fn run_openai_agent_turn(
     history: &[ChatTurn],
     active_app: Option<&ActiveApp>,
     image_jpeg_b64: Option<&str>,
+    model_override: Option<&str>,
 ) -> Result<AgentTurnResult, String> {
     let api_key = std::env::var("OPENAI_API_KEY")
         .ok()
         .map(|k| k.trim().to_string())
         .filter(|k| !k.is_empty())
         .ok_or_else(|| "OPENAI_API_KEY belum diset di Settings/.env.".to_string())?;
-    let model = std::env::var("DARKDEV_LLM_MODEL")
-        .ok()
-        .map(|m| m.trim().to_string())
-        .filter(|m| !m.is_empty())
-        .unwrap_or_else(|| "gpt-4o-mini".to_string());
+    let model = crate::ai::resolve_model_or(model_override, "DARKDEV_LLM_MODEL", "gpt-4o-mini");
 
     let system_text = build_agent_system_prompt(workspace_root, active_app);
     let mut messages = vec![json!({ "role": "system", "content": system_text })];
@@ -1367,17 +1401,18 @@ async fn run_anthropic_agent_turn(
     history: &[ChatTurn],
     active_app: Option<&ActiveApp>,
     image_jpeg_b64: Option<&str>,
+    model_override: Option<&str>,
 ) -> Result<AgentTurnResult, String> {
     let api_key = std::env::var("ANTHROPIC_API_KEY")
         .ok()
         .map(|k| k.trim().to_string())
         .filter(|k| !k.is_empty())
         .ok_or_else(|| "ANTHROPIC_API_KEY belum diset di Settings/.env.".to_string())?;
-    let model = std::env::var("DARKDEV_LLM_MODEL")
-        .ok()
-        .map(|m| m.trim().to_string())
-        .filter(|m| !m.is_empty())
-        .unwrap_or_else(|| "claude-3-5-sonnet-latest".to_string());
+    let model = crate::ai::resolve_model_or(
+        model_override,
+        "DARKDEV_LLM_MODEL",
+        "claude-3-5-sonnet-latest",
+    );
 
     let system_text = build_agent_system_prompt(workspace_root, active_app);
     let mut messages: Vec<Value> = history
@@ -1537,17 +1572,14 @@ async fn run_ollama_agent_turn(
     history: &[ChatTurn],
     active_app: Option<&ActiveApp>,
     image_jpeg_b64: Option<&str>,
+    model_override: Option<&str>,
 ) -> Result<AgentTurnResult, String> {
     let base_url = std::env::var("OLLAMA_BASE_URL")
         .ok()
         .map(|u| u.trim().trim_end_matches('/').to_string())
         .filter(|u| !u.is_empty())
         .unwrap_or_else(|| "http://localhost:11434".to_string());
-    let model = std::env::var("DARKDEV_LLM_MODEL")
-        .ok()
-        .map(|m| m.trim().to_string())
-        .filter(|m| !m.is_empty())
-        .unwrap_or_else(|| "llama3.2".to_string());
+    let model = crate::ai::resolve_model_or(model_override, "DARKDEV_LLM_MODEL", "llama3.2");
 
     let system_text = build_agent_system_prompt(workspace_root, active_app);
     let mut messages = vec![json!({ "role": "system", "content": system_text })];
@@ -1672,6 +1704,7 @@ async fn run_copilot_agent_turn(
     workspace_root: &Path,
     prompt: &str,
     history: &[ChatTurn],
+    model_override: Option<&str>,
     stream_id: Option<&str>,
 ) -> Result<AgentTurnResult, String> {
     let prompt_trimmed = prompt.trim();
@@ -1715,10 +1748,7 @@ async fn run_copilot_agent_turn(
     }
 
     let bin = crate::ai::resolve_copilot_binary();
-    let model = std::env::var("DARKDEV_LLM_MODEL")
-        .ok()
-        .map(|m| m.trim().to_string())
-        .filter(|m| !m.is_empty());
+    let model = crate::ai::resolve_model(model_override, "DARKDEV_LLM_MODEL", None);
 
     let mut full_prompt = String::new();
     if !history.is_empty() {
@@ -1735,9 +1765,17 @@ async fn run_copilot_agent_turn(
         }
         full_prompt.push('\n');
     }
-    full_prompt.push_str(&truncate_bytes(prompt_trimmed.to_string(), 20_000));
+    full_prompt.push_str(&truncate_bytes(
+        prompt_trimmed.to_string(),
+        MAX_CLI_AGENT_PROMPT_BYTES,
+    ));
 
-    let args = crate::ai::build_copilot_cli_args(&full_prompt, model.as_deref(), true);
+    let args = crate::ai::build_copilot_cli_args(
+        &full_prompt,
+        model.as_deref(),
+        true,
+        model_override.is_some(),
+    );
     let ws_path = workspace_root.to_path_buf();
     let approval_for_worker = approval_hub.clone();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Result<String, String>>();
@@ -1926,6 +1964,7 @@ async fn run_commandcode_agent_turn(
     workspace_root: &Path,
     prompt: &str,
     history: &[ChatTurn],
+    model_override: Option<&str>,
     stream_id: Option<&str>,
 ) -> Result<AgentTurnResult, String> {
     approval_hub.reset_cancel();
@@ -1965,10 +2004,7 @@ async fn run_commandcode_agent_turn(
         });
     }
 
-    let model = std::env::var("DARKDEV_LLM_MODEL")
-        .ok()
-        .map(|m| m.trim().to_string())
-        .filter(|m| !m.is_empty());
+    let model = crate::ai::resolve_model(model_override, "DARKDEV_LLM_MODEL", None);
 
     let mut full_prompt = String::new();
     if !history.is_empty() {
@@ -1985,9 +2021,21 @@ async fn run_commandcode_agent_turn(
         }
         full_prompt.push('\n');
     }
-    full_prompt.push_str(&truncate_bytes(prompt_trimmed.to_string(), 20_000));
+    full_prompt.push_str(&truncate_bytes(
+        prompt_trimmed.to_string(),
+        MAX_CLI_AGENT_PROMPT_BYTES,
+    ));
 
-    let args = crate::ai::build_commandcode_cli_args(&full_prompt, model.as_deref());
+    // User already granted explicit approval in Darkdev's modal above; headless `-p`
+    // withholds write/exec tools and blocks on prompts unless `--trust`, `--skip-onboarding`,
+    // `--yolo`, and `--tools-all` are passed BEFORE `-p <prompt>`.
+    let args = crate::ai::build_commandcode_cli_args_with_options(
+        &full_prompt,
+        model.as_deref(),
+        true,
+        true,
+        model_override.is_some(),
+    );
     let ws_path = workspace_root.to_path_buf();
     let approval_for_worker = approval_hub.clone();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Result<String, String>>();
@@ -2024,6 +2072,7 @@ async fn run_commandcode_agent_turn(
         }
         let stderr_handle = child.stderr.take().map(crate::ai::spawn_stderr_drain);
 
+        let mut saw_json_delta = false;
         if let Some(stdout) = child.stdout.take() {
             let mut reader = BufReader::new(stdout);
             let mut buf = Vec::new();
@@ -2031,9 +2080,19 @@ async fn run_commandcode_agent_turn(
                 let raw_line = String::from_utf8_lossy(&buf).into_owned();
                 buf.clear();
                 let clean = crate::ai::strip_ansi_str(&raw_line);
-                if tx.send(Ok(clean)).is_err() {
-                    let _ = child.kill();
-                    break;
+                let final_seg = clean.rsplit('\r').next().unwrap_or(&clean);
+                if let Some(delta) = crate::ai::parse_commandcode_text_delta(final_seg) {
+                    saw_json_delta = true;
+                    if tx.send(Ok(delta)).is_err() {
+                        let _ = child.kill();
+                        break;
+                    }
+                } else if !saw_json_delta && !final_seg.trim_start().starts_with('{') {
+                    // Fallback for CLI versions that ignore --output-format json
+                    if !final_seg.trim().is_empty() && tx.send(Ok(clean)).is_err() {
+                        let _ = child.kill();
+                        break;
+                    }
                 }
             }
         }
@@ -2068,7 +2127,7 @@ async fn run_commandcode_agent_turn(
 
     let mut streamed = String::new();
     let mut emitted_to_stream = false;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(600);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(1800);
 
     loop {
         if approval_hub.is_cancelled() {
@@ -2089,7 +2148,7 @@ async fn run_commandcode_agent_turn(
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
             approval_hub.cancel_all();
-            let err = "Command Code Agent timeout setelah 10 menit.".to_string();
+            let err = "Command Code Agent timeout setelah 30 menit.".to_string();
             record_tool_log(
                 app,
                 "commandcode",
@@ -2167,6 +2226,7 @@ async fn run_antigravity_agent_turn(
     workspace_root: &Path,
     prompt: &str,
     history: &[ChatTurn],
+    model_override: Option<&str>,
     stream_id: Option<&str>,
 ) -> Result<AgentTurnResult, String> {
     approval_hub.reset_cancel();
@@ -2202,10 +2262,7 @@ async fn run_antigravity_agent_turn(
     }
 
     let agy_bin = crate::ai::resolve_agy_binary();
-    let model = std::env::var("DARKDEV_LLM_MODEL")
-        .ok()
-        .map(|m| m.trim().to_string())
-        .filter(|m| !m.is_empty());
+    let model = crate::ai::resolve_model(model_override, "DARKDEV_LLM_MODEL", None);
 
     let mut streamed = String::new();
     let mut final_response = String::new();
@@ -2248,6 +2305,7 @@ async fn run_antigravity_agent_turn(
             resume_conv_id.as_deref(),
             true,
             true,
+            model_override.is_some(),
         );
 
         let (tx, mut rx) =

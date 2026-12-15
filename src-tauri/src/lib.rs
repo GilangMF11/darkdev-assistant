@@ -934,7 +934,7 @@ fn spawn_click_through_monitor(window: WebviewWindow, shared_state: SharedAppSta
         let mut last_ignored: Option<bool> = None;
 
         loop {
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(Duration::from_millis(16));
 
             let force_interactive = shared_state
                 .lock()
@@ -953,9 +953,9 @@ fn spawn_click_through_monitor(window: WebviewWindow, shared_state: SharedAppSta
                         let nx = (cursor.x - f64::from(pos.x)) / f64::from(size.width);
                         let ny = (cursor.y - f64::from(pos.y)) / f64::from(size.height);
 
-                        // Elliptical hit region matching Darkdev's body centered in 340x360 window
-                        let dx = (nx - 0.50) / 0.22;
-                        let dy = (ny - 0.57) / 0.25;
+                        // Generous elliptical hit region covering Darkdev's body, ears, and hoodie in 340x360 window
+                        let dx = (nx - 0.50) / 0.34;
+                        let dy = (ny - 0.56) / 0.36;
                         let inside_pet = (dx * dx + dy * dy) <= 1.0;
                         !inside_pet
                     }
@@ -2049,6 +2049,7 @@ async fn studio_ai_chat_stream(
             active_app.as_ref(),
             None,
             provider_override,
+            None,
             Some(&stream_id),
         )
         .await?;
@@ -2097,6 +2098,7 @@ async fn studio_ai_chat_stream(
             ws_ctx.as_deref(),
             true,
             provider_override,
+            None,
             Some(cancel_handle.clone()),
             |delta| {
                 let _ = emit_app.emit_to(
@@ -2470,21 +2472,40 @@ fn squad_create_session(
     title: String,
     brief: String,
     preset: Option<squad::SquadPreset>,
+    role_ai: Option<std::collections::HashMap<String, squad::RoleAiProfile>>,
     role_models: Option<std::collections::HashMap<String, String>>,
     role_skills: Option<std::collections::HashMap<String, Vec<String>>>,
     handoff_mode: Option<squad::HandoffMode>,
     max_revision_loops: Option<u8>,
+    design_ref: Option<String>,
 ) -> Result<squad::SquadBoard, String> {
     let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
+    let effective_role_ai = role_ai.or_else(|| {
+        role_models.map(|legacy| {
+            legacy
+                .into_iter()
+                .map(|(k, v)| {
+                    (
+                        k,
+                        squad::RoleAiProfile {
+                            provider: Some(v),
+                            model: None,
+                        },
+                    )
+                })
+                .collect()
+        })
+    });
     squad::create_session(
         &ws,
         &title,
         &brief,
         preset.unwrap_or_default(),
-        role_models,
+        effective_role_ai,
         role_skills,
         handoff_mode,
         max_revision_loops,
+        design_ref,
     )
 }
 
@@ -2497,6 +2518,7 @@ fn squad_update_session_settings(
     handoff_mode: Option<squad::HandoffMode>,
     max_revision_loops: Option<u8>,
     reset_loop_count: Option<bool>,
+    role_ai: Option<std::collections::HashMap<String, squad::RoleAiProfile>>,
 ) -> Result<squad::SquadBoard, String> {
     let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
     squad::update_session_settings(
@@ -2507,6 +2529,7 @@ fn squad_update_session_settings(
         handoff_mode,
         max_revision_loops,
         reset_loop_count,
+        role_ai,
     )
 }
 
@@ -2526,12 +2549,20 @@ async fn squad_run_stage(
     window: WebviewWindow,
     studio_windows: State<'_, SharedStudioWindows>,
     approval_hub: State<'_, SharedApprovalHub>,
+    shared: State<'_, SharedAppState>,
     slug: String,
     role: squad::SquadRole,
     instruction: Option<String>,
 ) -> Result<squad::SquadStageResult, String> {
     let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
-    squad::run_stage(
+    let working = shared
+        .lock()
+        .map(|mut guard| guard.set_state(PetState::Working))
+        .unwrap_or(false);
+    if working {
+        let _ = emit_state(&app, PetState::Working, Some("squad-stage".to_string()));
+    }
+    let result = squad::run_stage(
         &app,
         window.label(),
         approval_hub.inner(),
@@ -2540,7 +2571,15 @@ async fn squad_run_stage(
         role,
         instruction.as_deref(),
     )
-    .await
+    .await;
+    let idle = shared
+        .lock()
+        .map(|mut guard| guard.set_state(PetState::Idle))
+        .unwrap_or(false);
+    if idle {
+        let _ = emit_state(&app, PetState::Idle, Some("squad-stage".to_string()));
+    }
+    result
 }
 
 #[tauri::command]
@@ -2561,12 +2600,20 @@ async fn squad_ask_role(
     window: WebviewWindow,
     studio_windows: State<'_, SharedStudioWindows>,
     approval_hub: State<'_, SharedApprovalHub>,
+    shared: State<'_, SharedAppState>,
     slug: String,
     role: squad::SquadRole,
     question: String,
 ) -> Result<squad::SquadAskResult, String> {
     let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
-    squad::ask_role(
+    let working = shared
+        .lock()
+        .map(|mut guard| guard.set_state(PetState::Working))
+        .unwrap_or(false);
+    if working {
+        let _ = emit_state(&app, PetState::Working, Some("squad-ask".to_string()));
+    }
+    let result = squad::ask_role(
         &app,
         window.label(),
         approval_hub.inner(),
@@ -2575,7 +2622,15 @@ async fn squad_ask_role(
         role,
         &question,
     )
-    .await
+    .await;
+    let idle = shared
+        .lock()
+        .map(|mut guard| guard.set_state(PetState::Idle))
+        .unwrap_or(false);
+    if idle {
+        let _ = emit_state(&app, PetState::Idle, Some("squad-ask".to_string()));
+    }
+    result
 }
 
 #[tauri::command]

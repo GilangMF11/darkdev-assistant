@@ -53,6 +53,7 @@ let isSettingsOpen = false;
 let isFocusOpen = false;
 let isApprovalOpen = false;
 let isActivityOpen = false;
+let isBubbleOpen = false;
 let bubbleTimeoutId: number | null = null;
 
 function syncUiInteractive(): void {
@@ -62,7 +63,8 @@ function syncUiInteractive(): void {
     isSettingsOpen ||
     isFocusOpen ||
     isApprovalOpen ||
-    isActivityOpen;
+    isActivityOpen ||
+    isBubbleOpen;
   void invoke("set_ui_interactive", { interactive });
 }
 
@@ -137,6 +139,10 @@ function setupSpeechBubble(): {
       bubbleTimeoutId = null;
     }
     bubble?.classList.add("hidden");
+    if (isBubbleOpen) {
+      isBubbleOpen = false;
+      syncUiInteractive();
+    }
   };
 
   const showBubble = (text: string, durationMs: number, tone: BubbleTone = "info") => {
@@ -147,14 +153,15 @@ function setupSpeechBubble(): {
     bubbleText.textContent = trimmed;
     applyTone(tone);
     bubble.classList.remove("hidden");
+    if (!isBubbleOpen) {
+      isBubbleOpen = true;
+      syncUiInteractive();
+    }
 
     if (bubbleTimeoutId !== null) {
       window.clearTimeout(bubbleTimeoutId);
     }
-    bubbleTimeoutId = window.setTimeout(() => {
-      bubble.classList.add("hidden");
-      bubbleTimeoutId = null;
-    }, Math.max(1500, durationMs));
+    bubbleTimeoutId = window.setTimeout(hideBubble, Math.max(1500, durationMs));
   };
 
   bubble?.addEventListener("click", hideBubble);
@@ -731,6 +738,7 @@ function setupContextMenu(
   onOpenFocus: () => void,
 ): { updateMenuUI: () => void } {
   const menu = document.getElementById("context-menu");
+  const modeSelect = document.getElementById("pet-mode-select") as HTMLSelectElement | null;
   const toggleBtn = document.getElementById("toggle-autonomous-btn");
   const silentBtn = document.getElementById("toggle-silent-btn");
 
@@ -741,31 +749,35 @@ function setupContextMenu(
     if (silentBtn) {
       silentBtn.textContent = `Silent Mode: ${currentSettings.silentMode ? "ON" : "OFF"}`;
     }
-    if (!menu) return;
-    const buttons = menu.querySelectorAll<HTMLButtonElement>("button[data-state]");
-    buttons.forEach((btn) => {
-      const isActive = btn.dataset.state === currentState;
-      btn.classList.toggle("bg-cyan-500/25", isActive);
-      btn.classList.toggle("text-cyan-300", isActive);
-      btn.classList.toggle("font-semibold", isActive);
-    });
+    if (modeSelect && ["idle", "working", "talking", "sleep"].includes(currentState)) {
+      modeSelect.value = currentState;
+    }
   };
 
   const closeMenu = () => {
     if (!isContextMenuOpen) return;
     isContextMenuOpen = false;
     menu?.classList.add("hidden");
+    canvas.classList.remove("menu-shift-left", "menu-shift-right");
     syncUiInteractive();
   };
 
   const openMenu = (clientX: number, clientY: number) => {
     if (!menu) return;
     updateMenuUI();
-    const clampedX = Math.max(8, Math.min(clientX, window.innerWidth - 168));
-    const clampedY = Math.max(8, Math.min(clientY, window.innerHeight - 205));
-    menu.style.left = `${clampedX}px`;
-    menu.style.top = `${clampedY}px`;
+
+    // Place menu along the side edge and shift avatar to the opposite side so the menu never covers the icon
+    const placeLeft = clientX < window.innerWidth * 0.42;
+    canvas.classList.toggle("menu-shift-right", placeLeft);
+    canvas.classList.toggle("menu-shift-left", !placeLeft);
+
     menu.classList.remove("hidden");
+    const menuHeight = menu.offsetHeight || 240;
+    const clampedY = Math.max(8, Math.min(clientY - 24, window.innerHeight - menuHeight - 8));
+    menu.style.left = placeLeft ? "6px" : "";
+    menu.style.right = placeLeft ? "" : "6px";
+    menu.style.top = `${clampedY}px`;
+
     isContextMenuOpen = true;
     syncUiInteractive();
   };
@@ -779,20 +791,19 @@ function setupContextMenu(
     openMenu(event.clientX, event.clientY);
   });
 
+  modeSelect?.addEventListener("change", () => {
+    const requestedState = modeSelect.value as PetState;
+    void invoke("set_pet_state", {
+      newState: requestedState,
+      reason: "context-menu",
+    });
+    closeMenu();
+  });
+
   if (menu) {
     menu.addEventListener("click", (event) => {
       const target = event.target;
       if (!(target instanceof HTMLButtonElement)) return;
-
-      const requestedState = target.dataset.state as PetState | undefined;
-      if (requestedState) {
-        void invoke("set_pet_state", {
-          newState: requestedState,
-          reason: "context-menu",
-        });
-        closeMenu();
-        return;
-      }
 
       if (target.id === "open-prompt-btn") {
         closeMenu();
@@ -864,7 +875,11 @@ function setupContextMenu(
     }
   });
 
-  window.addEventListener("blur", closeMenu);
+  window.addEventListener("blur", () => {
+    // Native <select> popups on macOS WKWebView can briefly blur the window
+    if (document.activeElement === modeSelect) return;
+    closeMenu();
+  });
 
   return { updateMenuUI };
 }

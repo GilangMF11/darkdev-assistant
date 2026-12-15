@@ -54,6 +54,7 @@ pub fn is_agent_denied_or_aborted(output: &str, hub_cancelled: bool) -> bool {
     let lc = output.trim().to_ascii_lowercase();
     lc.contains("eksekusi antigravity agent dibatalkan")
         || lc.contains("eksekusi github copilot agent dibatalkan")
+        || lc.contains("eksekusi command code agent dibatalkan")
         || lc.contains("dihentikan oleh user")
         || lc.contains("dibatalkan oleh user")
         || lc.contains("permission check failed")
@@ -185,11 +186,24 @@ impl SquadRole {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StageStatus {
+    #[serde(alias = "todo", alias = "idle")]
     Pending,
+    #[serde(alias = "in_progress", alias = "active")]
     Running,
+    #[serde(alias = "waiting", alias = "needs_approval", alias = "pending_approval")]
     WaitingApproval,
+    #[serde(alias = "changes", alias = "rejected", alias = "failed")]
     ChangesRequested,
+    #[serde(
+        alias = "completed",
+        alias = "complete",
+        alias = "done",
+        alias = "finished",
+        alias = "passed",
+        alias = "success"
+    )]
     Approved,
+    #[serde(alias = "skip")]
     Skipped,
 }
 
@@ -235,6 +249,168 @@ pub struct SquadSkillInfo {
     pub path: String,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoleAiProfile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct ResolvedRoleAi {
+    provider_override: Option<LlmProvider>,
+    model_override: Option<String>,
+}
+
+impl ResolvedRoleAi {
+    /// Effective provider: explicit role override, else the global provider (env, defaults to Gemini).
+    fn effective_provider(&self) -> LlmProvider {
+        self.provider_override.unwrap_or_else(LlmProvider::from_env)
+    }
+}
+
+fn resolve_role_ai(board: &SquadBoard, role: SquadRole) -> Result<ResolvedRoleAi, String> {
+    let entry = board.role_ai.get(role.as_str());
+    let provider_override = match entry.and_then(|e| e.provider.as_deref()) {
+        Some(raw) if !raw.trim().is_empty() => Some(LlmProvider::parse_strict(raw).ok_or_else(
+            || {
+                format!(
+                    "Provider tidak dikenal pada @{}: '{}'. Pilih salah satu: gemini, openai, anthropic, ollama, antigravity, copilot, commandcode.",
+                    role.as_str(),
+                    raw.trim()
+                )
+            },
+        )?),
+        _ => None,
+    };
+    // Empty role model means "inherit global", which the provider stream functions resolve at runtime.
+    let model_override = match entry.and_then(|e| e.model.as_deref()) {
+        Some(raw) if !raw.trim().is_empty() => {
+            let trimmed = raw.trim();
+            if !crate::ai::is_safe_model_id(trimmed) {
+                return Err(format!(
+                    "Model tidak valid pada @{}: '{}'.",
+                    role.as_str(),
+                    trimmed
+                ));
+            }
+            Some(trimmed.to_string())
+        }
+        _ => None,
+    };
+    Ok(ResolvedRoleAi {
+        provider_override,
+        model_override,
+    })
+}
+
+fn effective_model_label(resolved: &ResolvedRoleAi) -> String {
+    let provider = resolved.effective_provider();
+    let (env_key, default) = match provider {
+        LlmProvider::Gemini => ("GEMINI_MODEL", Some("gemini-3.8-flash")),
+        LlmProvider::OpenAi => ("DARKDEV_LLM_MODEL", Some("gpt-4o-mini")),
+        LlmProvider::Anthropic => ("DARKDEV_LLM_MODEL", Some("claude-3-5-sonnet-latest")),
+        LlmProvider::Ollama => ("DARKDEV_LLM_MODEL", Some("llama3.2")),
+        _ => ("DARKDEV_LLM_MODEL", None),
+    };
+    crate::ai::resolve_model(resolved.model_override.as_deref(), env_key, default)
+        .unwrap_or_else(|| "(default provider)".to_string())
+}
+
+fn env_missing(key: &str) -> bool {
+    std::env::var(key)
+        .map(|v| v.trim().is_empty())
+        .unwrap_or(true)
+}
+
+/// Fails before any request is sent when the effective HTTP provider lacks credentials.
+/// ponytail: Ollama defaults to localhost and CLI providers surface their own actionable errors.
+fn preflight_role_ai(role: SquadRole, resolved: &ResolvedRoleAi) -> Result<(), String> {
+    let provider = resolved.effective_provider();
+    let missing = match provider {
+        LlmProvider::Gemini if env_missing("GEMINI_API_KEY") => Some("GEMINI_API_KEY"),
+        LlmProvider::OpenAi if env_missing("OPENAI_API_KEY") => Some("OPENAI_API_KEY"),
+        LlmProvider::Anthropic if env_missing("ANTHROPIC_API_KEY") => Some("ANTHROPIC_API_KEY"),
+        _ => None,
+    };
+    if let Some(key) = missing {
+        return Err(format!(
+            "Konfigurasi AI @{} belum lengkap: provider '{}' dengan model '{}' membutuhkan {}. Setel di Settings AI.",
+            role.as_str(),
+            provider.as_str(),
+            effective_model_label(resolved),
+            key
+        ));
+    }
+    Ok(())
+}
+
+fn validate_role_ai(
+    input: HashMap<String, RoleAiProfile>,
+) -> Result<HashMap<String, RoleAiProfile>, String> {
+    let mut cleaned = HashMap::new();
+    for (role, profile) in input {
+        if !SquadRole::ALL.iter().any(|r| r.as_str() == role) {
+            continue;
+        }
+        let provider = match profile.provider.as_deref() {
+            Some(raw) if !raw.trim().is_empty() => {
+                let parsed = LlmProvider::parse_strict(raw).ok_or_else(|| {
+                    format!(
+                        "Provider tidak dikenal: {}. Pilih salah satu: gemini, openai, anthropic, ollama, antigravity, copilot, commandcode.",
+                        raw.trim()
+                    )
+                })?;
+                Some(parsed.as_str().to_string())
+            }
+            _ => None,
+        };
+        let model = match profile.model.as_deref() {
+            Some(raw) => {
+                let trimmed = raw.trim();
+                if trimmed.is_empty() {
+                    None
+                } else if trimmed.chars().count() > 120 {
+                    return Err("Model maksimal 120 karakter.".to_string());
+                } else if !crate::ai::is_safe_model_id(trimmed) {
+                    return Err("Model mengandung karakter yang tidak diizinkan.".to_string());
+                } else {
+                    Some(trimmed.to_string())
+                }
+            }
+            None => None,
+        };
+        if provider.is_some() || model.is_some() {
+            cleaned.insert(role, RoleAiProfile { provider, model });
+        }
+    }
+    Ok(cleaned)
+}
+
+// ponytail: one-way read of legacy `roleModels` (provider-only) so old sessions keep working.
+fn normalize_role_ai(board: &mut SquadBoard) {
+    for (role, legacy_provider) in &board.role_models {
+        if !SquadRole::ALL.iter().any(|r| r.as_str() == role.as_str()) {
+            continue;
+        }
+        // Canonicalize aliases (`claude` -> `anthropic`) and drop unknown providers.
+        let Some(provider) = LlmProvider::parse_strict(legacy_provider) else {
+            continue;
+        };
+        let entry = board.role_ai.entry(role.clone()).or_default();
+        let has_provider = entry
+            .provider
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|p| !p.is_empty());
+        if !has_provider {
+            entry.provider = Some(provider.as_str().to_string());
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SquadBoard {
@@ -246,6 +422,9 @@ pub struct SquadBoard {
     pub active_stage: SquadRole,
     pub stages: Vec<SquadStageInfo>,
     #[serde(default)]
+    pub role_ai: HashMap<String, RoleAiProfile>,
+    // ponytail: legacy read-only after migration; never written back.
+    #[serde(default, skip_serializing)]
     pub role_models: HashMap<String, String>,
     #[serde(default)]
     pub role_skills: HashMap<String, Vec<String>>,
@@ -255,6 +434,10 @@ pub struct SquadBoard {
     pub handoff_mode: HandoffMode,
     #[serde(default = "default_max_revision_loops")]
     pub max_revision_loops: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub design_ref: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ui_ux_exec_mode: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -415,10 +598,11 @@ pub fn create_session(
     title: &str,
     brief: &str,
     preset: SquadPreset,
-    role_models: Option<HashMap<String, String>>,
+    role_ai: Option<HashMap<String, RoleAiProfile>>,
     role_skills: Option<HashMap<String, Vec<String>>>,
     handoff_mode: Option<HandoffMode>,
     max_revision_loops: Option<u8>,
+    design_ref: Option<String>,
 ) -> Result<SquadBoard, String> {
     let title_trimmed = title.trim();
     if title_trimmed.is_empty() {
@@ -428,6 +612,18 @@ pub fn create_session(
     if brief_trimmed.is_empty() {
         return Err("Brief / deskripsi fitur tidak boleh kosong.".to_string());
     }
+    let cleaned_design_ref = match design_ref.as_deref().map(str::trim) {
+        Some("") | None => None,
+        Some(raw) => {
+            if raw.chars().count() > 500 {
+                return Err("Referensi desain maksimal 500 karakter.".to_string());
+            }
+            if raw.chars().any(char::is_control) {
+                return Err("Referensi desain mengandung karakter yang tidak diizinkan.".to_string());
+            }
+            Some(raw.to_string())
+        }
+    };
 
     let base_slug = sanitize_slug(title_trimmed)?;
     let mut slug = base_slug.clone();
@@ -450,13 +646,19 @@ pub fn create_session(
         preset,
         active_stage,
         stages,
-        role_models: role_models.unwrap_or_default(),
+        role_ai: role_ai
+            .map(validate_role_ai)
+            .transpose()?
+            .unwrap_or_default(),
+        role_models: HashMap::new(),
         role_skills: role_skills.unwrap_or_else(default_role_skills_map),
         auto_loop_count: 0,
         handoff_mode: handoff_mode.unwrap_or_default(),
         max_revision_loops: clamp_max_revision_loops(
             max_revision_loops.unwrap_or(DEFAULT_MAX_REVISION_LOOPS),
         ),
+        design_ref: cleaned_design_ref,
+        ui_ux_exec_mode: None,
         created_at: now.clone(),
         updated_at: now,
     };
@@ -521,6 +723,8 @@ fn load_board(dir: &Path) -> Result<SquadBoard, String> {
     let mut board: SquadBoard =
         serde_json::from_str(&raw).map_err(|err| format!("Format board.json tidak valid: {err}"))?;
 
+    normalize_role_ai(&mut board);
+
     let mut recovered = false;
     for stage in &mut board.stages {
         if stage.status == StageStatus::Running
@@ -577,9 +781,11 @@ pub fn get_session_detail(workspace: &Path, slug: &str) -> Result<SquadSessionDe
     let dir = session_dir(workspace, slug)?;
     let board = load_board(&dir)?;
     let mut artifacts = HashMap::new();
+    // ponytail: 02_design_preview.html dimuat bersama artifacts di squad_get_session tanpa IPC endpoint terpisah.
     for filename in [
         "01_prd.md",
         "02_design_spec.md",
+        "02_design_preview.html",
         "03_architecture.md",
         "04_tasks.json",
         "05_dev_handoff.md",
@@ -646,6 +852,7 @@ pub fn update_session_settings(
     handoff_mode: Option<HandoffMode>,
     max_revision_loops: Option<u8>,
     reset_loop_count: Option<bool>,
+    role_ai: Option<HashMap<String, RoleAiProfile>>,
 ) -> Result<SquadBoard, String> {
     let dir = session_dir(workspace, slug)?;
     let mut board = load_board(&dir)?;
@@ -655,6 +862,10 @@ pub fn update_session_settings(
     {
         return Err("Pengaturan sesi tidak dapat diubah saat tahap sedang berjalan.".to_string());
     }
+    let validated_role_ai = match role_ai {
+        Some(raw) => Some(validate_role_ai(raw)?),
+        None => None,
+    };
     if let Some(mode) = handoff_mode {
         board.handoff_mode = mode;
     }
@@ -663,6 +874,9 @@ pub fn update_session_settings(
     }
     if reset_loop_count == Some(true) {
         board.auto_loop_count = 0;
+    }
+    if let Some(next_role_ai) = validated_role_ai {
+        board.role_ai = next_role_ai;
     }
     board.updated_at = Utc::now().to_rfc3339();
     save_board(&dir, &board)?;
@@ -916,6 +1130,248 @@ pub fn parse_ask_handoff(role: SquadRole, answer: &str) -> Option<(SquadRole, St
     }
 }
 
+const DESIGN_PREVIEW_FILE: &str = "02_design_preview.html";
+const DESIGN_PREVIEW_START: &str = "<!-- DARKDEV_DESIGN_PREVIEW_START -->";
+const DESIGN_PREVIEW_END: &str = "<!-- DARKDEV_DESIGN_PREVIEW_END -->";
+const MAX_DESIGN_TOKENS_CHARS: usize = 3_000;
+const MAX_PREVIEW_HANDOFF_CHARS: usize = 4_000;
+const MAX_PREVIEW_HTML_BYTES: usize = 512 * 1024;
+
+/// Returns true for CLI/agent providers that natively support MCP tool-calling (Figma, Google Stitch, etc.).
+/// ponytail: MCP pada ui_ux memanfaatkan runtime CLI agent yang ada (antigravity/copilot/commandcode) tanpa Rust MCP client custom.
+pub fn provider_supports_mcp(provider: LlmProvider) -> bool {
+    matches!(
+        provider,
+        LlmProvider::Antigravity | LlmProvider::Copilot | LlmProvider::CommandCode
+    )
+}
+
+fn strip_html_fence(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed
+        .strip_prefix("```html")
+        .or_else(|| trimmed.strip_prefix("```HTML"))
+        .or_else(|| trimmed.strip_prefix("```"))
+    {
+        if let Some(inner) = rest.trim_start_matches(['\r', '\n']).strip_suffix("```") {
+            return inner.trim().to_string();
+        }
+    }
+    trimmed.to_string()
+}
+
+/// Extracts a standalone HTML design preview from `ui_ux` output, returning `(cleaned_markdown, Option<html>)`.
+pub fn extract_design_preview_html(output: &str) -> (String, Option<String>) {
+    // Priority 1: explicit marker delimiters
+    if let Some(start_idx) = output.find(DESIGN_PREVIEW_START) {
+        let after_start = start_idx + DESIGN_PREVIEW_START.len();
+        if let Some(rel_end) = output[after_start..].find(DESIGN_PREVIEW_END) {
+            let end_idx = after_start + rel_end;
+            let raw_html = strip_html_fence(&output[after_start..end_idx]);
+            if !raw_html.is_empty() {
+                let mut cleaned = String::with_capacity(output.len());
+                cleaned.push_str(output[..start_idx].trim_end());
+                cleaned.push_str(
+                    "\n\n> Pratinjau interaktif tersimpan di `02_design_preview.html` (buka tab **Canvas**).\n",
+                );
+                let tail = output[end_idx + DESIGN_PREVIEW_END.len()..].trim_start();
+                if !tail.is_empty() {
+                    cleaned.push('\n');
+                    cleaned.push_str(tail);
+                }
+                return (cleaned.trim().to_string(), Some(raw_html));
+            }
+        }
+    }
+
+    // Priority 2: fallback fenced ```html block containing <!doctype html or <html
+    let lower = output.to_ascii_lowercase();
+    let mut search_from = 0usize;
+    while let Some(rel_open) = lower[search_from..].find("```html") {
+        let open_idx = search_from + rel_open;
+        let line_end = output[open_idx..]
+            .find('\n')
+            .map(|i| open_idx + i + 1)
+            .unwrap_or(output.len());
+        let Some(rel_close) = output[line_end..].find("\n```") else {
+            break;
+        };
+        let close_idx = line_end + rel_close;
+        let candidate = output[line_end..close_idx].trim();
+        let cand_lc = candidate.to_ascii_lowercase();
+        if cand_lc.contains("<!doctype html") || cand_lc.contains("<html") {
+            let after_close = output[close_idx + 4..].trim_start_matches('\r');
+            let mut cleaned = String::with_capacity(output.len());
+            cleaned.push_str(output[..open_idx].trim_end());
+            cleaned.push_str(
+                "\n\n> Pratinjau interaktif tersimpan di `02_design_preview.html` (buka tab **Canvas**).\n",
+            );
+            let tail = after_close.trim_start();
+            if !tail.is_empty() {
+                cleaned.push('\n');
+                cleaned.push_str(tail);
+            }
+            return (cleaned.trim().to_string(), Some(candidate.to_string()));
+        }
+        search_from = close_idx + 4;
+    }
+
+    (output.to_string(), None)
+}
+
+/// Extracts CSS custom properties & theme blocks from workspace styling files (bounded by `MAX_DESIGN_TOKENS_CHARS`).
+pub fn extract_workspace_design_tokens(workspace: &Path) -> String {
+    let mut out = String::new();
+    for rel in [
+        "src/styles.css",
+        "src/index.css",
+        "src/app.css",
+        "src/studio.html",
+    ] {
+        let path = workspace.join(rel);
+        let Ok(raw) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let is_html = rel.ends_with(".html");
+        let mut in_style = !is_html;
+        let mut snippet = String::new();
+        for line in raw.lines() {
+            let trimmed = line.trim();
+            if is_html {
+                let lc = trimmed.to_ascii_lowercase();
+                if lc.contains("<style") {
+                    in_style = true;
+                    continue;
+                }
+                if lc.contains("</style>") {
+                    in_style = false;
+                    continue;
+                }
+            }
+            if !in_style {
+                continue;
+            }
+            if trimmed.starts_with("--")
+                || trimmed.starts_with(":root")
+                || trimmed.starts_with("[data-theme")
+                || trimmed.starts_with("@theme")
+                || trimmed == "}"
+            {
+                if snippet.len() + trimmed.len() + 1 > MAX_DESIGN_TOKENS_CHARS {
+                    break;
+                }
+                snippet.push_str(trimmed);
+                snippet.push('\n');
+            }
+        }
+        if !snippet.trim().is_empty() {
+            let header = format!("/* {rel} */\n");
+            if out.chars().count() + header.chars().count() + snippet.chars().count()
+                > MAX_DESIGN_TOKENS_CHARS
+            {
+                let remaining = MAX_DESIGN_TOKENS_CHARS.saturating_sub(out.chars().count());
+                if remaining > header.chars().count() + 20 {
+                    out.push_str(&header);
+                    out.extend(
+                        snippet
+                            .chars()
+                            .take(remaining.saturating_sub(header.chars().count())),
+                    );
+                }
+                break;
+            }
+            out.push_str(&header);
+            out.push_str(&snippet);
+            out.push('\n');
+        }
+    }
+    out.trim().to_string()
+}
+
+/// Summarizes `02_design_preview.html` (CSS tokens, key IDs, and body snippet) for Architect & Engineer handoff.
+pub fn summarize_design_preview_for_handoff(html: &str, max_chars: usize) -> String {
+    if html.trim().is_empty() || max_chars == 0 {
+        return String::new();
+    }
+    let mut tokens: Vec<String> = Vec::new();
+    let mut ids: Vec<String> = Vec::new();
+    for line in html.lines() {
+        let trimmed = line.trim();
+        let mut tok_rest = trimmed;
+        while let Some(pos) = tok_rest.find("--") {
+            let after = &tok_rest[pos..];
+            let end = after.find(';').map(|i| i + 1).unwrap_or(after.len());
+            let candidate = after[..end].trim();
+            if candidate.contains(':')
+                && !candidate.starts_with("<!--")
+                && tokens.len() < 40
+            {
+                tokens.push(candidate.to_string());
+            }
+            tok_rest = &after[end.min(after.len())..];
+            if tok_rest.is_empty() {
+                break;
+            }
+        }
+        let mut rest = trimmed;
+        while let Some(pos) = rest.find("id=\"") {
+            let after = &rest[pos + 4..];
+            if let Some(end) = after.find('"') {
+                let id_val = after[..end].trim();
+                if !id_val.is_empty() && ids.len() < 40 {
+                    ids.push(id_val.to_string());
+                }
+                rest = &after[end + 1..];
+            } else {
+                break;
+            }
+        }
+    }
+
+    let mut summary = String::new();
+    if !tokens.is_empty() {
+        summary.push_str("CSS Tokens:\n");
+        for t in tokens {
+            summary.push_str("  ");
+            summary.push_str(&t);
+            summary.push('\n');
+        }
+    }
+    if !ids.is_empty() {
+        summary.push_str("Key Element IDs: ");
+        summary.push_str(&ids.join(", "));
+        summary.push('\n');
+    }
+
+    let body_lower = html.to_ascii_lowercase();
+    let body_slice = if let Some(start) = body_lower.find("<body") {
+        let after_tag = html[start..]
+            .find('>')
+            .map(|i| start + i + 1)
+            .unwrap_or(start);
+        let end = body_lower[after_tag..]
+            .find("</body>")
+            .map(|i| after_tag + i)
+            .unwrap_or(html.len());
+        html[after_tag..end].trim()
+    } else {
+        html.trim()
+    };
+
+    if !body_slice.is_empty() {
+        summary.push_str("Body Structure Snippet:\n");
+        summary.push_str(body_slice);
+    }
+
+    if summary.chars().count() <= max_chars {
+        summary
+    } else {
+        let mut truncated: String = summary.chars().take(max_chars.saturating_sub(24)).collect();
+        truncated.push_str("\n...[dipotong aman]");
+        truncated
+    }
+}
+
 fn role_system_prompt(role: SquadRole) -> &'static str {
     match role {
         SquadRole::Pm => {
@@ -926,8 +1382,14 @@ fn role_system_prompt(role: SquadRole) -> &'static str {
         }
         SquadRole::UiUx => {
             "Kamu adalah Senior UI/UX Designer di Darkdev Senior Squad. \
-             Susun `02_design_spec.md` dalam Bahasa Indonesia berdasarkan PRD: User Flow, hierarki layout/komponen, \
-             state (empty, loading, error, success), tipografi/warna/spacing yang selaras dengan produk (anti-AI-slop), dan aksesibilitas."
+             Susun `02_design_spec.md` dalam Bahasa Indonesia berdasarkan PRD: Arah Desain (anti-AI-slop), User Flow, \
+             hierarki layout/komponen, state (empty, loading, error, success), design tokens yang selaras dengan workspace, dan aksesibilitas. \
+             Selain `02_design_spec.md`, WAJIB hasilkan prototipe HTML+CSS (+ JS ringan opsional) mandiri (`02_design_preview.html`, tanpa CDN/font eksternal, bebas emoji di label tombol/tab, bebas teks Lorem ipsum, bebas glow ungu generik) \
+             yang menampilkan tata letak & state utama. Bungkus dokumen HTML lengkap tersebut di antara penanda persis:\n\
+             <!-- DARKDEV_DESIGN_PREVIEW_START -->\n<!DOCTYPE html>...\n<!-- DARKDEV_DESIGN_PREVIEW_END -->\n\
+             (atau tulis langsung ke `.darkdev/squad/<slug>/02_design_preview.html` jika kamu memiliki tool write_file). \
+             Jika tool Design MCP (seperti Figma MCP / Google Stitch MCP) tersedia, gunakan dan catat tool MCP yang dipakai di `02_design_spec.md`; \
+             jika MCP tidak tersedia atau gagal diakses, lakukan graceful fallback lokal tanpa gagal dan tulis baris `Mode Eksekusi: Local Canvas (Tanpa MCP)`."
         }
         SquadRole::Architect => {
             "Kamu adalah Senior Software Architect / Tech Lead di Darkdev Senior Squad. \
@@ -1006,6 +1468,32 @@ pub fn build_role_context_pack(
             if let Some(prd) = read_opt("01_prd.md") {
                 ctx.push_str("=== 01_prd.md ===\n");
                 ctx.push_str(&prd);
+                ctx.push('\n');
+            }
+            if let Some(design_ref) = board.design_ref.as_deref().filter(|s| !s.trim().is_empty()) {
+                ctx.push_str("=== REFERENSI DESAIN / MCP ===\n");
+                ctx.push_str(design_ref);
+                ctx.push_str("\n\n");
+            }
+            if let Ok(resolved) = resolve_role_ai(board, SquadRole::UiUx) {
+                let prov = resolved.effective_provider();
+                if provider_supports_mcp(prov) {
+                    ctx.push_str(&format!(
+                        "=== KAPABILITAS MCP ===\nProvider aktif `{}` mendukung pemanggilan tool Design MCP (Figma / Google Stitch / dll.) bila terkonfigurasi. Jika server MCP tidak tersedia, lanjutkan dengan Local Canvas fallback.\n\n",
+                        prov.as_str()
+                    ));
+                } else {
+                    ctx.push_str(&format!(
+                        "=== KAPABILITAS MCP ===\nProvider aktif `{}` berjalan dalam Mode Eksekusi: Local Canvas (Tanpa MCP). Hasilkan `02_design_spec.md` dan `02_design_preview.html` berbasis token workspace & skill unslop.\n\n",
+                        prov.as_str()
+                    ));
+                }
+            }
+            let tokens = extract_workspace_design_tokens(workspace);
+            if !tokens.is_empty() {
+                ctx.push_str("=== DESIGN TOKENS WORKSPACE AKTUAL ===\n");
+                ctx.push_str(&tokens);
+                ctx.push_str("\n\n");
             }
         }
         SquadRole::Architect => {
@@ -1019,6 +1507,14 @@ pub fn build_role_context_pack(
                 ctx.push_str(&ux);
                 ctx.push('\n');
             }
+            if let Some(preview) = read_opt(DESIGN_PREVIEW_FILE) {
+                let summary = summarize_design_preview_for_handoff(&preview, MAX_PREVIEW_HANDOFF_CHARS);
+                if !summary.is_empty() {
+                    ctx.push_str("=== RINGKASAN 02_design_preview.html ===\n");
+                    ctx.push_str(&summary);
+                    ctx.push_str("\n\n");
+                }
+            }
             let ws_ctx = workspace::build_workspace_context(workspace, None);
             ctx.push_str("=== STRUKTUR & SIMBOL CODEBASE ===\n");
             ctx.push_str(&ws_ctx);
@@ -1027,6 +1523,14 @@ pub fn build_role_context_pack(
             for file in ["01_prd.md", "02_design_spec.md", "03_architecture.md", "04_tasks.json"] {
                 if let Some(content) = read_opt(file) {
                     ctx.push_str(&format!("=== {file} ===\n{content}\n\n"));
+                }
+            }
+            if let Some(preview) = read_opt(DESIGN_PREVIEW_FILE) {
+                let summary = summarize_design_preview_for_handoff(&preview, MAX_PREVIEW_HANDOFF_CHARS);
+                if !summary.is_empty() {
+                    ctx.push_str("=== RINGKASAN 02_design_preview.html ===\n");
+                    ctx.push_str(&summary);
+                    ctx.push_str("\n\n");
                 }
             }
             let open_issues: Vec<SquadIssue> = load_issues(&dir)
@@ -1071,16 +1575,6 @@ pub fn build_role_context_pack(
     }
 
     Ok(ctx)
-}
-
-fn resolve_provider_for_role(board: &SquadBoard, role: SquadRole) -> Option<LlmProvider> {
-    board
-        .role_models
-        .get(role.as_str())
-        .map(String::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(LlmProvider::parse)
 }
 
 fn rollback_running_stage(
@@ -1250,11 +1744,12 @@ fn record_handoff_issue(
 fn persist_stage_artifact(
     artifact_path: &Path,
     role: SquadRole,
+    preserve_agent_file: bool,
     output: &str,
     before_mtime: Option<std::time::SystemTime>,
 ) -> Result<String, String> {
     let trimmed_output = output.trim();
-    if role.is_mutating_agent() && artifact_path.is_file() {
+    if preserve_agent_file && artifact_path.is_file() {
         let after_mtime = std::fs::metadata(artifact_path)
             .ok()
             .and_then(|m| m.modified().ok());
@@ -1293,6 +1788,9 @@ async fn execute_single_stage(
     role: SquadRole,
     extra_instruction: Option<&str>,
 ) -> Result<(String, Option<String>, StageStatus), String> {
+    let resolved_ai = resolve_role_ai(board, role)?;
+    preflight_role_ai(role, &resolved_ai)?;
+
     let now = Utc::now().to_rfc3339();
     let (prev_status, prev_verdict) = board
         .stages
@@ -1332,15 +1830,50 @@ async fn execute_single_stage(
             return Err(err);
         }
     };
-    let provider_override = resolve_provider_for_role(board, role);
     let slug_owned = board.slug.clone();
 
     let artifact_path = dir.join(role.artifact_file());
     let artifact_before_mtime = std::fs::metadata(&artifact_path)
         .ok()
         .and_then(|m| m.modified().ok());
+    let preview_path = dir.join(DESIGN_PREVIEW_FILE);
+    let preview_before_mtime = if role == SquadRole::UiUx {
+        std::fs::metadata(&preview_path)
+            .ok()
+            .and_then(|m| m.modified().ok())
+    } else {
+        None
+    };
 
-    let exec_result: Result<String, String> = if role.is_mutating_agent() {
+    let effective_provider = resolved_ai.effective_provider();
+    let use_agent_runtime = role.is_mutating_agent()
+        || (role == SquadRole::UiUx && provider_supports_mcp(effective_provider));
+
+    let _ = app.emit_to(
+        target_window,
+        EVENT_SQUAD_STREAM,
+        SquadStreamPayload {
+            slug: slug_owned.clone(),
+            role,
+            chunk: format!("Menjalankan {}...\n\n", role.display_name()),
+            done: false,
+            kind: Some("stage".to_string()),
+            from_role: None,
+            loop_count: None,
+            direction: None,
+            max_loops: None,
+        },
+    );
+
+    let exec_result: Result<String, String> = if use_agent_runtime {
+        // Live progress: agent stdout chunks are forwarded via EVENT_CHAT_STREAM and
+        // rendered into the active Squad bubble by the `squad-` streamId prefix.
+        let stream_id = format!(
+            "squad-{}-{}-{}",
+            board.slug,
+            role.as_str(),
+            Utc::now().timestamp_millis()
+        );
         let agent_fut = agent::run_agent_turn_with_provider(
             app,
             approval_hub,
@@ -1349,8 +1882,9 @@ async fn execute_single_stage(
             &[],
             None,
             None,
-            provider_override,
-            None,
+            resolved_ai.provider_override,
+            resolved_ai.model_override.as_deref(),
+            Some(&stream_id),
         );
         let turn_res = tokio::select! {
             res = agent_fut => res,
@@ -1366,7 +1900,11 @@ async fn execute_single_stage(
                 SquadStreamPayload {
                     slug: slug_owned.clone(),
                     role,
-                    chunk: res.answer.clone(),
+                    chunk: if res.streamed {
+                        String::new()
+                    } else {
+                        res.answer.clone()
+                    },
                     done: true,
                     kind: Some("stage".to_string()),
                     from_role: None,
@@ -1388,7 +1926,8 @@ async fn execute_single_stage(
             None,
             None,
             true,
-            provider_override,
+            resolved_ai.provider_override,
+            resolved_ai.model_override.as_deref(),
             move |chunk| {
                 if is_cancel_requested() {
                     return;
@@ -1452,7 +1991,7 @@ async fn execute_single_stage(
     };
 
     if is_cancel_requested()
-        || (role.is_mutating_agent()
+        || (use_agent_runtime
             && is_agent_denied_or_aborted(&output, approval_hub.is_cancelled()))
     {
         rollback_running_stage(
@@ -1474,8 +2013,44 @@ async fn execute_single_stage(
         });
     }
 
-    // Save artifact file (preserving richer file if Engineer/QA wrote it directly via write_file)
-    let output = match persist_stage_artifact(&artifact_path, role, &output, artifact_before_mtime) {
+    // For UiUx, persist `02_design_preview.html` (preserving agent-written disk file if present)
+    // and clean the extracted HTML block from stdout before persisting `02_design_spec.md`.
+    let raw_stdout = output;
+    let output_for_spec = if role == SquadRole::UiUx {
+        let preview_written_by_agent = std::fs::metadata(&preview_path)
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .is_some_and(|after| Some(after) != preview_before_mtime)
+            && std::fs::read_to_string(&preview_path)
+                .map(|s| !s.trim().is_empty())
+                .unwrap_or(false);
+
+        let (mut cleaned_md, extracted_html) = extract_design_preview_html(&raw_stdout);
+        if !preview_written_by_agent {
+            if let Some(html) = extracted_html {
+                if html.len() <= MAX_PREVIEW_HTML_BYTES {
+                    let _ = std::fs::write(&preview_path, html);
+                } else {
+                    cleaned_md = cleaned_md.replace(
+                        "> Pratinjau interaktif tersimpan di `02_design_preview.html` (buka tab **Canvas**).",
+                        "> Peringatan: `02_design_preview.html` melebihi batas ukuran 512 KB sehingga tidak disimpan ke disk.",
+                    );
+                }
+            }
+        }
+        cleaned_md
+    } else {
+        raw_stdout.clone()
+    };
+
+    // Save artifact file (preserving richer file if Engineer/QA/UiUx agent wrote it directly via write_file)
+    let output = match persist_stage_artifact(
+        &artifact_path,
+        role,
+        use_agent_runtime,
+        &output_for_spec,
+        artifact_before_mtime,
+    ) {
         Ok(saved) => saved,
         Err(err) => {
             rollback_running_stage(
@@ -1490,6 +2065,20 @@ async fn execute_single_stage(
             return Err(err);
         }
     };
+
+    // Evaluate UiUx execution mode against both stdout and the final persisted `02_design_spec.md`
+    if role == SquadRole::UiUx {
+        let combined_lc = format!("{raw_stdout}\n{output}").to_ascii_lowercase();
+        board.ui_ux_exec_mode = if !provider_supports_mcp(effective_provider) {
+            Some("local_canvas".to_string())
+        } else if combined_lc.contains("fallback_local_canvas")
+            || combined_lc.contains("mode eksekusi: local canvas")
+        {
+            Some("local_canvas_fallback".to_string())
+        } else {
+            Some(format!("mcp:{}", effective_provider.as_str()))
+        };
+    }
 
     let verdict = parse_stage_verdict(role, &output);
     let finished_at = Utc::now().to_rfc3339();
@@ -1794,8 +2383,10 @@ pub async fn ask_role(
          Aturan Auto-Handoff Lintas Peran: JIKA dan HANYA JIKA ada ketidaksesuaian, bug, atau tindak lanjut konkret yang wajib langsung dikerjakan peran lain, akhiri jawabanmu dengan satu baris terpisah: `HANDOFF: @<role>` (pilih salah satu: `@pm`, `@ui_ux`, `@architect`, `@engineer`, `@reviewer`, `@qa`, bukan peranmu sendiri). Jika hanya diskusi/klarifikasi tanpa perlu eksekusi peran lain, JANGAN menulis baris tersebut."
     );
 
+    let resolved_ai = resolve_role_ai(&board, role)?;
+    preflight_role_ai(role, &resolved_ai)?;
+
     let ctx = build_role_context_pack(workspace, &board, role, Some(&extra))?;
-    let provider_override = resolve_provider_for_role(&board, role);
     let slug_owned = board.slug.clone();
     let app_clone = app.clone();
     let slug_stream = slug_owned.clone();
@@ -1808,7 +2399,8 @@ pub async fn ask_role(
         None,
         None,
         true,
-        provider_override,
+        resolved_ai.provider_override,
+        resolved_ai.model_override.as_deref(),
         move |chunk| {
             if is_cancel_requested() {
                 return;
@@ -2166,6 +2758,25 @@ mod tests {
     }
 
     #[test]
+    fn board_deserialization_accepts_legacy_stage_status_aliases() {
+        let raw = r#"{
+            "slug": "legacy",
+            "title": "Legacy",
+            "brief": "x",
+            "preset": "full",
+            "activeStage": "reviewer",
+            "stages": [
+                {"role": "engineer", "status": "completed", "artifactFile": "05_dev_handoff.md", "verdict": null, "updatedAt": null}
+            ],
+            "createdAt": "2026-01-01T00:00:00+00:00",
+            "updatedAt": "2026-01-01T00:00:00+00:00"
+        }"#;
+
+        let board: SquadBoard = serde_json::from_str(raw).expect("legacy board must parse");
+        assert_eq!(board.stages[0].status, StageStatus::Approved);
+    }
+
+    #[test]
     fn presets_skip_expected_stages() {
         let (first_backend, backend_stages) = default_stages_for_preset(SquadPreset::Backend);
         assert_eq!(first_backend, SquadRole::Pm);
@@ -2213,6 +2824,7 @@ mod tests {
             SquadPreset::Backend,
             None,
             Some(custom_role_skills),
+            None,
             None,
             None,
         )
@@ -2263,6 +2875,7 @@ mod tests {
             "Stale Recovery",
             "Pastikan stage running pulih setelah restart",
             SquadPreset::Full,
+            None,
             None,
             None,
             None,
@@ -2375,6 +2988,7 @@ mod tests {
             None,
             Some(HandoffMode::Auto),
             Some(2),
+            None,
         )
         .expect("create session");
         let dir = session_dir(&ws, &board.slug).expect("session dir");
@@ -2481,6 +3095,7 @@ mod tests {
             None,
             Some(HandoffMode::Auto),
             Some(1),
+            None,
         )
         .expect("create session");
         let dir = session_dir(&ws, &board.slug).expect("session dir");
@@ -2529,6 +3144,7 @@ mod tests {
             None,
             Some(HandoffMode::ManualGate),
             Some(25), // clamped to 10
+            None,
         )
         .expect("create session");
         assert_eq!(board.max_revision_loops, MAX_REVISION_LOOPS);
@@ -2596,6 +3212,7 @@ mod tests {
             Some(HandoffMode::Auto),
             Some(7),
             Some(true),
+            None,
         )
         .expect("update settings");
         assert_eq!(updated.handoff_mode, HandoffMode::Auto);
@@ -2611,6 +3228,7 @@ mod tests {
                 &ws,
                 &board.slug,
                 Some(HandoffMode::ManualGate),
+                None,
                 None,
                 None,
             );
@@ -2680,15 +3298,27 @@ mod tests {
         // 1. Agent wrote detailed file directly via write_file, then returned short summary
         let detailed = "# Dev Handoff\n\n- Edit `src/lib.rs`\n- 86/86 tests passed\n";
         std::fs::write(&handoff_path, detailed).expect("agent write");
-        let kept = persist_stage_artifact(&handoff_path, SquadRole::Engineer, "Selesai.", None)
-            .expect("preserve detailed file");
+        let kept =
+            persist_stage_artifact(&handoff_path, SquadRole::Engineer, true, "Selesai.", None)
+                .expect("preserve detailed file");
         assert_eq!(kept, detailed);
         assert_eq!(std::fs::read_to_string(&handoff_path).unwrap(), detailed);
 
+        // 1b. UiUx MCP agent writing `02_design_spec.md` directly via write_file is also preserved
+        let spec_path = ws.join("02_design_spec.md");
+        let detailed_spec = "# Design Spec\n\nMode Eksekusi: Local Canvas (Tanpa MCP)\n- Layout detail\n";
+        std::fs::write(&spec_path, detailed_spec).expect("ui_ux agent write");
+        let kept_spec =
+            persist_stage_artifact(&spec_path, SquadRole::UiUx, true, "Spec selesai.", None)
+                .expect("preserve ui_ux spec file");
+        assert_eq!(kept_spec, detailed_spec);
+        assert_eq!(std::fs::read_to_string(&spec_path).unwrap(), detailed_spec);
+
         // 2. Empty output when no file exists must still create a non-empty .md file
         let empty_path = ws.join("05_empty_handoff.md");
-        let fallback = persist_stage_artifact(&empty_path, SquadRole::Engineer, "   ", None)
-            .expect("write fallback");
+        let fallback =
+            persist_stage_artifact(&empty_path, SquadRole::Engineer, true, "   ", None)
+                .expect("write fallback");
         assert!(!fallback.trim().is_empty());
         assert!(empty_path.is_file());
 
@@ -2714,5 +3344,477 @@ mod tests {
             "# Dev Handoff\nSemua 98 test lulus.",
             false
         ));
+    }
+
+    #[test]
+    fn validate_role_ai_canonicalizes_and_rejects_invalid_inputs() {
+        let mut raw = HashMap::new();
+        raw.insert(
+            "pm".to_string(),
+            RoleAiProfile {
+                provider: Some("  Anthropic ".to_string()),
+                model: Some(" claude-sonnet-4-5 ".to_string()),
+            },
+        );
+        raw.insert(
+            "engineer".to_string(),
+            RoleAiProfile {
+                provider: Some("command-code".to_string()),
+                model: Some("  ".to_string()),
+            },
+        );
+        raw.insert(
+            "qa".to_string(),
+            RoleAiProfile {
+                provider: Some("".to_string()),
+                model: None,
+            },
+        );
+        raw.insert(
+            "unknown_role".to_string(),
+            RoleAiProfile {
+                provider: Some("openai".to_string()),
+                model: Some("gpt-4o".to_string()),
+            },
+        );
+
+        let cleaned = validate_role_ai(raw).expect("valid role_ai");
+        assert_eq!(cleaned.len(), 2);
+        assert_eq!(cleaned["pm"].provider.as_deref(), Some("anthropic"));
+        assert_eq!(cleaned["pm"].model.as_deref(), Some("claude-sonnet-4-5"));
+        assert_eq!(cleaned["engineer"].provider.as_deref(), Some("commandcode"));
+        assert_eq!(cleaned["engineer"].model, None);
+        assert!(!cleaned.contains_key("qa"));
+        assert!(!cleaned.contains_key("unknown_role"));
+
+        // Unknown provider rejected
+        let mut bad_provider = HashMap::new();
+        bad_provider.insert(
+            "pm".to_string(),
+            RoleAiProfile {
+                provider: Some("deepseek-typo".to_string()),
+                model: None,
+            },
+        );
+        let err = validate_role_ai(bad_provider).unwrap_err();
+        assert!(err.contains("deepseek-typo"));
+
+        // Model > 120 chars rejected
+        let mut too_long = HashMap::new();
+        too_long.insert(
+            "architect".to_string(),
+            RoleAiProfile {
+                provider: Some("openai".to_string()),
+                model: Some("a".repeat(121)),
+            },
+        );
+        assert!(validate_role_ai(too_long).is_err());
+
+        // Control chars, URL injection chars, whitespace, path traversal, and leading dash rejected
+        for bad_model in [
+            "gemini-2.5\n--evil",
+            "gemini-2.5?key=evil",
+            "gemini-2.5#frag",
+            "gemini-2.5&foo=bar",
+            "../other-model",
+            "--danger-flag",
+            "model with space",
+        ] {
+            let mut bad = HashMap::new();
+            bad.insert(
+                "reviewer".to_string(),
+                RoleAiProfile {
+                    provider: Some("gemini".to_string()),
+                    model: Some(bad_model.to_string()),
+                },
+            );
+            assert!(
+                validate_role_ai(bad).is_err(),
+                "expected invalid model '{bad_model}' to be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn legacy_role_models_migrates_without_overwriting_role_ai() {
+        let ws = temp_workspace("role-ai-migration");
+        let dir = ws.join(".darkdev/squad/legacy-role-models");
+        std::fs::create_dir_all(&dir).unwrap();
+        let legacy_json = r#"{
+            "slug": "legacy-role-models",
+            "title": "Legacy Role Models",
+            "brief": "Test migration",
+            "preset": "full",
+            "activeStage": "pm",
+            "stages": [],
+            "roleModels": {
+                "pm": "openai",
+                "engineer": "anthropic",
+                "qa": "invalid-legacy"
+            },
+            "roleAi": {
+                "pm": { "provider": "gemini", "model": "gemini-2.5-pro" }
+            },
+            "autoLoopCount": 0,
+            "createdAt": "2026-01-01T00:00:00Z",
+            "updatedAt": "2026-01-01T00:00:00Z"
+        }"#;
+        std::fs::write(dir.join("board.json"), legacy_json).unwrap();
+
+        let board = load_board(&dir).expect("load and migrate board");
+        assert_eq!(
+            board.role_ai.get("pm").and_then(|p| p.provider.as_deref()),
+            Some("gemini")
+        );
+        assert_eq!(
+            board.role_ai.get("pm").and_then(|p| p.model.as_deref()),
+            Some("gemini-2.5-pro")
+        );
+        assert_eq!(
+            board
+                .role_ai
+                .get("engineer")
+                .and_then(|p| p.provider.as_deref()),
+            Some("anthropic")
+        );
+        assert_eq!(board.role_ai.get("engineer").and_then(|p| p.model.as_deref()), None);
+        assert!(!board.role_ai.contains_key("qa"));
+
+        // load_board stays read-only on legacy files; saving migrates cleanly without roleModels
+        let before_save = std::fs::read_to_string(dir.join("board.json")).unwrap();
+        assert!(before_save.contains("roleModels"));
+        save_board(&dir, &board).expect("save migrated board");
+        let saved = std::fs::read_to_string(dir.join("board.json")).unwrap();
+        assert!(!saved.contains("roleModels"));
+        assert!(saved.contains("roleAi"));
+
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn resolve_and_preflight_role_ai_rules() {
+        let ws = temp_workspace("role-ai-resolve");
+        let mut role_ai = HashMap::new();
+        role_ai.insert(
+            "pm".to_string(),
+            RoleAiProfile {
+                provider: Some("openai".to_string()),
+                model: Some("o3-mini".to_string()),
+            },
+        );
+        role_ai.insert(
+            "architect".to_string(),
+            RoleAiProfile {
+                provider: None,
+                model: Some("custom-arch-model".to_string()),
+            },
+        );
+        role_ai.insert(
+            "engineer".to_string(),
+            RoleAiProfile {
+                provider: Some("ollama".to_string()),
+                model: None,
+            },
+        );
+        let board = create_session(
+            &ws,
+            "Resolve Test",
+            "Brief",
+            SquadPreset::Full,
+            Some(role_ai),
+            None,
+            None,
+            None,
+            None,
+        )
+        .expect("create session");
+
+        let pm = resolve_role_ai(&board, SquadRole::Pm).expect("resolve pm");
+        assert_eq!(pm.provider_override, Some(LlmProvider::OpenAi));
+        assert_eq!(pm.model_override.as_deref(), Some("o3-mini"));
+
+        let arch = resolve_role_ai(&board, SquadRole::Architect).expect("resolve arch");
+        assert_eq!(arch.provider_override, None);
+        assert_eq!(arch.model_override.as_deref(), Some("custom-arch-model"));
+
+        let eng = resolve_role_ai(&board, SquadRole::Engineer).expect("resolve eng");
+        assert_eq!(eng.provider_override, Some(LlmProvider::Ollama));
+        assert_eq!(eng.model_override, None);
+        assert!(preflight_role_ai(SquadRole::Engineer, &eng).is_ok());
+
+        let qa = resolve_role_ai(&board, SquadRole::Qa).expect("resolve qa");
+        assert_eq!(qa.provider_override, None);
+        assert_eq!(qa.model_override, None);
+
+        // Runtime validation rejects tampered board.json provider or unsafe model (PRD R-2)
+        let mut tampered = board.clone();
+        tampered.role_ai.insert(
+            "qa".to_string(),
+            RoleAiProfile {
+                provider: Some("typo-provider".to_string()),
+                model: None,
+            },
+        );
+        assert!(resolve_role_ai(&tampered, SquadRole::Qa).is_err());
+
+        tampered.role_ai.insert(
+            "qa".to_string(),
+            RoleAiProfile {
+                provider: Some("gemini".to_string()),
+                model: Some("../evil?x=1".to_string()),
+            },
+        );
+        assert!(resolve_role_ai(&tampered, SquadRole::Qa).is_err());
+
+        // If OPENAI_API_KEY is unset, preflight must fail with actionable error naming role, provider, model, key
+        if env_missing("OPENAI_API_KEY") {
+            let err = preflight_role_ai(SquadRole::Pm, &pm).unwrap_err();
+            assert!(err.contains("@pm"));
+            assert!(err.contains("openai"));
+            assert!(err.contains("o3-mini"));
+            assert!(err.contains("OPENAI_API_KEY"));
+        }
+
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn update_session_settings_persists_validates_and_resets_role_ai() {
+        let ws = temp_workspace("role-ai-settings");
+        let board = create_session(
+            &ws,
+            "Settings Role AI",
+            "Brief",
+            SquadPreset::Full,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        .expect("create session");
+
+        // Persist valid role_ai
+        let mut next = HashMap::new();
+        next.insert(
+            "reviewer".to_string(),
+            RoleAiProfile {
+                provider: Some("anthropic".to_string()),
+                model: Some("claude-sonnet-4-5".to_string()),
+            },
+        );
+        let updated = update_session_settings(
+            None,
+            None,
+            &ws,
+            &board.slug,
+            None,
+            None,
+            None,
+            Some(next),
+        )
+        .expect("save role_ai");
+        assert_eq!(
+            updated.role_ai.get("reviewer").and_then(|p| p.provider.as_deref()),
+            Some("anthropic")
+        );
+        assert_eq!(
+            updated.role_ai.get("reviewer").and_then(|p| p.model.as_deref()),
+            Some("claude-sonnet-4-5")
+        );
+
+        // Invalid role_ai rejected and board.json remains unchanged
+        let mut invalid = HashMap::new();
+        invalid.insert(
+            "pm".to_string(),
+            RoleAiProfile {
+                provider: Some("unknown-provider".to_string()),
+                model: None,
+            },
+        );
+        assert!(update_session_settings(
+            None,
+            None,
+            &ws,
+            &board.slug,
+            Some(HandoffMode::ManualGate),
+            None,
+            None,
+            Some(invalid),
+        )
+        .is_err());
+
+        let reloaded = load_board(&session_dir(&ws, &board.slug).unwrap()).unwrap();
+        assert_eq!(reloaded.handoff_mode, HandoffMode::Auto);
+        assert_eq!(
+            reloaded.role_ai.get("reviewer").and_then(|p| p.model.as_deref()),
+            Some("claude-sonnet-4-5")
+        );
+
+        // Reset all by passing empty map
+        let reset = update_session_settings(
+            None,
+            None,
+            &ws,
+            &board.slug,
+            None,
+            None,
+            None,
+            Some(HashMap::new()),
+        )
+        .expect("reset role_ai");
+        assert!(reset.role_ai.is_empty());
+
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn create_session_persists_design_ref_rejects_oversize_and_loads_preview_artifact() {
+        let ws = temp_workspace("design-ref-preview");
+
+        // Reject > 500 chars
+        let too_long = "x".repeat(501);
+        assert!(create_session(
+            &ws,
+            "Too Long Ref",
+            "Brief",
+            SquadPreset::Full,
+            None,
+            None,
+            None,
+            None,
+            Some(too_long),
+        )
+        .is_err());
+
+        // Accept valid design_ref and persist it
+        let board = create_session(
+            &ws,
+            "Canvas Session",
+            "Brief UI/UX",
+            SquadPreset::Full,
+            None,
+            None,
+            None,
+            None,
+            Some("  https://figma.com/design/abc/App?node-id=1-2  ".to_string()),
+        )
+        .expect("create session with design_ref");
+        assert_eq!(
+            board.design_ref.as_deref(),
+            Some("https://figma.com/design/abc/App?node-id=1-2")
+        );
+
+        let dir = session_dir(&ws, &board.slug).unwrap();
+        std::fs::write(
+            dir.join(DESIGN_PREVIEW_FILE),
+            "<!DOCTYPE html><html><body><main id=\"canvas-app\">Hello</main></body></html>",
+        )
+        .unwrap();
+
+        let detail = get_session_detail(&ws, &board.slug).expect("get detail");
+        assert!(detail.artifacts.contains_key(DESIGN_PREVIEW_FILE));
+        assert!(detail.artifacts[DESIGN_PREVIEW_FILE].contains("canvas-app"));
+
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn design_preview_helpers_extract_tokens_preview_and_handoff_summary() {
+        assert!(provider_supports_mcp(LlmProvider::Antigravity));
+        assert!(provider_supports_mcp(LlmProvider::Copilot));
+        assert!(provider_supports_mcp(LlmProvider::CommandCode));
+        assert!(!provider_supports_mcp(LlmProvider::Gemini));
+        assert!(!provider_supports_mcp(LlmProvider::OpenAi));
+        assert!(!provider_supports_mcp(LlmProvider::Anthropic));
+        assert!(!provider_supports_mcp(LlmProvider::Ollama));
+
+        // Explicit markers
+        let marked = "# Design Spec\n\n<!-- DARKDEV_DESIGN_PREVIEW_START -->\n<!DOCTYPE html><html><body><h1>OK</h1></body></html>\n<!-- DARKDEV_DESIGN_PREVIEW_END -->\n\n## Notes";
+        let (md, html) = extract_design_preview_html(marked);
+        assert!(html.as_deref().unwrap().starts_with("<!DOCTYPE html>"));
+        assert!(md.contains("02_design_preview.html"));
+        assert!(!md.contains("<h1>OK</h1>"));
+
+        // Fallback fenced ```html
+        let fenced = "# Spec\n\n```html\n<!doctype html>\n<html><body><div id=\"root\">Hi</div></body></html>\n```\n";
+        let (md2, html2) = extract_design_preview_html(fenced);
+        assert!(html2.as_deref().unwrap().contains("id=\"root\""));
+        assert!(md2.contains("02_design_preview.html"));
+
+        // No HTML
+        let (md3, html3) = extract_design_preview_html("# Spec only");
+        assert!(html3.is_none());
+        assert_eq!(md3, "# Spec only");
+
+        // Workspace CSS token extraction & handoff summary budget
+        let ws = temp_workspace("design-tokens");
+        std::fs::create_dir_all(ws.join("src")).unwrap();
+        std::fs::write(
+            ws.join("src/styles.css"),
+            ":root {\n  --studio-bg: #020617;\n  --studio-primary: #0891b2;\n}\nbody { color: white; }\n",
+        )
+        .unwrap();
+        let tokens = extract_workspace_design_tokens(&ws);
+        assert!(tokens.contains("--studio-bg: #020617;"));
+        assert!(tokens.contains("--studio-primary: #0891b2;"));
+
+        let big_html = format!(
+            "<!DOCTYPE html><html><head><style>:root {{ --accent: #22d3ee; }}</style></head><body><section id=\"hero\">{}</section></body></html>",
+            "a".repeat(5000)
+        );
+        let summary = summarize_design_preview_for_handoff(&big_html, 400);
+        assert!(summary.contains("--accent: #22d3ee;"));
+        assert!(summary.contains("hero"));
+        assert!(summary.chars().count() <= 400);
+
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn build_role_context_pack_injects_design_tokens_and_handoff_summary() {
+        let ws = temp_workspace("design-handoff-ctx");
+        std::fs::create_dir_all(ws.join("src")).unwrap();
+        std::fs::write(
+            ws.join("src/styles.css"),
+            ":root {\n  --studio-primary: #0891b2;\n}\n",
+        )
+        .unwrap();
+
+        let board = create_session(
+            &ws,
+            "Design Handoff",
+            "Build Canvas",
+            SquadPreset::Full,
+            None,
+            None,
+            None,
+            None,
+            Some("Google Stitch project: stitch-99".to_string()),
+        )
+        .expect("create session");
+        let dir = session_dir(&ws, &board.slug).unwrap();
+        std::fs::write(dir.join("01_prd.md"), "# PRD\nAC-1").unwrap();
+        std::fs::write(dir.join("02_design_spec.md"), "# Design Spec").unwrap();
+        std::fs::write(
+            dir.join(DESIGN_PREVIEW_FILE),
+            "<!DOCTYPE html><html><head><style>:root {\n  --panel: #0f172a;\n}</style></head><body><main id=\"preview-main\">Preview</main></body></html>",
+        )
+        .unwrap();
+
+        let ui_ctx = build_role_context_pack(&ws, &board, SquadRole::UiUx, None).unwrap();
+        assert!(ui_ctx.contains("Google Stitch project: stitch-99"));
+        assert!(ui_ctx.contains("--studio-primary: #0891b2;"));
+        assert!(ui_ctx.contains("=== KAPABILITAS MCP ==="));
+
+        let arch_ctx = build_role_context_pack(&ws, &board, SquadRole::Architect, None).unwrap();
+        assert!(arch_ctx.contains("=== RINGKASAN 02_design_preview.html ==="));
+        assert!(arch_ctx.contains("preview-main"));
+
+        let eng_ctx = build_role_context_pack(&ws, &board, SquadRole::Engineer, None).unwrap();
+        assert!(eng_ctx.contains("=== RINGKASAN 02_design_preview.html ==="));
+        assert!(eng_ctx.contains("--panel: #0f172a;"));
+
+        let _ = std::fs::remove_dir_all(&ws);
     }
 }

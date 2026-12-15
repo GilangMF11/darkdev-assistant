@@ -38,6 +38,15 @@
   height: 260px;
   background: transparent;
   cursor: grab;
+  transition: transform 150ms ease;
+}
+
+#darkdev-canvas.menu-shift-left {
+  transform: translateX(-76px);
+}
+
+#darkdev-canvas.menu-shift-right {
+  transform: translateX(76px);
 }
 
 #darkdev-canvas.dragging {

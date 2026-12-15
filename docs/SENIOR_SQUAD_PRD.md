@@ -179,7 +179,8 @@ Penambahan tab baru **`Senior Squad`** di top tab bar Darkdev Studio (`src/studi
 - **Data Structures:**
   - `SquadRole`: `Pm`, `UiUx`, `Architect`, `Engineer`, `Reviewer`, `Qa`
   - `StageStatus`: `Pending`, `Running`, `WaitingApproval`, `ChangesRequested`, `Approved`, `Skipped`
-  - `SquadBoard`: metadata sesi (`slug`, `title`, `preset`, `active_stage`, `stages`, `role_models`, `role_skills`, `created_at`, `updated_at`)
+  - `RoleAiProfile`: `{ provider?: string, model?: string }` (kosong/absent berarti mewarisi pengaturan global saat runtime)
+  - `SquadBoard`: metadata sesi (`slug`, `title`, `preset`, `active_stage`, `stages`, `role_ai` [migrasi otomatis dari `role_models` lama], `role_skills`, `handoff_mode`, `max_revision_loops`, `created_at`, `updated_at`)
   - `SquadSkillInfo`: `{ name, description, source: "workspace" | "global", path }`
   - `SquadIssue`: `{ id, reporter_role, severity, title, detail, status: "open" | "fixed" | "verified" }`
 - **Eksekusi Peran:**
@@ -193,7 +194,8 @@ Penambahan tab baru **`Senior Squad`** di top tab bar Darkdev Studio (`src/studi
 | :--- | :--- | :--- | :--- |
 | `squad_list_sessions` | — | `Vec<SquadBoard>` | Membaca seluruh sesi di `.darkdev/squad/`. |
 | `squad_list_skills` | — | `Vec<SquadSkillInfo>` | Memindai `SKILL.md` & rules dari `.agents/` dan `~/.gemini/config/` (YAML frontmatter). |
-| `squad_create_session` | `title, brief, preset, role_models, role_skills` | `SquadBoard` | Membuat folder sesi baru & menginisialisasi `board.json`. |
+| `squad_create_session` | `title, brief, preset, role_ai?, role_skills?, handoff_mode?, max_revision_loops?` | `SquadBoard` | Membuat folder sesi baru & menginisialisasi `board.json` (tetap menerima `role_models` legacy). |
+| `squad_update_session_settings` | `slug, handoff_mode?, max_revision_loops?, reset_loop_count?, role_ai?` | `SquadBoard` | Memperbarui mode handoff, batas loop revisi, atau konfigurasi AI per peran (`roleAi`) dengan validasi ketat & penguncian saat stage berjalan. |
 | `squad_get_session` | `slug` | `SquadSessionDetail` | Memuat `board.json`, isi seluruh artefak, `decisions.md`, dan `issues.json`. |
 | `squad_run_stage` | `slug, role, instruction?` | `SquadStageResult` | Menjalankan peran tertentu dengan context pack otomatis & streaming live. |
 | `squad_approve_stage` | `slug, role` | `SquadBoard` | Menyetujui Quality Gate & membuka tahap berikutnya. |

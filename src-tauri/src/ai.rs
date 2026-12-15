@@ -22,14 +22,21 @@ impl LlmProvider {
     }
 
     pub fn parse(raw: &str) -> Self {
+        Self::parse_strict(raw).unwrap_or(Self::Gemini)
+    }
+
+    /// Strict variant used for user-supplied provider values: unknown input yields `None`
+    /// instead of silently falling back to Gemini.
+    pub fn parse_strict(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
-            "openai" => Self::OpenAi,
-            "anthropic" | "claude" => Self::Anthropic,
-            "ollama" | "local" => Self::Ollama,
-            "antigravity" | "agy" => Self::Antigravity,
-            "copilot" | "github-copilot" | "gh-copilot" => Self::Copilot,
-            "commandcode" | "command-code" | "cmdc" => Self::CommandCode,
-            _ => Self::Gemini,
+            "gemini" => Some(Self::Gemini),
+            "openai" => Some(Self::OpenAi),
+            "anthropic" | "claude" => Some(Self::Anthropic),
+            "ollama" | "local" => Some(Self::Ollama),
+            "antigravity" | "agy" => Some(Self::Antigravity),
+            "copilot" | "github-copilot" | "gh-copilot" => Some(Self::Copilot),
+            "commandcode" | "command-code" | "cmdc" => Some(Self::CommandCode),
+            _ => None,
         }
     }
 
@@ -42,6 +49,79 @@ impl LlmProvider {
             Self::Antigravity => "antigravity",
             Self::Copilot => "copilot",
             Self::CommandCode => "commandcode",
+        }
+    }
+}
+
+/// Validates a model identifier to prevent URL path/query injection and CLI flag injection.
+pub(crate) fn is_safe_model_id(raw: &str) -> bool {
+    !raw.is_empty()
+        && raw.chars().count() <= 120
+        && !raw.starts_with('-')
+        && !raw.contains("..")
+        && raw
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '/' | '@' | '-'))
+}
+
+/// Resolves a model for a single request: explicit override → env → built-in default.
+/// Returning `None` for CLI providers means "let the CLI use its own default".
+pub(crate) fn resolve_model(
+    model_override: Option<&str>,
+    env_key: &str,
+    default: Option<&str>,
+) -> Option<String> {
+    model_override
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            std::env::var(env_key)
+                .ok()
+                .map(|m| m.trim().to_string())
+                .filter(|m| !m.is_empty())
+        })
+        .or_else(|| default.map(str::to_string))
+}
+
+pub(crate) fn resolve_model_or(
+    model_override: Option<&str>,
+    env_key: &str,
+    default: &str,
+) -> String {
+    resolve_model(model_override, env_key, Some(default)).unwrap_or_else(|| default.to_string())
+}
+
+fn is_agy_foreign_model(m: &str) -> bool {
+    let lc = m.to_ascii_lowercase();
+    lc.starts_with("gpt-")
+        || lc.starts_with("o1")
+        || lc.starts_with("o3")
+        || lc.starts_with("llama")
+        || lc.starts_with("qwen")
+        || lc.starts_with("mistral")
+        || lc.starts_with("deepseek")
+}
+
+fn is_local_ollama_model(m: &str) -> bool {
+    let lc = m.to_ascii_lowercase();
+    lc.starts_with("llama")
+        || lc.starts_with("qwen")
+        || lc.starts_with("mistral")
+        || lc.starts_with("deepseek")
+        || lc.contains(':')
+}
+
+fn push_cli_model_arg(
+    args: &mut Vec<String>,
+    model: Option<&str>,
+    explicit_model: bool,
+    ignore_global: fn(&str) -> bool,
+) {
+    if let Some(m) = model.map(str::trim).filter(|m| is_safe_model_id(m)) {
+        if explicit_model || !ignore_global(m) {
+            args.push("--model".to_string());
+            args.push(m.to_string());
         }
     }
 }
@@ -186,6 +266,7 @@ pub async fn ask_llm_stream<F>(
     workspace_context: Option<&str>,
     detailed_mode: bool,
     provider_override: Option<LlmProvider>,
+    model_override: Option<&str>,
     on_chunk: F,
 ) -> Result<String, String>
 where
@@ -199,6 +280,7 @@ where
         workspace_context,
         detailed_mode,
         provider_override,
+        model_override,
         None,
         on_chunk,
     )
@@ -214,6 +296,7 @@ pub async fn ask_llm_stream_cancellable<F>(
     workspace_context: Option<&str>,
     detailed_mode: bool,
     provider_override: Option<LlmProvider>,
+    model_override: Option<&str>,
     cancel: Option<std::sync::Arc<StreamCancelHandle>>,
     mut on_chunk: F,
 ) -> Result<String, String>
@@ -229,6 +312,7 @@ where
                 prompt,
                 history,
                 &system_text,
+                model_override,
                 image_jpeg_b64,
                 cancel.as_deref(),
                 &mut on_chunk,
@@ -240,6 +324,7 @@ where
                 prompt,
                 history,
                 &system_text,
+                model_override,
                 image_jpeg_b64,
                 cancel.as_deref(),
                 &mut on_chunk,
@@ -251,6 +336,7 @@ where
                 prompt,
                 history,
                 &system_text,
+                model_override,
                 image_jpeg_b64,
                 cancel.as_deref(),
                 &mut on_chunk,
@@ -262,6 +348,7 @@ where
                 prompt,
                 history,
                 &system_text,
+                model_override,
                 image_jpeg_b64,
                 cancel.as_deref(),
                 &mut on_chunk,
@@ -269,13 +356,37 @@ where
             .await
         }
         LlmProvider::Antigravity => {
-            stream_antigravity(prompt, history, &system_text, cancel, &mut on_chunk).await
+            stream_antigravity(
+                prompt,
+                history,
+                &system_text,
+                model_override,
+                cancel,
+                &mut on_chunk,
+            )
+            .await
         }
         LlmProvider::Copilot => {
-            stream_copilot(prompt, history, &system_text, cancel, &mut on_chunk).await
+            stream_copilot(
+                prompt,
+                history,
+                &system_text,
+                model_override,
+                cancel,
+                &mut on_chunk,
+            )
+            .await
         }
         LlmProvider::CommandCode => {
-            stream_commandcode(prompt, history, &system_text, cancel, &mut on_chunk).await
+            stream_commandcode(
+                prompt,
+                history,
+                &system_text,
+                model_override,
+                cancel,
+                &mut on_chunk,
+            )
+            .await
         }
     }
 }
@@ -834,6 +945,7 @@ async fn stream_gemini<F>(
     prompt: &str,
     history: &[ChatTurn],
     system_text: &str,
+    model_override: Option<&str>,
     image_jpeg_b64: Option<&str>,
     cancel: Option<&StreamCancelHandle>,
     on_chunk: &mut F,
@@ -846,18 +958,18 @@ where
         .map(|k| k.trim().to_string())
         .filter(|k| !k.is_empty())
         .ok_or_else(|| "GEMINI_API_KEY belum diset di Settings/.env.".to_string())?;
-    let model = std::env::var("GEMINI_MODEL")
-        .ok()
-        .map(|m| m.trim().to_string())
-        .filter(|m| !m.is_empty())
-        .unwrap_or_else(|| "gemini-3.8-flash".to_string());
+    let model = resolve_model_or(model_override, "GEMINI_MODEL", "gemini-3.8-flash");
+    if !is_safe_model_id(&model) || model.contains('/') {
+        return Err(format!("Nama model Gemini tidak valid: '{model}'."));
+    }
 
     let url = format!(
-        "https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse&key={api_key}"
+        "https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse"
     );
     let body = build_gemini_body(prompt, history, system_text, image_jpeg_b64);
     let res = reqwest::Client::new()
         .post(&url)
+        .header("x-goog-api-key", &api_key)
         .json(&body)
         .send()
         .await
@@ -881,6 +993,7 @@ async fn stream_openai<F>(
     prompt: &str,
     history: &[ChatTurn],
     system_text: &str,
+    model_override: Option<&str>,
     image_jpeg_b64: Option<&str>,
     cancel: Option<&StreamCancelHandle>,
     on_chunk: &mut F,
@@ -893,11 +1006,7 @@ where
         .map(|k| k.trim().to_string())
         .filter(|k| !k.is_empty())
         .ok_or_else(|| "OPENAI_API_KEY belum diset di Settings/.env.".to_string())?;
-    let model = std::env::var("DARKDEV_LLM_MODEL")
-        .ok()
-        .map(|m| m.trim().to_string())
-        .filter(|m| !m.is_empty())
-        .unwrap_or_else(|| "gpt-4o-mini".to_string());
+    let model = resolve_model_or(model_override, "DARKDEV_LLM_MODEL", "gpt-4o-mini");
 
     let mut body = build_openai_body(&model, prompt, history, system_text, image_jpeg_b64);
     body["stream"] = serde_json::json!(true);
@@ -928,6 +1037,7 @@ async fn stream_anthropic<F>(
     prompt: &str,
     history: &[ChatTurn],
     system_text: &str,
+    model_override: Option<&str>,
     image_jpeg_b64: Option<&str>,
     cancel: Option<&StreamCancelHandle>,
     on_chunk: &mut F,
@@ -940,11 +1050,11 @@ where
         .map(|k| k.trim().to_string())
         .filter(|k| !k.is_empty())
         .ok_or_else(|| "ANTHROPIC_API_KEY belum diset di Settings/.env.".to_string())?;
-    let model = std::env::var("DARKDEV_LLM_MODEL")
-        .ok()
-        .map(|m| m.trim().to_string())
-        .filter(|m| !m.is_empty())
-        .unwrap_or_else(|| "claude-3-5-sonnet-latest".to_string());
+    let model = resolve_model_or(
+        model_override,
+        "DARKDEV_LLM_MODEL",
+        "claude-3-5-sonnet-latest",
+    );
 
     let mut body = build_anthropic_body(&model, prompt, history, system_text, image_jpeg_b64);
     body["stream"] = serde_json::json!(true);
@@ -976,6 +1086,7 @@ async fn stream_ollama<F>(
     prompt: &str,
     history: &[ChatTurn],
     system_text: &str,
+    model_override: Option<&str>,
     image_jpeg_b64: Option<&str>,
     cancel: Option<&StreamCancelHandle>,
     on_chunk: &mut F,
@@ -988,11 +1099,7 @@ where
         .map(|u| u.trim().trim_end_matches('/').to_string())
         .filter(|u| !u.is_empty())
         .unwrap_or_else(|| "http://localhost:11434".to_string());
-    let model = std::env::var("DARKDEV_LLM_MODEL")
-        .ok()
-        .map(|m| m.trim().to_string())
-        .filter(|m| !m.is_empty())
-        .unwrap_or_else(|| "llama3.2".to_string());
+    let model = resolve_model_or(model_override, "DARKDEV_LLM_MODEL", "llama3.2");
 
     let mut body = build_ollama_body(&model, prompt, history, system_text, image_jpeg_b64);
     body["stream"] = serde_json::json!(true);
@@ -1127,9 +1234,15 @@ pub fn parse_agy_stream_line(raw_line: &str) -> Option<AgyStreamEvent> {
         "step_update" => {
             let su = val.get("step_update")?;
             let step_type = su.get("step_type").and_then(|v| v.as_str()).unwrap_or("");
-            if let Some(delta) = su.get("text_delta").and_then(|v| v.as_str()) {
-                if !delta.is_empty() && step_type == "agent_response" {
-                    return Some(AgyStreamEvent::TextDelta(delta.to_string()));
+            if step_type == "agent_response" {
+                if let Some(delta) = su
+                    .get("text_delta")
+                    .or_else(|| su.get("text"))
+                    .and_then(|v| v.as_str())
+                {
+                    if !delta.is_empty() {
+                        return Some(AgyStreamEvent::TextDelta(delta.to_string()));
+                    }
                 }
             }
             let state = su.get("state").and_then(|v| v.as_str()).unwrap_or("");
@@ -1151,6 +1264,9 @@ pub fn parse_agy_stream_line(raw_line: &str) -> Option<AgyStreamEvent> {
                 .map(String::from);
             let response = res
                 .get("response")
+                .or_else(|| res.get("text"))
+                .or_else(|| res.get("error"))
+                .or_else(|| res.get("message"))
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .trim()
@@ -1166,6 +1282,20 @@ pub fn parse_agy_stream_line(raw_line: &str) -> Option<AgyStreamEvent> {
                 status,
             })
         }
+        "error" => {
+            let msg = val
+                .get("error")
+                .or_else(|| val.get("message"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("Antigravity CLI error")
+                .trim()
+                .to_string();
+            Some(AgyStreamEvent::FinalResult {
+                conversation_id: None,
+                response: msg,
+                status: "ERROR".to_string(),
+            })
+        }
         _ => None,
     }
 }
@@ -1179,6 +1309,7 @@ pub fn build_agy_cli_args(
     resume_conversation_id: Option<&str>,
     sandbox: bool,
     skip_permissions: bool,
+    explicit_model: bool,
 ) -> Vec<String> {
     let mut args = vec![
         "--disable-slash-commands".to_string(),
@@ -1202,21 +1333,7 @@ pub fn build_agy_cli_args(
         args.push("--resume".to_string());
         args.push(cid.to_string());
     }
-    if let Some(m) = model.map(str::trim).filter(|m| !m.is_empty()) {
-        // Ignore leftover OpenAI/Ollama model names when switching to Antigravity
-        let lc = m.to_ascii_lowercase();
-        let looks_foreign = lc.starts_with("gpt-")
-            || lc.starts_with("o1")
-            || lc.starts_with("o3")
-            || lc.starts_with("llama")
-            || lc.starts_with("qwen")
-            || lc.starts_with("mistral")
-            || lc.starts_with("deepseek");
-        if !looks_foreign {
-            args.push("--model".to_string());
-            args.push(m.to_string());
-        }
-    }
+    push_cli_model_arg(&mut args, model, explicit_model, is_agy_foreign_model);
     args.push("--print".to_string());
     args.push(full_prompt.to_string());
     args
@@ -1234,10 +1351,22 @@ async fn ask_antigravity(
         .map(|m| m.trim().to_string())
         .filter(|m| !m.is_empty());
 
-    let args = build_agy_cli_args(&full_prompt, model.as_deref(), None, "text", None, false, false);
+    // In headless `--print` mode with closed stdin, `agy` auto-denies even `read_file`
+    // unless permissions are auto-approved; pair `--mode plan` + `--sandbox` to keep
+    // chat/analysis read-only while allowing workspace inspection.
+    let args = build_agy_cli_args(
+        &full_prompt,
+        model.as_deref(),
+        Some("plan"),
+        "text",
+        None,
+        true,
+        true,
+        false,
+    );
 
     let mut cmd = tokio::process::Command::new(&agy_bin);
-    cmd.args(&args);
+    cmd.args(&args).stdin(std::process::Stdio::null());
     crate::platform::hide_console_window_tokio(&mut cmd);
 
     let ws = crate::platform::default_workspace_root();
@@ -1245,9 +1374,9 @@ async fn ask_antigravity(
         cmd.current_dir(&ws);
     }
 
-    let output = tokio::time::timeout(std::time::Duration::from_secs(180), cmd.output())
+    let output = tokio::time::timeout(std::time::Duration::from_secs(600), cmd.output())
         .await
-        .map_err(|_| "Antigravity CLI (agy) timeout setelah 180 detik.".to_string())?
+        .map_err(|_| "Antigravity CLI (agy) timeout setelah 600 detik.".to_string())?
         .map_err(|err| {
             format!(
                 "Gagal menjalankan Antigravity CLI ('{agy_bin}'): {err}. Pastikan 'agy' terpasang dan sudah login."
@@ -1279,6 +1408,7 @@ async fn stream_antigravity<F>(
     prompt: &str,
     history: &[ChatTurn],
     system_text: &str,
+    model_override: Option<&str>,
     cancel: Option<std::sync::Arc<StreamCancelHandle>>,
     on_chunk: &mut F,
 ) -> Result<String, String>
@@ -1287,11 +1417,20 @@ where
 {
     let agy_bin = resolve_agy_binary();
     let full_prompt = build_antigravity_prompt(prompt, history, system_text);
-    let model = std::env::var("DARKDEV_LLM_MODEL")
-        .ok()
-        .map(|m| m.trim().to_string())
-        .filter(|m| !m.is_empty());
-    let args = build_agy_cli_args(&full_prompt, model.as_deref(), None, "stream-json", None, false, false);
+    let model = resolve_model(model_override, "DARKDEV_LLM_MODEL", None);
+    // In headless `--print` mode with closed stdin, `agy` auto-denies even `read_file`
+    // unless permissions are auto-approved; pair `--mode plan` + `--sandbox` to keep
+    // chat/analysis read-only while allowing workspace inspection.
+    let args = build_agy_cli_args(
+        &full_prompt,
+        model.as_deref(),
+        Some("plan"),
+        "stream-json",
+        None,
+        true,
+        true,
+        model_override.is_some(),
+    );
     let ws = crate::platform::default_workspace_root();
 
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Result<AgyStreamEvent, String>>();
@@ -1305,7 +1444,10 @@ where
         use std::process::{Command, Stdio};
 
         let mut cmd = Command::new(&agy_bin);
-        cmd.args(&args).stdout(Stdio::piped()).stderr(Stdio::piped());
+        cmd.args(&args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         crate::platform::hide_console_window(&mut cmd);
         if !ws.is_empty() && std::path::Path::new(&ws).is_dir() {
             cmd.current_dir(&ws);
@@ -1330,14 +1472,22 @@ where
         }
 
         let stderr_handle = child.stderr.take().map(spawn_stderr_drain);
+        let mut saw_json_event = false;
+        let mut plain_lines: Vec<String> = Vec::new();
 
         if let Some(stdout) = child.stdout.take() {
             let reader = BufReader::new(stdout);
             for line in reader.lines().map_while(Result::ok) {
                 if let Some(ev) = parse_agy_stream_line(&line) {
+                    saw_json_event = true;
                     if tx.send(Ok(ev)).is_err() {
                         let _ = child.kill();
                         break;
+                    }
+                } else {
+                    let trimmed = line.trim();
+                    if !trimmed.is_empty() && !trimmed.starts_with('{') {
+                        plain_lines.push(line);
                     }
                 }
             }
@@ -1361,17 +1511,32 @@ where
             if !st.success() && !was_cancelled {
                 let detail = if !stderr_tail.is_empty() {
                     stderr_tail
+                } else if !plain_lines.is_empty() {
+                    plain_lines.join("\n")
                 } else {
                     format!("exit code {:?}", st.code())
                 };
                 let _ = tx.send(Err(format!("Antigravity CLI error: {detail}")));
+            } else if !saw_json_event && !plain_lines.is_empty() {
+                let _ = tx.send(Ok(AgyStreamEvent::FinalResult {
+                    conversation_id: None,
+                    response: plain_lines.join("\n").trim().to_string(),
+                    status: "SUCCESS".to_string(),
+                }));
+            } else if !stderr_tail.is_empty() && !was_cancelled {
+                let _ = tx.send(Ok(AgyStreamEvent::FinalResult {
+                    conversation_id: None,
+                    response: String::new(),
+                    status: format!("EMPTY ({})", stderr_tail.lines().last().unwrap_or("")),
+                }));
             }
         }
     });
 
     let mut streamed = String::new();
     let mut final_text = String::new();
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(180);
+    let mut final_status = String::new();
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(600);
 
     loop {
         if cancel.as_deref().is_some_and(StreamCancelHandle::is_cancelled) {
@@ -1392,7 +1557,15 @@ where
                 on_chunk(&delta);
                 streamed.push_str(&delta);
             }
-            Ok(Some(Ok(AgyStreamEvent::FinalResult { response, .. }))) => {
+            Ok(Some(Ok(AgyStreamEvent::FinalResult {
+                response, status, ..
+            }))) => {
+                if !status.is_empty() {
+                    final_status = status.clone();
+                }
+                if status.eq_ignore_ascii_case("ERROR") && !response.is_empty() {
+                    return Err(format!("Antigravity CLI error: {response}"));
+                }
                 if !response.is_empty() {
                     final_text = response;
                 }
@@ -1411,7 +1584,7 @@ where
                         terminate_process_pid(pid);
                     }
                 }
-                return Err("Antigravity CLI (agy) stream timeout setelah 180 detik.".to_string());
+                return Err("Antigravity CLI (agy) stream timeout setelah 600 detik.".to_string());
             }
         }
     }
@@ -1423,6 +1596,10 @@ where
         final_text
     } else if cancel.as_deref().is_some_and(StreamCancelHandle::is_cancelled) {
         String::new()
+    } else if !final_status.is_empty() {
+        return Err(format!(
+            "Respon stream Antigravity CLI kosong (status: {final_status})."
+        ));
     } else {
         return Err("Respon stream Antigravity CLI kosong.".to_string());
     };
@@ -1779,26 +1956,13 @@ pub fn build_copilot_cli_args(
     full_prompt: &str,
     model: Option<&str>,
     allow_all_tools: bool,
+    explicit_model: bool,
 ) -> Vec<String> {
     let mut args = Vec::new();
     if allow_all_tools {
         args.push("--allow-all-tools".to_string());
     }
-    if let Some(m) = model.map(str::trim).filter(|m| !m.is_empty()) {
-        // Ignore leftover local Ollama model names when switching to GitHub Copilot
-        let lc = m.to_ascii_lowercase();
-        let looks_local = lc.starts_with("llama")
-            || lc.starts_with("qwen")
-            || lc.starts_with("mistral")
-            || lc.starts_with("deepseek")
-            || lc.contains(':');
-        let invalid_model =
-            m.starts_with('-') || m.chars().any(|c| c.is_control() || c.is_whitespace());
-        if !looks_local && !invalid_model {
-            args.push("--model".to_string());
-            args.push(m.to_string());
-        }
-    }
+    push_cli_model_arg(&mut args, model, explicit_model, is_local_ollama_model);
     let safe_prompt = if full_prompt.starts_with('-') {
         format!(" {full_prompt}")
     } else {
@@ -1820,7 +1984,7 @@ async fn ask_copilot(
         .ok()
         .map(|m| m.trim().to_string())
         .filter(|m| !m.is_empty());
-    let args = build_copilot_cli_args(&full_prompt, model.as_deref(), false);
+    let args = build_copilot_cli_args(&full_prompt, model.as_deref(), false, false);
 
     let mut cmd = tokio::process::Command::new(&bin);
     cmd.args(&args);
@@ -1873,6 +2037,7 @@ async fn stream_copilot<F>(
     prompt: &str,
     history: &[ChatTurn],
     system_text: &str,
+    model_override: Option<&str>,
     cancel: Option<std::sync::Arc<StreamCancelHandle>>,
     on_chunk: &mut F,
 ) -> Result<String, String>
@@ -1881,11 +2046,13 @@ where
 {
     let bin = resolve_copilot_binary();
     let full_prompt = build_antigravity_prompt(prompt, history, system_text);
-    let model = std::env::var("DARKDEV_LLM_MODEL")
-        .ok()
-        .map(|m| m.trim().to_string())
-        .filter(|m| !m.is_empty());
-    let args = build_copilot_cli_args(&full_prompt, model.as_deref(), false);
+    let model = resolve_model(model_override, "DARKDEV_LLM_MODEL", None);
+    let args = build_copilot_cli_args(
+        &full_prompt,
+        model.as_deref(),
+        false,
+        model_override.is_some(),
+    );
     let ws = crate::platform::default_workspace_root();
 
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Result<String, String>>();
@@ -2140,6 +2307,24 @@ pub(crate) fn is_forbidden_windows_cmd_exe(bin: &str) -> bool {
     base == "cmd" || base == "cmd.exe"
 }
 
+/// Parses a single NDJSON line from `cmd -p --output-format json` (`text_delta` events only).
+pub fn parse_commandcode_text_delta(raw_line: &str) -> Option<String> {
+    let trimmed = raw_line.trim();
+    if !trimmed.starts_with('{') {
+        return None;
+    }
+    let val: serde_json::Value = serde_json::from_str(trimmed).ok()?;
+    let event = val.get("event")?;
+    if event.get("type").and_then(|v| v.as_str()) != Some("text_delta") {
+        return None;
+    }
+    event
+        .get("delta")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+}
+
 /// Memvalidasi path binary Command Code CLI dari karakter kontrol/metakarakter shell.
 pub fn validate_commandcode_binary_path(bin: &str) -> Result<(), String> {
     let trimmed = bin.trim();
@@ -2186,27 +2371,30 @@ pub fn redact_commandcode_secrets(text: &str) -> String {
     }
 }
 
-/// Menyusun argumen CLI Command Code (`--model <id>` opsional + `-p <prompt>`),
-/// sekaligus memblokir model lokal Ollama, flag injection, dan prompt leading-dash.
-pub fn build_commandcode_cli_args(full_prompt: &str, model: Option<&str>) -> Vec<String> {
-    let mut args = Vec::new();
-    if let Some(m) = model.map(str::trim).filter(|m| !m.is_empty()) {
-        // ponytail: sanitasi nama model lintas-provider tanpa skema map per-provider di .env
-        let lc = m.to_ascii_lowercase();
-        let looks_local = lc.starts_with("llama")
-            || lc.starts_with("qwen")
-            || lc.starts_with("mistral")
-            || lc.starts_with("deepseek")
-            || lc.contains(':');
-        let valid_chars = m
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '/' | '@' | '-'));
-        let invalid_model = m.starts_with('-') || !valid_chars;
-        if !looks_local && !invalid_model {
-            args.push("--model".to_string());
-            args.push(m.to_string());
-        }
+/// Menyusun argumen CLI Command Code (`--trust`, `--skip-onboarding`, mode izin, `--output-format`,
+/// `--model <id>` opsional, lalu `-p <prompt>` di akhir) sekaligus memblokir model lokal Ollama,
+/// flag injection, dan prompt leading-dash.
+pub fn build_commandcode_cli_args_with_options(
+    full_prompt: &str,
+    model: Option<&str>,
+    allow_all_tools: bool,
+    json_output: bool,
+    explicit_model: bool,
+) -> Vec<String> {
+    let mut args = vec!["--trust".to_string(), "--skip-onboarding".to_string()];
+    if allow_all_tools {
+        // Headless `-p` mode withholds mutating tools and blocks on prompts unless both
+        // `--yolo` (alias for `--dangerously-skip-permissions`) and `--tools-all` are passed.
+        args.push("--yolo".to_string());
+        args.push("--tools-all".to_string());
+    } else {
+        args.push("--plan".to_string());
     }
+    if json_output {
+        args.push("--output-format".to_string());
+        args.push("json".to_string());
+    }
+    push_cli_model_arg(&mut args, model, explicit_model, is_local_ollama_model);
     let safe_prompt = if full_prompt.starts_with('-') {
         format!(" {full_prompt}")
     } else {
@@ -2564,10 +2752,11 @@ async fn ask_commandcode(
         .ok()
         .map(|m| m.trim().to_string())
         .filter(|m| !m.is_empty());
-    let args = build_commandcode_cli_args(&full_prompt, model.as_deref());
+    let args =
+        build_commandcode_cli_args_with_options(&full_prompt, model.as_deref(), false, false, false);
 
     let mut cmd = tokio::process::Command::new(&bin);
-    cmd.args(&args);
+    cmd.args(&args).stdin(std::process::Stdio::null());
     crate::platform::hide_console_window_tokio(&mut cmd);
 
     let ws = crate::platform::default_workspace_root();
@@ -2575,9 +2764,9 @@ async fn ask_commandcode(
         cmd.current_dir(&ws);
     }
 
-    let output = tokio::time::timeout(std::time::Duration::from_secs(180), cmd.output())
+    let output = tokio::time::timeout(std::time::Duration::from_secs(600), cmd.output())
         .await
-        .map_err(|_| "Command Code CLI timeout setelah 180 detik.".to_string())?
+        .map_err(|_| "Command Code CLI timeout setelah 600 detik.".to_string())?
         .map_err(|err| {
             redact_commandcode_secrets(&format!(
                 "Gagal menjalankan Command Code CLI ('{bin}'): {err}. Pastikan `command-code` terpasang (`npm i -g command-code`) dan sudah login."
@@ -2614,6 +2803,7 @@ async fn stream_commandcode<F>(
     prompt: &str,
     history: &[ChatTurn],
     system_text: &str,
+    model_override: Option<&str>,
     cancel: Option<std::sync::Arc<StreamCancelHandle>>,
     on_chunk: &mut F,
 ) -> Result<String, String>
@@ -2623,11 +2813,14 @@ where
     let bin = resolve_commandcode_binary();
     validate_commandcode_binary_path(&bin)?;
     let full_prompt = build_antigravity_prompt(prompt, history, system_text);
-    let model = std::env::var("DARKDEV_LLM_MODEL")
-        .ok()
-        .map(|m| m.trim().to_string())
-        .filter(|m| !m.is_empty());
-    let args = build_commandcode_cli_args(&full_prompt, model.as_deref());
+    let model = resolve_model(model_override, "DARKDEV_LLM_MODEL", None);
+    let args = build_commandcode_cli_args_with_options(
+        &full_prompt,
+        model.as_deref(),
+        false,
+        true,
+        model_override.is_some(),
+    );
     let ws = crate::platform::default_workspace_root();
 
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Result<String, String>>();
@@ -2671,14 +2864,26 @@ where
 
         let stderr_handle = child.stderr.take().map(spawn_stderr_drain);
 
+        let mut saw_json_delta = false;
         if let Some(stdout) = child.stdout.take() {
             let reader = BufReader::new(stdout);
             for line in reader.lines().map_while(Result::ok) {
                 let clean = strip_ansi_str(&line);
                 let final_seg = clean.rsplit('\r').next().unwrap_or(&clean);
-                if tx.send(Ok(format!("{final_seg}\n"))).is_err() {
-                    let _ = child.kill();
-                    break;
+                if let Some(delta) = parse_commandcode_text_delta(final_seg) {
+                    saw_json_delta = true;
+                    if tx.send(Ok(delta)).is_err() {
+                        let _ = child.kill();
+                        break;
+                    }
+                } else if !saw_json_delta && !final_seg.trim_start().starts_with('{') {
+                    // Fallback for CLI versions that ignore --output-format json
+                    if !final_seg.trim().is_empty()
+                        && tx.send(Ok(format!("{final_seg}\n"))).is_err()
+                    {
+                        let _ = child.kill();
+                        break;
+                    }
                 }
             }
         }
@@ -2711,7 +2916,7 @@ where
     });
 
     let mut full = String::new();
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(180);
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(600);
 
     loop {
         if cancel.as_deref().is_some_and(StreamCancelHandle::is_cancelled) {
@@ -2724,7 +2929,7 @@ where
                     terminate_process_pid(pid);
                 }
             }
-            return Err("Command Code CLI stream timeout setelah 180 detik.".to_string());
+            return Err("Command Code CLI stream timeout setelah 600 detik.".to_string());
         }
         let next_msg = if let Some(ref handle) = cancel {
             tokio::select! {
@@ -2754,7 +2959,7 @@ where
                         terminate_process_pid(pid);
                     }
                 }
-                return Err("Command Code CLI stream timeout setelah 180 detik.".to_string());
+                return Err("Command Code CLI stream timeout setelah 600 detik.".to_string());
             }
         }
     }
@@ -2890,6 +3095,7 @@ mod tests {
             Some("conv-123"),
             true,
             true,
+            false,
         );
         let print_idx = args.iter().position(|a| a == "--print").expect("--print flag");
         assert_eq!(args.get(print_idx + 1).map(String::as_str), Some("halo"));
@@ -2899,12 +3105,12 @@ mod tests {
         assert!(args.contains(&"conv-123".to_string()));
 
         // Foreign OpenAI/Ollama model names are skipped cleanly
-        let skipped = build_agy_cli_args("halo", Some("gpt-4o-mini"), None, "text", None, false, false);
+        let skipped = build_agy_cli_args("halo", Some("gpt-4o-mini"), None, "text", None, false, false, false);
         assert!(!skipped.contains(&"--model".to_string()));
         assert!(!skipped.contains(&"--dangerously-skip-permissions".to_string()));
 
         // Flag-like resume conversation IDs are rejected to prevent argument injection
-        let injected = build_agy_cli_args("halo", None, None, "text", Some("--evil"), false, false);
+        let injected = build_agy_cli_args("halo", None, None, "text", Some("--evil"), false, false, false);
         assert!(!injected.contains(&"--resume".to_string()));
         assert!(!is_valid_agy_conversation_id("--evil"));
         assert!(!is_valid_agy_conversation_id("has space"));
@@ -2933,7 +3139,7 @@ mod tests {
         assert_eq!(LlmProvider::parse("github-copilot"), LlmProvider::Copilot);
         assert_eq!(LlmProvider::Copilot.as_str(), "copilot");
 
-        let copilot_args = build_copilot_cli_args("ringkas kode ini", Some("claude-sonnet-4.5"), true);
+        let copilot_args = build_copilot_cli_args("ringkas kode ini", Some("claude-sonnet-4.5"), true, false);
         assert!(copilot_args.contains(&"--allow-all-tools".to_string()));
         assert!(copilot_args.contains(&"--model".to_string()));
         assert!(copilot_args.contains(&"claude-sonnet-4.5".to_string()));
@@ -2941,17 +3147,17 @@ mod tests {
         assert_eq!(copilot_args.get(p_idx + 1).map(String::as_str), Some("ringkas kode ini"));
 
         // Local Ollama model names and flag-like/whitespace model names are skipped
-        let copilot_no_ollama = build_copilot_cli_args("halo", Some("llama3.2:latest"), false);
+        let copilot_no_ollama = build_copilot_cli_args("halo", Some("llama3.2:latest"), false, false);
         assert!(!copilot_no_ollama.contains(&"--model".to_string()));
         assert!(!copilot_no_ollama.contains(&"--allow-all-tools".to_string()));
 
-        let copilot_injected_model = build_copilot_cli_args("halo", Some("--evil"), false);
+        let copilot_injected_model = build_copilot_cli_args("halo", Some("--evil"), false, false);
         assert!(!copilot_injected_model.contains(&"--model".to_string()));
-        let copilot_space_model = build_copilot_cli_args("halo", Some("gpt 4"), false);
+        let copilot_space_model = build_copilot_cli_args("halo", Some("gpt 4"), false, false);
         assert!(!copilot_space_model.contains(&"--model".to_string()));
 
         // Prompt starting with '-' is prefixed with a space so it isn't parsed as a CLI flag
-        let copilot_dash_prompt = build_copilot_cli_args("--help", None, false);
+        let copilot_dash_prompt = build_copilot_cli_args("--help", None, false, false);
         let dash_p_idx = copilot_dash_prompt.iter().position(|a| a == "-p").expect("-p flag");
         assert_eq!(copilot_dash_prompt.get(dash_p_idx + 1).map(String::as_str), Some(" --help"));
 
@@ -2994,24 +3200,130 @@ mod tests {
         assert!(!is_forbidden_windows_cmd_exe("cmdc"));
         assert!(!is_forbidden_windows_cmd_exe("C:\\Users\\dev\\cmdc.exe"));
 
-        // 3. CLI args builder (model filter + flag injection + leading dash prompt)
-        let valid_args = build_commandcode_cli_args("ringkas file ini", Some("claude-sonnet-5"));
+        // 3. CLI args builder (model filter + flag injection + leading dash prompt + agent flags)
+        let valid_args = build_commandcode_cli_args_with_options(
+            "ringkas file ini",
+            Some("claude-sonnet-5"),
+            false,
+            false,
+            false,
+        );
         assert_eq!(
             valid_args,
-            vec!["--model", "claude-sonnet-5", "-p", "ringkas file ini"]
+            vec![
+                "--trust",
+                "--skip-onboarding",
+                "--plan",
+                "--model",
+                "claude-sonnet-5",
+                "-p",
+                "ringkas file ini"
+            ]
         );
 
-        let no_ollama = build_commandcode_cli_args("halo", Some("llama3.2:latest"));
-        assert_eq!(no_ollama, vec!["-p", "halo"]);
+        let agent_args = build_commandcode_cli_args_with_options(
+            "kerjakan fase A",
+            Some("claude-sonnet-5"),
+            true,
+            true,
+            true,
+        );
+        assert_eq!(
+            agent_args,
+            vec![
+                "--trust",
+                "--skip-onboarding",
+                "--yolo",
+                "--tools-all",
+                "--output-format",
+                "json",
+                "--model",
+                "claude-sonnet-5",
+                "-p",
+                "kerjakan fase A"
+            ]
+        );
 
-        let no_flag_model = build_commandcode_cli_args("halo", Some("--danger"));
-        assert_eq!(no_flag_model, vec!["-p", "halo"]);
+        let no_ollama = build_commandcode_cli_args_with_options(
+            "halo",
+            Some("llama3.2:latest"),
+            false,
+            false,
+            false,
+        );
+        assert_eq!(
+            no_ollama,
+            vec!["--trust", "--skip-onboarding", "--plan", "-p", "halo"]
+        );
 
-        let no_space_model = build_commandcode_cli_args("halo", Some("claude sonnet"));
-        assert_eq!(no_space_model, vec!["-p", "halo"]);
+        // Explicit role model override bypasses global cross-provider heuristic (AC-10)
+        // while still blocking CLI flag injection.
+        let explicit_custom = build_commandcode_cli_args_with_options(
+            "halo",
+            Some("deepseek-r1:14b"),
+            false,
+            false,
+            true,
+        );
+        assert!(explicit_custom.contains(&"--model".to_string()));
+        assert!(explicit_custom.contains(&"deepseek-r1:14b".to_string()));
 
-        let leading_dash_prompt = build_commandcode_cli_args("--version", None);
-        assert_eq!(leading_dash_prompt, vec!["-p", " --version"]);
+        let agy_explicit = build_agy_cli_args(
+            "halo",
+            Some("gpt-5"),
+            Some("plan"),
+            "text",
+            None,
+            true,
+            true,
+            true,
+        );
+        assert!(agy_explicit.contains(&"gpt-5".to_string()));
+        let agy_flag_blocked = build_agy_cli_args(
+            "halo",
+            Some("--evil-flag"),
+            Some("plan"),
+            "text",
+            None,
+            true,
+            true,
+            true,
+        );
+        assert!(!agy_flag_blocked.contains(&"--evil-flag".to_string()));
+
+        let copilot_explicit = build_copilot_cli_args("halo", Some("qwen2.5:14b"), false, true);
+        assert!(copilot_explicit.contains(&"qwen2.5:14b".to_string()));
+
+        let no_flag_model = build_commandcode_cli_args_with_options(
+            "halo",
+            Some("--danger"),
+            false,
+            false,
+            false,
+        );
+        assert_eq!(
+            no_flag_model,
+            vec!["--trust", "--skip-onboarding", "--plan", "-p", "halo"]
+        );
+
+        let no_space_model = build_commandcode_cli_args_with_options(
+            "halo",
+            Some("claude sonnet"),
+            false,
+            false,
+            false,
+        );
+        assert_eq!(
+            no_space_model,
+            vec!["--trust", "--skip-onboarding", "--plan", "-p", "halo"]
+        );
+
+        let leading_dash_prompt =
+            build_commandcode_cli_args_with_options("--version", None, false, false, false);
+        assert_eq!(
+            leading_dash_prompt,
+            vec!["--trust", "--skip-onboarding", "--plan", "-p", " --version"]
+        );
 
         // 4. ANSI strip & `--list-models` parser
         let raw_models = "\x1b[36mAvailable models:\x1b[0m\n---\n\r⠋ Fetching...\r\x1b[32mclaude-sonnet-5\x1b[0m   Claude Sonnet 5\n• kimi-k2.5 - Kimi K2.5\nclaude-sonnet-5   Duplicate Should Skip\n";
@@ -3022,7 +3334,23 @@ mod tests {
         assert_eq!(models[1].id, "kimi-k2.5");
         assert_eq!(models[1].label, "Kimi K2.5");
 
-        // 5. Secret redaction
+        // 5. NDJSON `text_delta` parser
+        assert_eq!(
+            parse_commandcode_text_delta(
+                r#"{"type":"event","event":{"type":"text_delta","delta":"Halo"}}"#
+            ),
+            Some("Halo".to_string())
+        );
+        assert_eq!(
+            parse_commandcode_text_delta(
+                r#"{"type":"event","event":{"type":"model_request_start","model":"x"}}"#
+            ),
+            None
+        );
+        assert_eq!(parse_commandcode_text_delta("plain text"), None);
+        assert_eq!(parse_commandcode_text_delta(r#"{"event":{"delta":""}}"#), None);
+
+        // 6. Secret redaction
         assert_eq!(
             redact_secret_value("Auth failed for key cc_live_secret12345!", "cc_live_secret12345"),
             "Auth failed for key [REDACTED]!"

@@ -1543,8 +1543,14 @@
                   <button id="squad-new-toggle-btn" type="button" class="btn-primary h-7 rounded px-3 text-[11px] font-medium">
                     + Sesi Baru
                   </button>
-                  <button id="squad-config-toggle-btn" type="button" class="btn-neutral h-7 rounded px-3 text-[11px] font-medium">
-                    Skills &amp; Model
+                  <button
+                    id="squad-config-toggle-btn"
+                    type="button"
+                    aria-controls="squad-config-drawer"
+                    aria-expanded="false"
+                    class="btn-neutral h-7 rounded px-3 text-[11px] font-medium"
+                  >
+                    Model &amp; Skills
                   </button>
                   <button id="squad-refresh-btn" type="button" class="btn-neutral h-7 rounded px-2 text-[11px] font-medium">
                     Refresh
@@ -1634,6 +1640,14 @@
                   placeholder="Jelaskan tujuan, konteks, dan batasan fitur secara singkat..."
                   class="w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100 outline-none focus:border-[var(--studio-primary-border)]"
                 ></textarea>
+                <input
+                  id="squad-new-design-ref"
+                  type="text"
+                  maxlength="500"
+                  placeholder="Referensi Desain / MCP (opsional): URL Figma, ID Google Stitch, atau instruksi alat MCP..."
+                  aria-label="Referensi Desain atau MCP opsional"
+                  class="h-8 w-full rounded border border-slate-700 bg-slate-900 px-3 text-xs text-slate-100 outline-none focus:border-[var(--studio-primary-border)]"
+                />
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div class="flex flex-wrap items-center gap-2">
                     <label class="flex items-center gap-2 text-[11px] text-slate-400">
@@ -1676,19 +1690,74 @@
                 </div>
               </form>
 
-              <!-- Collapsible Skills & Model-per-Role Drawer -->
+              <!-- Collapsible Model-per-Role & Skills Drawer -->
               <div
                 id="squad-config-drawer"
-                class="hidden space-y-2 rounded-lg border border-slate-800 bg-slate-950/85 p-3 text-[11px]"
+                class="hidden space-y-3 rounded-lg border border-slate-800 bg-slate-950/90 p-3 text-[11px]"
               >
-                <div class="flex items-center justify-between">
-                  <span class="font-semibold text-slate-200">Agent Skills Terdeteksi (.agents/ &amp; Global)</span>
-                  <span id="squad-skills-count" class="font-mono text-[10px] text-slate-400">0 skill</span>
+                <section id="squad-ai-section" class="space-y-3 border-b border-slate-800 pb-3" aria-labelledby="squad-ai-heading">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <h3 id="squad-ai-heading" class="text-xs font-semibold text-slate-200">
+                        Konfigurasi AI per Peran
+                      </h3>
+                      <span id="squad-ai-global-summary" class="font-mono text-[11px] text-slate-400">
+                        Global: —
+                      </span>
+                    </div>
+                    <div id="squad-ai-bulk-bar" class="flex items-center gap-2">
+                      <button
+                        id="squad-ai-reset-all"
+                        type="button"
+                        class="btn-neutral h-7 rounded px-2 text-[11px] font-medium"
+                      >
+                        Reset semua
+                      </button>
+                      <div id="squad-ai-reset-confirm" class="hidden inline-flex items-center gap-1.5">
+                        <span class="text-[11px] text-slate-300">Reset semua peran ke global?</span>
+                        <button
+                          id="squad-ai-reset-confirm-yes"
+                          type="button"
+                          class="btn-danger h-7 rounded px-2 text-[11px] font-medium"
+                        >
+                          Ya, reset
+                        </button>
+                        <button
+                          id="squad-ai-reset-confirm-no"
+                          type="button"
+                          class="btn-neutral h-7 rounded px-2 text-[11px] font-medium"
+                        >
+                          Batal
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  <div
+                    id="squad-ai-lock-note"
+                    class="hidden rounded border border-slate-800 bg-slate-900/80 px-2.5 py-1.5 text-[11px] text-slate-400"
+                  >
+                    Terkunci saat tahap sedang berjalan.
+                  </div>
+                  <div
+                    id="squad-ai-empty"
+                    class="hidden rounded border border-slate-800 bg-slate-900/60 px-3 py-2 text-[11px] text-slate-400"
+                  >
+                    Pilih atau buat sesi Squad untuk mengatur model per peran.
+                  </div>
+                  <div id="squad-ai-role-list" class="space-y-2"></div>
+                  <div id="squad-ai-status" class="sr-only" aria-live="polite"></div>
+                </section>
+
+                <div class="space-y-2">
+                  <div class="flex items-center justify-between">
+                    <span class="font-semibold text-slate-200">Agent Skills Terdeteksi (.agents/ &amp; Global)</span>
+                    <span id="squad-skills-count" class="font-mono text-[10px] text-slate-400">0 skill</span>
+                  </div>
+                  <div id="squad-skills-list" class="flex flex-wrap gap-2"></div>
+                  <p class="text-[10px] text-slate-400">
+                    Tip: Pasang skill tambahan opsional via <code class="text-slate-200">npx skills add obra/superpowers</code> &amp; <code class="text-slate-200">npx skills add cloudflare/security-audit-skill</code>.
+                  </p>
                 </div>
-                <div id="squad-skills-list" class="flex flex-wrap gap-2"></div>
-                <p class="text-[10px] text-slate-400">
-                  Tip: Pasang skill tambahan opsional via <code class="text-slate-200">npx skills add obra/superpowers</code> &amp; <code class="text-slate-200">npx skills add cloudflare/security-audit-skill</code>.
-                </p>
               </div>
 
               <!-- 6-Role Pipeline Stepper -->
@@ -1705,14 +1774,21 @@
               <!-- Left Column (7 cols): Artifact Viewer & Shared Board -->
               <div class="flex min-h-0 flex-col border-r border-slate-800 bg-slate-950 lg:col-span-7">
                 <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/60 px-3 py-2">
-                  <div class="flex items-center gap-2">
-                    <button type="button" data-squad-view="artifact" class="squad-view-btn btn-primary h-7 rounded px-2 text-[11px] font-medium">
+                  <div class="flex items-center gap-2" role="tablist" aria-label="Tampilan Panel Squad">
+                    <button type="button" role="tab" aria-selected="true" data-squad-view="artifact" class="squad-view-btn btn-primary h-7 rounded px-2 text-[11px] font-medium">
                       Artefak Peran
                     </button>
-                    <button type="button" data-squad-view="decisions" class="squad-view-btn btn-neutral h-7 rounded px-2 text-[11px] font-medium">
+                    <button type="button" role="tab" aria-selected="false" data-squad-view="canvas" class="squad-view-btn btn-neutral inline-flex h-7 items-center gap-1.5 rounded px-2 text-[11px] font-medium">
+                      <span>Canvas</span>
+                      <span id="squad-canvas-tab-dot" class="hidden inline-flex items-center">
+                        <span class="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden="true"></span>
+                        <span class="sr-only">memiliki peringatan Anti-Slop</span>
+                      </span>
+                    </button>
+                    <button type="button" role="tab" aria-selected="false" data-squad-view="decisions" class="squad-view-btn btn-neutral h-7 rounded px-2 text-[11px] font-medium">
                       Decisions
                     </button>
-                    <button type="button" data-squad-view="issues" class="squad-view-btn btn-neutral h-7 rounded px-2 text-[11px] font-medium">
+                    <button type="button" role="tab" aria-selected="false" data-squad-view="issues" class="squad-view-btn btn-neutral h-7 rounded px-2 text-[11px] font-medium">
                       Issues
                     </button>
                   </div>
@@ -1728,12 +1804,106 @@
                     </button>
                   </div>
                 </div>
+                <!-- Canvas Toolbar (visible only when Canvas tab is active) -->
+                <div
+                  id="squad-canvas-toolbar"
+                  class="hidden flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900/75 px-3 py-2"
+                >
+                  <div class="flex items-center gap-2">
+                    <div
+                      id="squad-canvas-viewport-group"
+                      role="radiogroup"
+                      aria-label="Ukuran viewport pratinjau Canvas"
+                      class="inline-flex h-7 items-center rounded border border-slate-700 bg-slate-950 p-0.5"
+                    >
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked="true"
+                        data-viewport="desktop"
+                        class="squad-canvas-viewport-btn btn-primary h-6 rounded px-2 text-[11px] font-medium"
+                      >
+                        Desktop
+                      </button>
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked="false"
+                        data-viewport="tablet"
+                        class="squad-canvas-viewport-btn h-6 rounded px-2 text-[11px] font-medium text-slate-400 hover:text-slate-100"
+                      >
+                        Tablet
+                      </button>
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked="false"
+                        data-viewport="mobile"
+                        class="squad-canvas-viewport-btn h-6 rounded px-2 text-[11px] font-medium text-slate-400 hover:text-slate-100"
+                      >
+                        Mobile
+                      </button>
+                    </div>
+                    <span id="squad-canvas-width-readout" class="font-mono text-[11px] tabular-nums text-slate-400">
+                      100%
+                    </span>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span
+                      id="squad-canvas-mode-badge"
+                      class="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[10px] text-slate-300"
+                    >
+                      Local Canvas
+                    </span>
+                    <button
+                      id="squad-slop-badge-btn"
+                      type="button"
+                      aria-expanded="false"
+                      aria-controls="squad-slop-drawer"
+                      class="hidden h-7 rounded border border-emerald-500/40 bg-emerald-950/30 px-2 text-[11px] font-medium text-emerald-200"
+                    >
+                      Anti-Slop: Lolos
+                    </button>
+                    <button
+                      id="squad-canvas-reload-btn"
+                      type="button"
+                      class="btn-neutral h-7 rounded px-2 text-[11px] font-medium"
+                    >
+                      Reload
+                    </button>
+                  </div>
+                </div>
+                <!-- Collapsible Anti-AI-Slop Advisory Drawer -->
+                <div
+                  id="squad-slop-drawer"
+                  class="hidden space-y-2 border-b border-slate-800 bg-slate-900/60 px-3 py-2 text-[11px]"
+                ></div>
                 <div
                   id="squad-viewer-body"
                   class="min-h-0 flex-1 overflow-y-auto p-3 text-xs leading-relaxed text-slate-200"
                 >
                   <p class="text-slate-400">Buat atau pilih sesi Senior Squad untuk memulai kolaborasi PM → UI/UX → Architect → Engineer → Reviewer → QA.</p>
                 </div>
+                <!-- Sandboxed Live Design Canvas Stage -->
+                <div
+                  id="squad-canvas-stage"
+                  class="hidden min-h-0 flex-1 overflow-auto bg-slate-950 p-2"
+                >
+                  <div id="squad-canvas-state" class="flex h-full items-center justify-center p-4"></div>
+                  <div
+                    id="squad-canvas-frame-shell"
+                    class="hidden mx-auto h-full w-full overflow-hidden rounded-lg border border-slate-800 bg-slate-950 transition-[width] duration-150"
+                  >
+                    <iframe
+                      id="squad-canvas-iframe"
+                      sandbox="allow-scripts"
+                      referrerpolicy="no-referrer"
+                      title="Pratinjau desain interaktif Senior Squad"
+                      class="h-full w-full border-0 bg-slate-950"
+                    ></iframe>
+                  </div>
+                </div>
+                <div id="squad-canvas-status-live" class="sr-only" aria-live="polite"></div>
               </div>
 
               <!-- Right Column (5 cols): Live Chat & Cross-Role @mention -->
