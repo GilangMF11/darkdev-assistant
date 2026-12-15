@@ -6,6 +6,24 @@ Format mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id-ID/1.1
 
 ---
 
+## [0.1.3] - 2026-12-15
+
+### Ditambahkan
+- **Konfigurasi Provider & Model AI per Peran di Senior Squad** (`src-tauri/src/squad.rs`, `src-tauri/src/ai.rs`, `src-tauri/src/agent.rs`, `src/studio/squad.ts`, `src/studio.html`):
+  - Setiap peran (`pm`, `ui_ux`, `architect`, `engineer`, `reviewer`, `qa`) kini mendukung override provider dan model kustom secara independen dengan pewarisan runtime dari pengaturan global, validasi ketat saat simpan & runtime, preflight kredensial sebelum `Running`, aksi massal **Terapkan ke semua**, serta **Reset** per peran dan **Reset semua**.
+- **Design MCP, Live Design Canvas, & Anti-AI-Slop Gate pada Stage `ui_ux`** (`src-tauri/src/squad.rs`, `src/studio/squadCanvasHelpers.ts`, `src/studio/squad.ts`, `src/studio.html`):
+  - Dukungan referensi desain opsional (Figma / Google Stitch / MCP) dan routing agent MCP pada provider `antigravity`, `copilot`, dan `commandcode` dengan *graceful fallback* ke **Local Canvas**.
+  - Tab **Canvas** baru untuk pratinjau `02_design_preview.html` di dalam `<iframe sandbox="allow-scripts">` dengan injeksi CSP ketat, preset viewport (`Desktop 100%`, `Tablet 768px`, `Mobile 390px`), `Reload`, `Buka di Editor`, serta pemeriksaan statis **Anti-AI-Slop** (*advisory*).
+  - Handoff otomatis ringkasan struktur & token `02_design_preview.html` ke context pack `architect` dan `engineer`.
+- **Dukungan Command Code CLI & Peningkatan Terminal Tersemat** (`src-tauri/src/ai.rs`, `src-tauri/src/agent.rs`, `package.json`, `src-tauri/Cargo.toml`):
+  - Penambahan provider Command Code CLI, pembaruan dependensi `xterm` dan `portable-pty`, serta pengujian unit Rust & JS.
+
+### Diperbaiki
+- **Keamanan & Isolasi Request AI:** Memindahkan `GEMINI_API_KEY` dari query string URL ke header `x-goog-api-key`, validasi ketat `is_safe_model_id` terhadap injeksi URL/flag CLI, serta penghapusan komentar HTML sebelum injeksi CSP di Canvas.
+- **Stabilitas Approval & Streaming Senior Squad:** Memperbaiki sesi approval multi-tahap/modal pada Squad, mencegah race `blur` saat klik aksi baris konfigurasi AI, dan validasi `streamId` berbasis `slug` + `role`.
+
+---
+
 ## [0.1.2] - 2026-12-07
 
 ### Ditambahkan
