@@ -3,9 +3,13 @@ import assert from "node:assert/strict";
 import {
   CANVAS_CSP_CONTENT,
   CANVAS_VIEWPORTS,
+  FIGCRAFT_PREVIEW_CSP,
   analyzeAntiSlop,
   formatCanvasModeBadge,
+  formatFigcraftLiveStatus,
   prepareSandboxedCanvasHtml,
+  prepareSandboxedFigcraftDoc,
+  validateFigcraftLoopbackUrl,
 } from "../src/studio/squadCanvasHelpers.ts";
 
 test("prepareSandboxedCanvasHtml injects strict CSP and strips base/existing CSP tags", () => {
@@ -93,4 +97,77 @@ test("formatCanvasModeBadge formats MCP and Local Canvas fallback badges accurat
   assert.equal(local.isMcp, false);
   assert.equal(CANVAS_VIEWPORTS.tablet.width, "768px");
   assert.equal(CANVAS_VIEWPORTS.mobile.width, "390px");
+
+  const fcCli = formatCanvasModeBadge("figcraft:cli", "antigravity");
+  assert.equal(fcCli.label, "FigCraft · CLI");
+  assert.equal(fcCli.isFigcraft, true);
+
+  const fcMcp = formatCanvasModeBadge("figcraft:mcp", "antigravity");
+  assert.equal(fcMcp.label, "FigCraft · MCP");
+  assert.equal(fcMcp.isFigcraft, true);
+
+  const fcFallback = formatCanvasModeBadge("local_canvas_fallback", "antigravity", "timeout 60s");
+  assert.equal(fcFallback.label, "Local Canvas");
+  assert.ok(fcFallback.title.includes("timeout 60s"));
+});
+
+test("prepareSandboxedFigcraftDoc wraps SVG and PNG with strict no-script CSP", () => {
+  const svgDoc = prepareSandboxedFigcraftDoc(
+    '<base href="https://evil.test"><meta http-equiv="Content-Security-Policy" content="default-src *"><svg onload="alert(1)"><script>evil()</script><rect width="10" height="10"/></svg>',
+    "image/svg+xml"
+  );
+  assert.ok(svgDoc.includes(`content="${FIGCRAFT_PREVIEW_CSP}"`));
+  assert.ok(!/<base\b/i.test(svgDoc));
+  assert.ok(!svgDoc.includes("default-src *"));
+  assert.ok(!svgDoc.includes("<script>"));
+  assert.ok(!svgDoc.includes("onload="));
+  assert.ok(svgDoc.includes("<rect"));
+
+  const pngDoc = prepareSandboxedFigcraftDoc("data:image/png;base64,iVBORw0KGgo=", "image/png");
+  assert.ok(pngDoc.includes(`content="${FIGCRAFT_PREVIEW_CSP}"`));
+  assert.ok(pngDoc.includes('<img src="data:image/png;base64,iVBORw0KGgo="'));
+
+  const badPngDoc = prepareSandboxedFigcraftDoc('data:image/png;base64," onerror="alert(1)', "image/png");
+  assert.ok(!badPngDoc.includes("<img"));
+  assert.ok(badPngDoc.includes("tidak valid"));
+});
+
+test("validateFigcraftLoopbackUrl allows loopback http with port and rejects unsafe/public URLs", () => {
+  assert.equal(validateFigcraftLoopbackUrl("").valid, true);
+  assert.equal(validateFigcraftLoopbackUrl("http://127.0.0.1:4173/preview").valid, true);
+  assert.equal(validateFigcraftLoopbackUrl("http://localhost:3000").valid, true);
+
+  assert.equal(validateFigcraftLoopbackUrl("https://127.0.0.1:4173").valid, false);
+  assert.equal(validateFigcraftLoopbackUrl("http://127.0.0.1").valid, false);
+  assert.equal(validateFigcraftLoopbackUrl("http://example.com:8080").valid, false);
+  assert.equal(validateFigcraftLoopbackUrl("http://user@127.0.0.1:4173").valid, false);
+  assert.equal(validateFigcraftLoopbackUrl("file:///etc/passwd").valid, false);
+  assert.equal(validateFigcraftLoopbackUrl("javascript:alert(1)").valid, false);
+  assert.equal(
+    validateFigcraftLoopbackUrl("http://localhost:1420/studio.html", "http://localhost:1420").valid,
+    false
+  );
+});
+
+test("formatFigcraftLiveStatus maps live sync states to expected Indonesian badges and tones", () => {
+  const ready = formatFigcraftLiveStatus("ready", 1700000000000);
+  assert.equal(ready.tone, "ok");
+  assert.match(ready.label, /^Live Sync: Aktif/);
+
+  assert.deepEqual(formatFigcraftLiveStatus("exporting"), {
+    label: "Live Sync: Mengekspor...",
+    tone: "warn",
+  });
+  assert.deepEqual(formatFigcraftLiveStatus("error"), {
+    label: "Live Sync: Gagal ekspor",
+    tone: "err",
+  });
+  assert.deepEqual(formatFigcraftLiveStatus("paused"), {
+    label: "Live Sync: Jeda",
+    tone: "neutral",
+  });
+  assert.deepEqual(formatFigcraftLiveStatus("stopped"), {
+    label: "Live Sync: Offline",
+    tone: "neutral",
+  });
 });

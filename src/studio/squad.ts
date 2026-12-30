@@ -6,8 +6,11 @@ import {
   ChatStreamPayload,
   EVENT_AI_CONFIG_CHANGED,
   EVENT_CHAT_STREAM,
+  EVENT_SQUAD_FIGCRAFT_UPDATED,
   EVENT_SQUAD_STREAM,
   EVENT_SQUAD_UPDATE,
+  FigcraftLiveEventPayload,
+  FigcraftStatus,
   RoleAiProfile,
   SquadAskResult,
   SquadBoard,
@@ -20,7 +23,9 @@ import {
   SquadStreamKind,
   SquadStreamPayload,
   StageStatus,
+  UiUxEngine,
 } from "../types";
+import { attachFileMentionAutocomplete } from "./chat";
 import { openFileInEditor, reloadOpenTabsFromDisk } from "./editor";
 import { dismissActiveModal } from "./modals";
 import {
@@ -35,7 +40,10 @@ import {
   SlopWarning,
   analyzeAntiSlop,
   formatCanvasModeBadge,
+  formatFigcraftLiveStatus,
   prepareSandboxedCanvasHtml,
+  prepareSandboxedFigcraftDoc,
+  validateFigcraftLoopbackUrl,
 } from "./squadCanvasHelpers";
 import { escapeHtml, showToast, switchTab } from "./state";
 import { refreshWorkspace } from "./workspace";
@@ -71,25 +79,30 @@ const ROLE_LABELS: Record<SquadRole, string> = {
 
 const DEFAULT_MAX_LOOPS = 5;
 
+const LOADING_SPINNER_HTML = `<svg class="h-3 w-3 shrink-0 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+  <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-opacity="0.25" stroke-width="2.5" />
+  <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" />
+</svg>`;
+
 const STATUS_BADGE: Record<StageStatus, { label: string; cls: string }> = {
   pending: { label: "Pending", cls: "border-slate-700 bg-slate-800/80 text-slate-300" },
   running: {
-    label: "Berjalan...",
+    label: "Running",
     cls: "border-[var(--studio-primary-border)] bg-slate-900 text-slate-100",
   },
   waiting_approval: {
-    label: "Perlu Approve",
+    label: "Awaiting Approval",
     cls: "border-amber-500/45 bg-amber-950/35 text-amber-200",
   },
   changes_requested: {
-    label: "Perlu Revisi",
+    label: "Changes Requested",
     cls: "border-rose-500/45 bg-rose-950/35 text-rose-200",
   },
   approved: {
     label: "Approved",
     cls: "border-emerald-500/40 bg-emerald-950/30 text-emerald-200",
   },
-  skipped: { label: "Skip", cls: "border-slate-800 bg-slate-900/50 text-slate-500" },
+  skipped: { label: "Skipped", cls: "border-slate-800 bg-slate-900/50 text-slate-500" },
 };
 
 function getMaxLoops(board: SquadBoard | null | undefined): number {
@@ -116,15 +129,188 @@ let activeDetail: SquadSessionDetail | null = null;
 let selectedRole: SquadRole = "pm";
 let activeView: "artifact" | "canvas" | "decisions" | "issues" = "artifact";
 let canvasViewport: CanvasViewport = "desktop";
+let canvasSource: "figcraft" | "html" | "loopback" = "html";
+let canvasSourceSlug: string | null = null;
+let newUiUxEngine: UiUxEngine = "auto";
 let slopDrawerOpen = false;
 let lastRenderedCanvasSlug: string | null = null;
 let lastRenderedCanvasHtml: string | null = null;
+let lastRenderedFigcraftSlug: string | null = null;
+let lastRenderedFigcraftContent: string | null = null;
+let lastRenderedLoopbackUrl: string | null = null;
+let figcraftLiveStatus = "stopped";
+let figcraftLiveUpdatedAtMs = 0;
+let figcraftLivePaused = false;
+let figcraftLiveError = "";
+let figcraftWatchedSlug: string | null = null;
+let isReexportingFigcraft = false;
+
+function renderFigcraftLiveControls(): void {
+  const statusEl = document.getElementById("squad-figcraft-live-status");
+  const toggleBtn = document.getElementById("squad-figcraft-live-toggle") as HTMLButtonElement | null;
+  const reexportBtn = document.getElementById("squad-figcraft-reexport-btn") as HTMLButtonElement | null;
+  const syncBannerEl = document.getElementById("squad-canvas-sync-banner");
+  const hasDesignFile = Boolean(activeDetail?.figcraft?.hasDesignFile);
+  const show = activeView === "canvas" && hasDesignFile;
+
+  statusEl?.classList.toggle("hidden", !show);
+  toggleBtn?.classList.toggle("hidden", !show);
+  reexportBtn?.classList.toggle("hidden", !show);
+
+  if (statusEl && show) {
+    const info = formatFigcraftLiveStatus(
+      figcraftLivePaused ? "paused" : figcraftLiveStatus,
+      figcraftLiveUpdatedAtMs
+    );
+    statusEl.textContent = info.label;
+    const toneCls =
+      info.tone === "ok"
+        ? "border-emerald-500/45 bg-emerald-950/30 text-emerald-200"
+        : info.tone === "warn"
+          ? "border-amber-500/45 bg-amber-950/30 text-amber-200"
+          : info.tone === "err"
+            ? "border-rose-500/45 bg-rose-950/30 text-rose-200"
+            : "border-slate-700 bg-slate-900 text-slate-300";
+    statusEl.className = `rounded border px-2 py-0.5 font-mono text-[10px] ${toneCls}`;
+  }
+
+  if (toggleBtn && show) {
+    toggleBtn.textContent = figcraftLivePaused ? "Live Sync" : "Jeda";
+  }
+
+  if (reexportBtn && show) {
+    reexportBtn.disabled = isReexportingFigcraft;
+    reexportBtn.textContent = isReexportingFigcraft ? "Mengekspor..." : "Ekspor Ulang";
+  }
+
+  if (syncBannerEl) {
+    const showErr = show && Boolean(figcraftLiveError);
+    syncBannerEl.textContent = showErr
+      ? `Gagal sinkronisasi FigCraft (pratinjau terakhir tetap dipertahankan): ${figcraftLiveError}`
+      : "";
+    syncBannerEl.classList.toggle("hidden", !showErr);
+  }
+}
+
+export async function stopFigcraftWatch(): Promise<void> {
+  if (!figcraftWatchedSlug) return;
+  figcraftWatchedSlug = null;
+  if (!figcraftLivePaused) {
+    figcraftLiveStatus = "stopped";
+  }
+  renderFigcraftLiveControls();
+  try {
+    await invoke("squad_figcraft_watch_stop");
+  } catch {
+    // Ignore stop errors during teardown
+  }
+}
+
+async function syncFigcraftWatcherState(): Promise<void> {
+  const slug = activeDetail?.board.slug ?? null;
+  const hasDesignFile = Boolean(activeDetail?.figcraft?.hasDesignFile);
+  const shouldWatch = activeView === "canvas" && Boolean(slug) && hasDesignFile && !figcraftLivePaused;
+
+  if (!shouldWatch) {
+    if (figcraftWatchedSlug) {
+      await stopFigcraftWatch();
+    }
+    return;
+  }
+
+  if (figcraftWatchedSlug === slug) return;
+  figcraftWatchedSlug = slug;
+  try {
+    const res = await invoke<FigcraftLiveEventPayload>("squad_figcraft_watch_start", { slug });
+    figcraftLiveStatus = res.status || "offline";
+    figcraftLiveUpdatedAtMs = res.updatedAtMs || figcraftLiveUpdatedAtMs;
+    if (res.status !== "ready") {
+      figcraftWatchedSlug = null;
+      figcraftLiveError = res.status === "error" ? (res.error ?? "") : "";
+    } else {
+      figcraftLiveError = "";
+    }
+    renderFigcraftLiveControls();
+  } catch (err) {
+    figcraftWatchedSlug = null;
+    figcraftLiveStatus = "error";
+    figcraftLiveError = String(err);
+    renderFigcraftLiveControls();
+  }
+}
+
+async function checkFigcraftStatus(
+  chipId = "squad-figcraft-status-chip",
+  binInputId = "squad-new-figcraft-bin"
+): Promise<void> {
+  const chip = document.getElementById(chipId);
+  const binInput = document.getElementById(binInputId) as HTMLInputElement | null;
+  if (!chip) return;
+  chip.textContent = "Memeriksa figcraft-cli...";
+  chip.className =
+    "rounded border border-slate-700 bg-slate-950 px-2 py-0.5 font-mono text-[10px] text-slate-400";
+  try {
+    const status = await invoke<FigcraftStatus>("squad_check_figcraft", {
+      customBinPath: binInput?.value.trim() || null,
+    });
+    if (status.available) {
+      chip.textContent = status.version ? `FigCraft siap (${status.version})` : "FigCraft CLI siap";
+      chip.title = status.detail;
+      chip.className =
+        "rounded border border-emerald-500/40 bg-emerald-950/30 px-2 py-0.5 font-mono text-[10px] text-emerald-200";
+    } else {
+      chip.innerHTML = `figcraft-cli tidak ditemukan · <a href="${escapeHtml(status.installUrl)}" target="_blank" rel="noopener noreferrer" class="underline hover:text-amber-100">Panduan</a>`;
+      chip.title = `${status.detail} (${status.installUrl})`;
+      chip.className =
+        "rounded border border-amber-500/40 bg-amber-950/30 px-2 py-0.5 font-mono text-[10px] text-amber-200";
+    }
+  } catch (err) {
+    chip.textContent = "Gagal cek figcraft-cli";
+    chip.title = String(err);
+    chip.className =
+      "rounded border border-rose-500/40 bg-rose-950/30 px-2 py-0.5 font-mono text-[10px] text-rose-200";
+  }
+}
+
+function renderSessionFigcraftConfig(): void {
+  const binInput = document.getElementById("squad-session-figcraft-bin") as HTMLInputElement | null;
+  const saveBtn = document.getElementById("squad-session-figcraft-save") as HTMLButtonElement | null;
+  const engine: UiUxEngine = activeDetail?.board.uiUxEngine ?? "auto";
+  const disabled = !activeDetail || isRunningStage;
+
+  document.querySelectorAll<HTMLButtonElement>(".squad-session-engine-btn").forEach((btn) => {
+    const active = btn.dataset.sessionEngine === engine;
+    btn.disabled = disabled;
+    btn.setAttribute("aria-checked", String(active));
+    btn.classList.toggle("btn-primary", active);
+    btn.classList.toggle("text-slate-400", !active);
+    btn.classList.toggle("hover:text-slate-100", !active);
+  });
+
+  if (binInput) {
+    binInput.disabled = disabled;
+    if (document.activeElement !== binInput) {
+      binInput.value = activeDetail?.board.figcraftBinPath ?? "";
+    }
+  }
+  if (saveBtn) saveBtn.disabled = disabled;
+}
 let discoveredSkills: SquadSkillInfo[] = [];
 let globalAiConfig: AiConfig | null = null;
 let isRunningStage = false;
 let isSavingRoleAi = false;
 let hydratedSlug: string | null = null;
 let activeStreamBubble: ActiveStreamBubble | null = null;
+
+function findDiscoveredSkill(name: string): SquadSkillInfo | undefined {
+  const key = name.trim().toLowerCase();
+  return discoveredSkills.find((skill) => skill.name.trim().toLowerCase() === key);
+}
+
+function listRoleSkills(role: SquadRole): Array<{ name: string; skill?: SquadSkillInfo }> {
+  const configured = activeDetail?.board.roleSkills?.[role] ?? [];
+  return configured.map((name) => ({ name, skill: findDiscoveredSkill(name) }));
+}
 
 async function ensureGlobalAiConfig(force = false): Promise<AiConfig | null> {
   if (globalAiConfig && !force) return globalAiConfig;
@@ -410,7 +596,33 @@ function renderRoleAiConfig(): void {
 
     top.append(roleMeta, providerSel, modelInput, resetBtn, applyAllBtn);
     footer.append(readout, errorEl);
-    row.append(top, footer);
+
+    const skillsWrap = document.createElement("div");
+    skillsWrap.className = "flex flex-wrap items-center gap-1.5 pl-3.5";
+    const skillStates = listRoleSkills(role);
+    const loadedSkillCount = skillStates.filter((state) => Boolean(state.skill)).length;
+    const skillsLabel = document.createElement("span");
+    skillsLabel.className = "font-mono text-[10px] text-slate-500";
+    skillsLabel.textContent =
+      skillStates.length === 0 ? "Skills: —" : `Skills: ${loadedSkillCount}/${skillStates.length}`;
+    skillsWrap.appendChild(skillsLabel);
+    for (const state of skillStates) {
+      const chip = document.createElement("span");
+      chip.textContent = state.name;
+      if (state.skill) {
+        chip.className =
+          "rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-200";
+        chip.title = `${state.skill.description || "Installed skill"}\n${state.skill.path}`;
+      } else {
+        chip.className =
+          "rounded border border-dashed border-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-500";
+        chip.title =
+          "Not installed — add SKILL.md under .commandcode/skills/, .agents/skills/, ~/.gemini/config/skills/, or ~/.commandcode/skills/.";
+      }
+      skillsWrap.appendChild(chip);
+    }
+
+    row.append(top, footer, skillsWrap);
     listEl.appendChild(row);
   }
 }
@@ -484,15 +696,19 @@ function createRoleBubble(
   `;
 
   const statusEl = document.createElement("span");
-  statusEl.className = `font-mono text-[11px] ${streaming ? "text-cyan-300" : "text-slate-400"}`;
-  statusEl.textContent = streaming ? "Menulis..." : timeLabel;
+  statusEl.className = `font-mono text-[11px] ${streaming ? "inline-flex items-center gap-1.5 text-slate-300" : "text-slate-400"}`;
+  if (streaming) {
+    statusEl.innerHTML = `${LOADING_SPINNER_HTML}<span>Writing...</span>`;
+  } else {
+    statusEl.textContent = timeLabel;
+  }
   header.appendChild(statusEl);
 
   const bodyEl = document.createElement("div");
   bodyEl.className = "break-words text-xs leading-5 text-slate-100 [&_pre]:overflow-x-auto";
   bodyEl.innerHTML = initialMarkdown
     ? renderMarkdownToHtml(initialMarkdown)
-    : '<span class="text-slate-400">Menunggu respon...</span>';
+    : '<span class="text-slate-400">Waiting for response...</span>';
 
   wrap.appendChild(header);
   wrap.appendChild(bodyEl);
@@ -523,7 +739,7 @@ function ensureRoleStreamBubble(
     return activeStreamBubble;
   }
   finalizeActiveStreamBubble();
-  const sourceLabel = kind === "ask" ? "Klarifikasi" : "Eksekusi Stage";
+  const sourceLabel = kind === "ask" ? "Clarification" : "Stage Execution";
   const created = createRoleBubble(role, sourceLabel, "", true);
   activeStreamBubble = { key, role, buffer: "", ...created };
   return activeStreamBubble;
@@ -692,7 +908,7 @@ function hydrateChatThread(slug: string, decisionsMd: string): void {
   for (const item of entries) {
     const t = formatShortTime(item.timestamp);
     appendUserBubble(item.role, item.question, t);
-    createRoleBubble(item.role, "Klarifikasi", item.answer, false, t);
+    createRoleBubble(item.role, "Clarification", item.answer, false, t);
     if (item.handoffNote) {
       appendSystemNotice("warning", `Auto-Handoff: ${item.handoffNote}`);
     }
@@ -707,7 +923,7 @@ function syncAskRole(role: SquadRole): void {
     roleEl.value = role;
   }
   if (inputEl) {
-    inputEl.placeholder = `Tanya @${role}... (bisa ketik @role di awal pesan)`;
+    inputEl.placeholder = `Tanya @${role}... (ketik @ untuk tag role atau file/folder)`;
   }
 }
 
@@ -742,7 +958,7 @@ function renderTopControls(): void {
   if (loopControl && loopLabel) {
     loopControl.classList.remove("hidden");
     loopLabel.textContent = atLimit
-      ? `Loop ${currentLoops}/${maxLoops} · Batas`
+      ? `Loop ${currentLoops}/${maxLoops} · Limit`
       : `Loop ${currentLoops}/${maxLoops}`;
     loopControl.className = `inline-flex h-7 items-center gap-1 rounded border px-2 font-mono text-[11px] tabular-nums ${
       atLimit
@@ -774,7 +990,7 @@ function setBusyUi(busy: boolean, liveRole?: SquadRole): void {
   if (approveBtn) approveBtn.disabled = disabled;
   if (askBtn) {
     askBtn.disabled = disabled;
-    askBtn.textContent = busy ? "Berjalan..." : "Tanya";
+    askBtn.textContent = busy ? "Running..." : "Tanya";
   }
   if (askInput) askInput.disabled = disabled;
   if (askRole) askRole.disabled = disabled;
@@ -783,13 +999,18 @@ function setBusyUi(busy: boolean, liveRole?: SquadRole): void {
   if (statusEl) {
     const modeTag = getHandoffMode(activeDetail?.board) === "auto" ? "Auto" : "Gate";
     const targetRole = liveRole ?? selectedRole;
-    statusEl.textContent = busy
-      ? `Live @${targetRole} · ${formatEffectiveAiTag(targetRole)} · ${modeTag}`
-      : "Idle";
-    statusEl.className = `shrink-0 font-mono text-[11px] ${busy ? "text-slate-100" : "text-slate-400"}`;
+    if (busy) {
+      const meta = `${formatEffectiveAiTag(targetRole)} · ${modeTag}`;
+      statusEl.innerHTML = `<span class="inline-flex items-center gap-1.5 text-slate-100">${LOADING_SPINNER_HTML}<span>Running @${escapeHtml(targetRole)} · ${escapeHtml(meta)}</span></span>`;
+      statusEl.className = "shrink-0 font-mono text-[11px]";
+    } else {
+      statusEl.textContent = "Idle";
+      statusEl.className = "shrink-0 font-mono text-[11px] text-slate-400";
+    }
   }
   renderTopControls();
   renderRoleAiConfig();
+  renderSessionFigcraftConfig();
   renderCanvasView();
 }
 
@@ -809,18 +1030,39 @@ function renderSkillsDrawer(): void {
   const countEl = document.getElementById("squad-skills-count");
   if (!listEl || !countEl) return;
 
-  countEl.textContent = `${discoveredSkills.length} skill terdeteksi`;
+  const configuredSlots = SQUAD_ROLES.reduce(
+    (total, role) => total + listRoleSkills(role).length,
+    0
+  );
+  const loadedSlots = SQUAD_ROLES.reduce(
+    (total, role) =>
+      total + listRoleSkills(role).filter((state) => Boolean(state.skill)).length,
+    0
+  );
+  countEl.textContent =
+    configuredSlots > 0
+      ? `${discoveredSkills.length} detected · ${loadedSlots}/${configuredSlots} active slots`
+      : `${discoveredSkills.length} detected`;
   if (discoveredSkills.length === 0) {
     listEl.innerHTML =
-      '<span class="text-[10px] text-slate-400">Belum ada SKILL.md terdeteksi; Squad akan menggunakan standar senior bawaan.</span>';
+      '<span class="text-[10px] text-slate-400">No SKILL.md found in .commandcode/skills, .agents/skills, ~/.commandcode/skills, or ~/.gemini/config/skills; Squad falls back to built-in senior standards.</span>';
     return;
   }
 
   listEl.innerHTML = discoveredSkills
-    .map(
-      (s) =>
-        `<span title="${escapeHtml(s.description || s.path)}" class="rounded-full border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[10px] text-cyan-200">${escapeHtml(s.name)} <span class="text-slate-500">(${escapeHtml(s.source)})</span></span>`
-    )
+    .map((s) => {
+      const skillKey = s.name.trim().toLowerCase();
+      const usedByRoles = SQUAD_ROLES.filter((role) =>
+        listRoleSkills(role).some(
+          (state) => state.name.trim().toLowerCase() === skillKey
+        )
+      );
+      const roleNote =
+        usedByRoles.length > 0
+          ? `<span class="text-slate-500"> · used by ${usedByRoles.map((r) => `@${r}`).join(", ")}</span>`
+          : "";
+      return `<span title="${escapeHtml(s.description || s.path)}" class="rounded-full border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[10px] text-cyan-200">${escapeHtml(s.name)} <span class="text-slate-500">(${escapeHtml(s.source)})</span>${roleNote}</span>`;
+    })
     .join("");
 }
 
@@ -881,13 +1123,13 @@ function renderStepper(): void {
           : "border-slate-800 bg-slate-950/70 hover:border-slate-600"
     }`;
     const verdictSuffix = stage.verdict ? ` · ${stage.verdict}` : "";
-    const runningDot = isRunning
-      ? '<span class="inline-block h-1.5 w-1.5 rounded-full bg-[var(--studio-primary-border)]" aria-hidden="true"></span>'
+    const runningIndicator = isRunning
+      ? `<span class="inline-flex shrink-0 items-center text-[var(--studio-primary-border)]" aria-hidden="true">${LOADING_SPINNER_HTML}</span>`
       : "";
     btn.innerHTML = `
       <span class="flex w-full items-center justify-between gap-1 truncate text-[11px] font-semibold text-slate-100">
         <span class="truncate">${escapeHtml(ROLE_LABELS[stage.role])}</span>
-        ${runningDot}
+        ${runningIndicator}
       </span>
       <span class="rounded border px-1.5 py-0.5 text-[10px] font-medium ${badge.cls}">${escapeHtml(badge.label + verdictSuffix)}</span>
     `;
@@ -992,11 +1234,41 @@ function renderCanvasView(forceReloadIframe = false): void {
   const stateEl = document.getElementById("squad-canvas-state");
   const shellEl = document.getElementById("squad-canvas-frame-shell");
   const iframeEl = document.getElementById("squad-canvas-iframe") as HTMLIFrameElement | null;
+  const fcShellEl = document.getElementById("squad-canvas-figcraft-shell");
+  const fcIframeEl = document.getElementById(
+    "squad-canvas-figcraft-iframe"
+  ) as HTMLIFrameElement | null;
+  const loopbackShellEl = document.getElementById("squad-canvas-loopback-shell");
+  const loopbackIframeEl = document.getElementById(
+    "squad-canvas-loopback-iframe"
+  ) as HTMLIFrameElement | null;
+  const loopbackSourceBtn = document.getElementById("squad-canvas-source-loopback-btn");
+  const loopbackBarEl = document.getElementById("squad-figcraft-loopback-bar");
+  const loopbackInputEl = document.getElementById(
+    "squad-figcraft-live-url-input"
+  ) as HTMLInputElement | null;
+  const sourceGroupEl = document.getElementById("squad-canvas-source-group");
+  const vpGroupEl = document.getElementById("squad-canvas-viewport-group");
+  const widthReadoutEl = document.getElementById("squad-canvas-width-readout");
+  const fcOpenBtn = document.getElementById("squad-figcraft-open-btn");
+  const fallbackBannerEl = document.getElementById("squad-canvas-fallback-banner");
+  const footerEl = document.getElementById("squad-canvas-artifact-footer");
   const modeBadgeEl = document.getElementById("squad-canvas-mode-badge");
   const openBtn = document.getElementById("squad-open-editor-btn") as HTMLButtonElement | null;
 
   const previewHtml = activeDetail?.artifacts["02_design_preview.html"] ?? "";
   const hasPreview = Boolean(previewHtml.trim());
+  const fcMeta = activeDetail?.figcraft ?? null;
+  const fcPreviewContent = fcMeta?.previewFile
+    ? activeDetail?.artifacts[fcMeta.previewFile] ?? ""
+    : "";
+  const hasFigcraftPreview = Boolean(fcPreviewContent);
+  const rawLoopbackUrl = activeDetail?.board.figcraftLiveUrl?.trim() ?? "";
+  const loopbackCheck = rawLoopbackUrl
+    ? validateFigcraftLoopbackUrl(rawLoopbackUrl, window.location.origin)
+    : { valid: false, url: "" };
+  const validLoopbackUrl = loopbackCheck.valid && loopbackCheck.url ? loopbackCheck.url : "";
+  const hasLoopbackUrl = Boolean(validLoopbackUrl);
   const warnings = hasPreview ? analyzeAntiSlop(previewHtml, getActiveStudioTheme()) : [];
 
   // Always keep tab indicator dot synced even when on another tab
@@ -1007,25 +1279,137 @@ function renderCanvasView(forceReloadIframe = false): void {
     toolbarEl?.classList.add("hidden");
     toolbarEl?.classList.remove("flex");
     stageEl?.classList.add("hidden");
+    loopbackBarEl?.classList.add("hidden");
+    loopbackBarEl?.classList.remove("flex");
+    fallbackBannerEl?.classList.add("hidden");
+    document.getElementById("squad-canvas-sync-banner")?.classList.add("hidden");
+    footerEl?.classList.add("hidden");
     document.getElementById("squad-slop-drawer")?.classList.add("hidden");
+    void syncFigcraftWatcherState();
     return;
   }
 
   toolbarEl?.classList.remove("hidden");
   toolbarEl?.classList.add("flex");
   stageEl?.classList.remove("hidden");
-  applyCanvasViewportUi();
-  if (openBtn) openBtn.disabled = !hasPreview;
+  if (openBtn) openBtn.disabled = !hasPreview && !hasFigcraftPreview;
+
+  if (loopbackBarEl) {
+    const showLoopbackBar =
+      Boolean(activeDetail) &&
+      (activeDetail?.board.uiUxEngine !== "local_canvas" ||
+        Boolean(fcMeta?.hasDesignFile) ||
+        hasLoopbackUrl);
+    loopbackBarEl.classList.toggle("hidden", !showLoopbackBar);
+    loopbackBarEl.classList.toggle("flex", showLoopbackBar);
+  }
+  if (loopbackInputEl && document.activeElement !== loopbackInputEl) {
+    loopbackInputEl.value = rawLoopbackUrl;
+  }
+  loopbackSourceBtn?.classList.toggle("hidden", !hasLoopbackUrl);
+
+  const activeSlug = activeDetail?.board.slug ?? null;
+  if (activeSlug && canvasSourceSlug !== activeSlug) {
+    canvasSourceSlug = activeSlug;
+    const preferFigcraft =
+      hasFigcraftPreview &&
+      (activeDetail?.board.uiUxEngine === "figcraft" ||
+        (activeDetail?.board.uiUxExecMode ?? "").startsWith("figcraft:"));
+    if (preferFigcraft) {
+      canvasSource = "figcraft";
+    } else if (hasPreview) {
+      canvasSource = "html";
+    } else if (hasFigcraftPreview) {
+      canvasSource = "figcraft";
+    } else if (hasLoopbackUrl) {
+      canvasSource = "loopback";
+    } else {
+      canvasSource = "html";
+    }
+  }
+
+  if (canvasSource === "loopback" && !hasLoopbackUrl) {
+    canvasSource = hasFigcraftPreview ? "figcraft" : "html";
+  } else if (canvasSource === "figcraft" && !hasFigcraftPreview) {
+    canvasSource = hasLoopbackUrl ? "loopback" : "html";
+  } else if (canvasSource === "html" && !hasPreview && hasFigcraftPreview) {
+    canvasSource = "figcraft";
+  }
+
+  const showSourceGroup = hasFigcraftPreview || hasLoopbackUrl;
+  sourceGroupEl?.classList.toggle("hidden", !showSourceGroup);
+  sourceGroupEl?.classList.toggle("inline-flex", showSourceGroup);
+  document.querySelectorAll<HTMLButtonElement>(".squad-canvas-source-btn").forEach((btn) => {
+    const active = btn.dataset.source === canvasSource;
+    btn.setAttribute("aria-checked", String(active));
+    btn.classList.toggle("btn-primary", active);
+    btn.classList.toggle("text-slate-400", !active);
+    btn.classList.toggle("hover:text-slate-100", !active);
+  });
+
+  const showViewportControls = canvasSource === "html";
+  vpGroupEl?.classList.toggle("hidden", !showViewportControls);
+  widthReadoutEl?.classList.toggle("hidden", !showViewportControls);
+  if (showViewportControls) {
+    applyCanvasViewportUi();
+  }
+
+  fcOpenBtn?.classList.toggle("hidden", !fcMeta?.hasDesignFile);
+  renderFigcraftLiveControls();
+  void syncFigcraftWatcherState();
 
   const uiStage = activeDetail?.board.stages.find((s) => s.role === "ui_ux");
   const effUi = resolveEffectiveProfile("ui_ux", activeDetail?.board.roleAi, globalAiConfig);
-  const badge = formatCanvasModeBadge(activeDetail?.board.uiUxExecMode, effUi.provider);
+  const badge = formatCanvasModeBadge(
+    activeDetail?.board.uiUxExecMode,
+    effUi.provider,
+    activeDetail?.board.uiUxFallbackReason
+  );
   if (modeBadgeEl) {
     modeBadgeEl.textContent = badge.label;
     modeBadgeEl.title = badge.title;
-    modeBadgeEl.className = badge.isMcp
-      ? "rounded border border-[var(--studio-primary-border)] bg-slate-900 px-2 py-0.5 font-mono text-[10px] text-slate-100"
-      : "rounded border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[10px] text-slate-300";
+    modeBadgeEl.className = badge.isFigcraft
+      ? "rounded border border-emerald-500/45 bg-emerald-950/30 px-2 py-0.5 font-mono text-[10px] text-emerald-200"
+      : badge.isMcp
+        ? "rounded border border-[var(--studio-primary-border)] bg-slate-900 px-2 py-0.5 font-mono text-[10px] text-slate-100"
+        : "rounded border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[10px] text-slate-300";
+  }
+
+  if (fallbackBannerEl) {
+    const fallbackReason = activeDetail?.board.uiUxFallbackReason?.trim();
+    const showFallback =
+      activeDetail?.board.uiUxExecMode === "local_canvas_fallback" && Boolean(fallbackReason);
+    const oversizedMsg = fcMeta?.previewOversized
+      ? `Pratinjau ${fcMeta.previewFile ?? "FigCraft"} melebihi batas ukuran aman WebView; gunakan tombol Buka .figcraft.`
+      : "";
+    const bannerText = showFallback
+      ? `Fallback ke Local Canvas: ${fallbackReason}`
+      : oversizedMsg;
+    fallbackBannerEl.textContent = bannerText;
+    fallbackBannerEl.classList.toggle("hidden", !bannerText);
+  }
+
+  if (footerEl) {
+    const pills: string[] = [];
+    if (fcMeta?.hasDesignFile) pills.push("02_design.figcraft");
+    if (fcMeta?.previewFile) pills.push(fcMeta.previewFile);
+    if (hasPreview) pills.push("02_design_preview.html");
+    if (pills.length > 0 && activeDetail) {
+      const handoffNote = fcMeta?.summaryReady
+        ? "Ringkasan FigCraft siap untuk handoff Architect/Engineer"
+        : "Handoff Local Canvas aktif";
+      footerEl.innerHTML = `<div class="flex flex-wrap items-center gap-1.5">${pills
+        .map(
+          (p) =>
+            `<span class="rounded border border-slate-800 bg-slate-950 px-1.5 py-0.5 text-slate-300">${escapeHtml(p)}</span>`
+        )
+        .join("")}</div><span>${escapeHtml(handoffNote)}</span>`;
+      footerEl.classList.remove("hidden");
+      footerEl.classList.add("flex");
+    } else {
+      footerEl.classList.add("hidden");
+      footerEl.classList.remove("flex");
+    }
   }
 
   renderSlopControls(warnings, hasPreview);
@@ -1034,9 +1418,14 @@ function renderCanvasView(forceReloadIframe = false): void {
 
   if (!activeDetail) {
     shellEl.classList.add("hidden");
+    fcShellEl?.classList.add("hidden");
+    loopbackShellEl?.classList.add("hidden");
     stateEl.classList.remove("hidden");
     lastRenderedCanvasSlug = null;
     lastRenderedCanvasHtml = null;
+    lastRenderedFigcraftSlug = null;
+    lastRenderedFigcraftContent = null;
+    lastRenderedLoopbackUrl = null;
     stateEl.innerHTML = `
       <div class="max-w-sm space-y-1 text-center">
         <p class="text-xs font-semibold text-slate-100">Belum ada sesi Squad aktif</p>
@@ -1045,8 +1434,10 @@ function renderCanvasView(forceReloadIframe = false): void {
     return;
   }
 
-  if (uiStage?.status === "running" && !hasPreview) {
+  if (uiStage?.status === "running" && !hasPreview && !hasFigcraftPreview && !hasLoopbackUrl) {
     shellEl.classList.add("hidden");
+    fcShellEl?.classList.add("hidden");
+    loopbackShellEl?.classList.add("hidden");
     stateEl.classList.remove("hidden");
     stateEl.innerHTML = `
       <div class="w-full max-w-md space-y-3 rounded-lg border border-slate-800 bg-slate-900/50 p-4">
@@ -1057,11 +1448,16 @@ function renderCanvasView(forceReloadIframe = false): void {
     return;
   }
 
-  if (!hasPreview) {
+  if (!hasPreview && !hasFigcraftPreview && !hasLoopbackUrl) {
     shellEl.classList.add("hidden");
+    fcShellEl?.classList.add("hidden");
+    loopbackShellEl?.classList.add("hidden");
     stateEl.classList.remove("hidden");
     lastRenderedCanvasSlug = null;
     lastRenderedCanvasHtml = null;
+    lastRenderedFigcraftSlug = null;
+    lastRenderedFigcraftContent = null;
+    lastRenderedLoopbackUrl = null;
     if (uiStage?.status === "skipped") {
       stateEl.innerHTML = `
         <div class="max-w-sm space-y-1 rounded-lg border border-slate-800 bg-slate-900/40 p-5 text-center">
@@ -1074,7 +1470,7 @@ function renderCanvasView(forceReloadIframe = false): void {
       <div class="max-w-sm space-y-3 rounded-lg border border-slate-800 bg-slate-900/50 p-5 text-center">
         <div class="space-y-1">
           <p class="text-xs font-semibold text-slate-100">Pratinjau desain belum tersedia</p>
-          <p class="text-xs text-slate-400">Jalankan tahap 2. UI/UX untuk menghasilkan <span class="font-mono text-slate-200">02_design_spec.md</span> dan prototipe interaktif <span class="font-mono text-slate-200">02_design_preview.html</span>.</p>
+          <p class="text-xs text-slate-400">Jalankan tahap 2. UI/UX untuk menghasilkan <span class="font-mono text-slate-200">02_design_spec.md</span> dan prototipe <span class="font-mono text-slate-200">02_design_preview.html</span> (serta <span class="font-mono text-slate-200">02_design.figcraft</span> bila FigCraft tersedia).</p>
         </div>
         <button type="button" data-canvas-run-uiux class="btn-primary h-7 rounded px-3 text-[11px] font-medium" ${isRunningStage ? "disabled" : ""}>
           Jalankan 2. UI/UX
@@ -1091,6 +1487,34 @@ function renderCanvasView(forceReloadIframe = false): void {
   }
 
   stateEl.classList.add("hidden");
+  if (canvasSource === "loopback" && hasLoopbackUrl && loopbackShellEl && loopbackIframeEl) {
+    shellEl.classList.add("hidden");
+    fcShellEl?.classList.add("hidden");
+    loopbackShellEl.classList.remove("hidden");
+    if (forceReloadIframe || lastRenderedLoopbackUrl !== validLoopbackUrl) {
+      loopbackIframeEl.src = validLoopbackUrl;
+      lastRenderedLoopbackUrl = validLoopbackUrl;
+    }
+    return;
+  }
+
+  loopbackShellEl?.classList.add("hidden");
+  if (canvasSource === "figcraft" && hasFigcraftPreview && fcShellEl && fcIframeEl) {
+    shellEl.classList.add("hidden");
+    fcShellEl.classList.remove("hidden");
+    if (
+      forceReloadIframe ||
+      lastRenderedFigcraftSlug !== activeDetail.board.slug ||
+      lastRenderedFigcraftContent !== fcPreviewContent
+    ) {
+      fcIframeEl.srcdoc = prepareSandboxedFigcraftDoc(fcPreviewContent, fcMeta?.previewMime);
+      lastRenderedFigcraftSlug = activeDetail.board.slug;
+      lastRenderedFigcraftContent = fcPreviewContent;
+    }
+    return;
+  }
+
+  fcShellEl?.classList.add("hidden");
   shellEl.classList.remove("hidden");
   if (
     forceReloadIframe ||
@@ -1155,9 +1579,15 @@ function renderViewer(): void {
   const board = activeDetail.board;
   const stage = board.stages.find((s) => s.role === selectedRole);
   const mode = getHandoffMode(board);
-  const activeSkills = board.roleSkills[selectedRole] ?? [];
+  const roleSkillStates = listRoleSkills(selectedRole);
+  const loadedRoleSkills = roleSkillStates.filter((state) => Boolean(state.skill)).length;
   if (roleLabel) {
-    const skillNote = activeSkills.length > 0 ? ` · ${activeSkills.length} skill` : "";
+    const skillNote =
+      roleSkillStates.length === 0
+        ? ""
+        : loadedRoleSkills === roleSkillStates.length
+          ? ` · ${loadedRoleSkills} skill${loadedRoleSkills === 1 ? "" : "s"}`
+          : ` · ${loadedRoleSkills}/${roleSkillStates.length} skills`;
     roleLabel.textContent = `${ROLE_LABELS[selectedRole]}${skillNote}`;
   }
   if (runBtn) {
@@ -1236,8 +1666,15 @@ async function openSessionBySlug(
   if (!slug) {
     activeDetail = null;
     hydratedSlug = null;
+    canvasSourceSlug = null;
+    figcraftLiveStatus = "stopped";
+    figcraftLiveUpdatedAtMs = 0;
+    figcraftLiveError = "";
+    figcraftLivePaused = false;
+    void stopFigcraftWatch();
     renderStepper();
     renderViewer();
+    renderSessionFigcraftConfig();
     renderEmptyThread(false);
     setBusyUi(false);
     return;
@@ -1245,6 +1682,14 @@ async function openSessionBySlug(
   try {
     const detail = await invoke<SquadSessionDetail>("squad_get_session", { slug });
     const slugChanged = hydratedSlug !== detail.board.slug;
+    if (slugChanged) {
+      canvasSourceSlug = null;
+      figcraftLiveStatus = "stopped";
+      figcraftLiveUpdatedAtMs = 0;
+      figcraftLiveError = "";
+      figcraftLivePaused = false;
+      void stopFigcraftWatch();
+    }
     activeDetail = detail;
     selectedRole = detail.board.activeStage;
     syncAskRole(selectedRole);
@@ -1252,6 +1697,7 @@ async function openSessionBySlug(
     renderStepper();
     renderViewer();
     renderRoleAiConfig();
+    renderSessionFigcraftConfig();
     if (!opts.preserveThread || slugChanged) {
       hydrateChatThread(detail.board.slug, detail.decisions);
     }
@@ -1361,7 +1807,30 @@ async function executeStage(
 
 export async function setupSquadEvents(): Promise<void> {
   document.getElementById("squad-new-toggle-btn")?.addEventListener("click", () => {
-    document.getElementById("squad-create-form")?.classList.toggle("hidden");
+    const form = document.getElementById("squad-create-form");
+    const isNowHidden = form?.classList.toggle("hidden") ?? true;
+    if (!isNowHidden) {
+      void checkFigcraftStatus();
+    }
+  });
+
+  document.querySelectorAll<HTMLButtonElement>(".squad-new-engine-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const next = btn.dataset.engine as UiUxEngine | undefined;
+      if (!next) return;
+      newUiUxEngine = next;
+      document.querySelectorAll<HTMLButtonElement>(".squad-new-engine-btn").forEach((b) => {
+        const active = b.dataset.engine === next;
+        b.setAttribute("aria-checked", String(active));
+        b.classList.toggle("btn-primary", active);
+        b.classList.toggle("text-slate-400", !active);
+        b.classList.toggle("hover:text-slate-100", !active);
+      });
+    });
+  });
+
+  document.getElementById("squad-figcraft-recheck-btn")?.addEventListener("click", () => {
+    void checkFigcraftStatus();
   });
 
   document.getElementById("squad-new-cancel-btn")?.addEventListener("click", () => {
@@ -1376,7 +1845,56 @@ export async function setupSquadEvents(): Promise<void> {
     btn?.setAttribute("aria-expanded", String(!isNowHidden));
     if (!isNowHidden) {
       void ensureGlobalAiConfig().then(() => renderRoleAiConfig());
+      renderSessionFigcraftConfig();
+      void checkFigcraftStatus("squad-session-figcraft-status", "squad-session-figcraft-bin");
     }
+  });
+
+  document.querySelectorAll<HTMLButtonElement>(".squad-session-engine-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!activeDetail || isRunningStage) return;
+      const nextEngine = btn.dataset.sessionEngine as UiUxEngine | undefined;
+      if (!nextEngine || nextEngine === (activeDetail.board.uiUxEngine ?? "auto")) return;
+      try {
+        const updated = await invoke<SquadBoard>("squad_update_session_settings", {
+          slug: activeDetail.board.slug,
+          handoffMode: null,
+          maxRevisionLoops: null,
+          resetLoopCount: false,
+          uiUxEngine: nextEngine,
+        });
+        activeDetail.board = updated;
+        renderSessionFigcraftConfig();
+        renderCanvasView();
+        showToast(`Engine UI/UX diubah ke ${nextEngine === "figcraft" ? "FigCraft" : nextEngine === "local_canvas" ? "Local Canvas" : "Auto"}.`);
+      } catch (err) {
+        showToast(String(err), true);
+      }
+    });
+  });
+
+  document.getElementById("squad-session-figcraft-save")?.addEventListener("click", async () => {
+    if (!activeDetail || isRunningStage) return;
+    const binInput = document.getElementById("squad-session-figcraft-bin") as HTMLInputElement | null;
+    try {
+      const updated = await invoke<SquadBoard>("squad_update_session_settings", {
+        slug: activeDetail.board.slug,
+        handoffMode: null,
+        maxRevisionLoops: null,
+        resetLoopCount: false,
+        figcraftBinPath: binInput?.value.trim() ?? "",
+      });
+      activeDetail.board = updated;
+      renderSessionFigcraftConfig();
+      void checkFigcraftStatus("squad-session-figcraft-status", "squad-session-figcraft-bin");
+      showToast(updated.figcraftBinPath ? "Path figcraft-cli sesi disimpan." : "Path figcraft-cli direset ke auto-detect.");
+    } catch (err) {
+      showToast(String(err), true);
+    }
+  });
+
+  document.getElementById("squad-session-figcraft-recheck")?.addEventListener("click", () => {
+    void checkFigcraftStatus("squad-session-figcraft-status", "squad-session-figcraft-bin");
   });
 
   document.getElementById("squad-ai-reset-all")?.addEventListener("click", () => {
@@ -1421,6 +1939,152 @@ export async function setupSquadEvents(): Promise<void> {
         renderViewer();
       }
     });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>(".squad-canvas-source-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const next = btn.dataset.source as "figcraft" | "html" | "loopback" | undefined;
+      if (!next || next === canvasSource) return;
+      canvasSource = next;
+      renderCanvasView();
+      announceCanvasStatus(
+        next === "figcraft"
+          ? "Menampilkan pratinjau render deterministik FigCraft."
+          : next === "loopback"
+            ? "Menampilkan pratinjau loopback lokal FigCraft."
+            : "Menampilkan pratinjau HTML interaktif."
+      );
+    });
+  });
+
+  document.getElementById("squad-figcraft-open-btn")?.addEventListener("click", async () => {
+    if (!activeDetail) return;
+    try {
+      await invoke("squad_open_figcraft_file", { slug: activeDetail.board.slug });
+      figcraftLivePaused = false;
+      figcraftLiveError = "";
+      void syncFigcraftWatcherState();
+      showToast("Membuka 02_design.figcraft di aplikasi lokal (Live Sync aktif)...");
+    } catch (err) {
+      showToast(String(err), true);
+    }
+  });
+
+  document.getElementById("squad-figcraft-live-toggle")?.addEventListener("click", async () => {
+    if (!activeDetail) return;
+    figcraftLivePaused = !figcraftLivePaused;
+    if (figcraftLivePaused) {
+      await stopFigcraftWatch();
+      showToast("Live Sync FigCraft dijeda.");
+    } else {
+      figcraftLiveError = "";
+      await syncFigcraftWatcherState();
+      showToast("Live Sync FigCraft diaktifkan.");
+    }
+    renderFigcraftLiveControls();
+  });
+
+  document.getElementById("squad-figcraft-reexport-btn")?.addEventListener("click", async () => {
+    if (!activeDetail || isReexportingFigcraft) return;
+    isReexportingFigcraft = true;
+    figcraftLiveStatus = "exporting";
+    renderFigcraftLiveControls();
+    try {
+      const payload = await invoke<FigcraftLiveEventPayload>("squad_figcraft_reexport", {
+        slug: activeDetail.board.slug,
+      });
+      if (payload.status === "ready") {
+        figcraftLiveError = "";
+        figcraftLiveStatus = "ready";
+        figcraftLiveUpdatedAtMs = payload.updatedAtMs;
+        if (payload.previewFile && payload.previewContent) {
+          activeDetail.artifacts[payload.previewFile] = payload.previewContent;
+        }
+        activeDetail.figcraft =
+          payload.artifacts ?? {
+            ...(activeDetail.figcraft ?? {
+              hasDesignFile: true,
+              previewOversized: false,
+              summaryReady: true,
+            }),
+            hasDesignFile: true,
+            previewFile: payload.previewFile ?? activeDetail.figcraft?.previewFile,
+          };
+        if (payload.previewContent) {
+          canvasSource = "figcraft";
+          showToast("Pratinjau FigCraft berhasil diekspor ulang.");
+        } else if (activeDetail.figcraft.previewOversized) {
+          showToast(
+            "Ekspor FigCraft selesai, namun pratinjau melebihi batas ukuran WebView; gunakan Buka di FigCraft."
+          );
+        }
+        renderCanvasView(true);
+      } else if (payload.status === "offline") {
+        figcraftLiveStatus = "offline";
+        figcraftLiveError = "";
+        renderFigcraftLiveControls();
+        showToast(payload.error ?? "figcraft-cli tidak tersedia di mesin ini.");
+      } else {
+        figcraftLiveStatus = "error";
+        figcraftLiveError = payload.error ?? "Gagal mengekspor ulang FigCraft.";
+        renderFigcraftLiveControls();
+        showToast(figcraftLiveError, true);
+      }
+    } catch (err) {
+      figcraftLiveStatus = "error";
+      figcraftLiveError = String(err);
+      renderFigcraftLiveControls();
+      showToast(String(err), true);
+    } finally {
+      isReexportingFigcraft = false;
+      renderFigcraftLiveControls();
+    }
+  });
+
+  document.getElementById("squad-figcraft-live-url-save")?.addEventListener("click", async () => {
+    if (!activeDetail) return;
+    const inputEl = document.getElementById(
+      "squad-figcraft-live-url-input"
+    ) as HTMLInputElement | null;
+    const errEl = document.getElementById("squad-figcraft-live-url-error");
+    const raw = inputEl?.value.trim() ?? "";
+    const check = validateFigcraftLoopbackUrl(raw, window.location.origin);
+    if (!check.valid) {
+      if (errEl) {
+        errEl.textContent = check.error ?? "URL loopback tidak valid.";
+        errEl.classList.remove("hidden");
+      }
+      showToast(check.error ?? "URL loopback tidak valid.", true);
+      return;
+    }
+    if (errEl) {
+      errEl.textContent = "";
+      errEl.classList.add("hidden");
+    }
+    try {
+      const updated = await invoke<SquadBoard>("squad_update_session_settings", {
+        slug: activeDetail.board.slug,
+        handoffMode: null,
+        maxRevisionLoops: null,
+        resetLoopCount: false,
+        figcraftLiveUrl: check.url ?? "",
+      });
+      activeDetail.board = updated;
+      if (check.url) {
+        canvasSource = "loopback";
+        showToast("Loopback URL FigCraft disimpan.");
+      } else {
+        if (canvasSource === "loopback") canvasSource = "figcraft";
+        showToast("Loopback URL FigCraft dikosongkan.");
+      }
+      renderCanvasView(true);
+    } catch (err) {
+      if (errEl) {
+        errEl.textContent = String(err);
+        errEl.classList.remove("hidden");
+      }
+      showToast(String(err), true);
+    }
   });
 
   document.querySelectorAll<HTMLButtonElement>(".squad-canvas-viewport-btn").forEach((btn) => {
@@ -1499,6 +2163,7 @@ export async function setupSquadEvents(): Promise<void> {
     const presetEl = document.getElementById("squad-new-preset") as HTMLSelectElement | null;
     const briefEl = document.getElementById("squad-new-brief") as HTMLTextAreaElement | null;
     const designRefEl = document.getElementById("squad-new-design-ref") as HTMLInputElement | null;
+    const figcraftBinEl = document.getElementById("squad-new-figcraft-bin") as HTMLInputElement | null;
     const modeEl = document.getElementById("squad-new-handoff-mode") as HTMLSelectElement | null;
     const maxLoopsEl = document.getElementById("squad-new-max-loops") as HTMLSelectElement | null;
     if (!titleEl || !presetEl || !briefEl) return;
@@ -1513,6 +2178,8 @@ export async function setupSquadEvents(): Promise<void> {
         handoffMode: (modeEl?.value as SquadHandoffMode) || "auto",
         maxRevisionLoops: maxLoopsEl ? Number(maxLoopsEl.value) : DEFAULT_MAX_LOOPS,
         designRef: designRefEl?.value.trim() || null,
+        uiUxEngine: newUiUxEngine,
+        figcraftBinPath: figcraftBinEl?.value.trim() || null,
       });
       titleEl.value = "";
       briefEl.value = "";
@@ -1530,9 +2197,10 @@ export async function setupSquadEvents(): Promise<void> {
     if (!activeDetail) return;
     const slug = activeDetail.board.slug;
     const stage = activeDetail.board.stages.find((s) => s.role === selectedRole);
+    const hasHtmlPreview = Boolean(activeDetail.artifacts["02_design_preview.html"]?.trim());
     const relFile =
       activeView === "canvas"
-        ? `.darkdev/squad/${slug}/02_design_preview.html`
+        ? `.darkdev/squad/${slug}/${hasHtmlPreview ? "02_design_preview.html" : "02_design_spec.md"}`
         : activeView === "decisions"
           ? `.darkdev/squad/${slug}/decisions.md`
           : activeView === "issues"
@@ -1591,21 +2259,63 @@ export async function setupSquadEvents(): Promise<void> {
     }
   });
 
+  const briefTextarea = document.getElementById("squad-new-brief") as HTMLTextAreaElement | null;
+  const briefMentionCtrl = briefTextarea
+    ? attachFileMentionAutocomplete(
+        briefTextarea,
+        document.getElementById("squad-new-brief-mention-menu")
+      )
+    : null;
+
+  const stageInstrInput = document.getElementById("squad-stage-instruction") as HTMLInputElement | null;
+  const stageInstrMentionCtrl = stageInstrInput
+    ? attachFileMentionAutocomplete(
+        stageInstrInput,
+        document.getElementById("squad-stage-instruction-mention-menu")
+      )
+    : null;
+
+  const askTextarea = document.getElementById("squad-ask-input") as HTMLTextAreaElement | null;
+  let askMentionCtrl: { close: () => void } | null = null;
+  if (askTextarea) {
+    const autoResizeAsk = () => {
+      askTextarea.style.height = "auto";
+      askTextarea.style.height = `${Math.min(askTextarea.scrollHeight, 144)}px`;
+    };
+    askMentionCtrl = attachFileMentionAutocomplete(
+      askTextarea,
+      document.getElementById("squad-ask-mention-menu"),
+      autoResizeAsk
+    );
+    askTextarea.addEventListener("input", autoResizeAsk);
+    askTextarea.addEventListener("keydown", (event) => {
+      if (event.defaultPrevented) return;
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        (document.getElementById("squad-ask-form") as HTMLFormElement | null)?.requestSubmit();
+      }
+    });
+  }
+
   document.getElementById("squad-ask-form")?.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (!activeDetail || isRunningStage) return;
     const roleEl = document.getElementById("squad-ask-role") as HTMLSelectElement | null;
-    const inputEl = document.getElementById("squad-ask-input") as HTMLInputElement | null;
+    const inputEl = document.getElementById("squad-ask-input") as HTMLTextAreaElement | null;
     if (!roleEl || !inputEl) return;
 
     const rawInput = inputEl.value.trim();
     if (!rawInput) return;
+    askMentionCtrl?.close();
+    briefMentionCtrl?.close();
+    stageInstrMentionCtrl?.close();
 
     const parsed = parseAskMention(rawInput, roleEl.value as SquadRole);
     if (!parsed.question) {
       if (parsed.mentioned) {
         syncAskRole(parsed.role);
         inputEl.value = "";
+        inputEl.style.height = "";
       }
       return;
     }
@@ -1616,6 +2326,7 @@ export async function setupSquadEvents(): Promise<void> {
 
     // Instant clear synchronously before awaiting IPC (AC-1)
     inputEl.value = "";
+    inputEl.style.height = "";
     syncAskRole(role);
     setBusyUi(true, role);
     appendUserBubble(role, question);
@@ -1654,7 +2365,7 @@ export async function setupSquadEvents(): Promise<void> {
       }
       await openSessionBySlug(slug, { preserveThread: true });
     } catch (err) {
-      finalizeActiveStreamBubble("Gagal");
+      finalizeActiveStreamBubble("Failed");
       appendSystemNotice("error", String(err));
       showToast(String(err), true);
     } finally {
@@ -1756,6 +2467,39 @@ export async function setupSquadEvents(): Promise<void> {
       scrollThreadIfNearBottom(48);
       if (p.done) {
         finalizeActiveStreamBubble();
+      }
+    }),
+    listen<FigcraftLiveEventPayload>(EVENT_SQUAD_FIGCRAFT_UPDATED, (event) => {
+      const p = event.payload;
+      if (!activeDetail || activeDetail.board.slug !== p.slug) return;
+      figcraftLiveStatus = p.status;
+      figcraftLiveUpdatedAtMs = p.updatedAtMs;
+      if (p.status === "ready") {
+        figcraftLiveError = "";
+        if (p.previewFile && p.previewContent) {
+          activeDetail.artifacts[p.previewFile] = p.previewContent;
+        }
+        activeDetail.figcraft =
+          p.artifacts ?? {
+            ...(activeDetail.figcraft ?? {
+              hasDesignFile: true,
+              previewOversized: false,
+              summaryReady: true,
+            }),
+            hasDesignFile: true,
+            previewFile: p.previewFile ?? activeDetail.figcraft?.previewFile,
+          };
+        renderCanvasView(true);
+        announceCanvasStatus("Pratinjau FigCraft diperbarui secara realtime.");
+      } else if (p.status === "offline") {
+        figcraftWatchedSlug = null;
+        figcraftLiveError = "";
+        renderFigcraftLiveControls();
+      } else if (p.status === "error") {
+        figcraftLiveError = p.error ?? "Gagal mengekspor ulang FigCraft.";
+        renderFigcraftLiveControls();
+      } else {
+        renderFigcraftLiveControls();
       }
     }),
   ]);

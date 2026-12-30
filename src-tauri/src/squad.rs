@@ -1,5 +1,6 @@
 use crate::agent::{self, SharedApprovalHub};
 use crate::ai::{self, LlmProvider};
+use crate::figcraft::{self, FigcraftArtifactsMeta};
 use crate::state::{EVENT_SQUAD_STREAM, EVENT_SQUAD_UPDATE};
 use crate::workspace;
 use chrono::Utc;
@@ -411,6 +412,15 @@ fn normalize_role_ai(board: &mut SquadBoard) {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum UiUxEngine {
+    #[default]
+    Auto,
+    Figcraft,
+    LocalCanvas,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SquadBoard {
@@ -438,6 +448,14 @@ pub struct SquadBoard {
     pub design_ref: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ui_ux_exec_mode: Option<String>,
+    #[serde(default)]
+    pub ui_ux_engine: UiUxEngine,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub figcraft_bin_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub figcraft_live_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ui_ux_fallback_reason: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -459,6 +477,8 @@ pub struct SquadSessionDetail {
     pub artifacts: HashMap<String, String>,
     pub decisions: String,
     pub issues: Vec<SquadIssue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub figcraft: Option<FigcraftArtifactsMeta>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -621,6 +641,7 @@ pub fn create_session(
             if raw.chars().any(char::is_control) {
                 return Err("Referensi desain mengandung karakter yang tidak diizinkan.".to_string());
             }
+            figcraft::validate_design_ref_path(workspace, raw)?;
             Some(raw.to_string())
         }
     };
@@ -659,6 +680,10 @@ pub fn create_session(
         ),
         design_ref: cleaned_design_ref,
         ui_ux_exec_mode: None,
+        ui_ux_engine: UiUxEngine::default(),
+        figcraft_bin_path: None,
+        figcraft_live_url: None,
+        ui_ux_fallback_reason: None,
         created_at: now.clone(),
         updated_at: now,
     };
@@ -796,6 +821,10 @@ pub fn get_session_detail(workspace: &Path, slug: &str) -> Result<SquadSessionDe
             artifacts.insert(filename.to_string(), content);
         }
     }
+    let (figcraft_meta, figcraft_preview) = figcraft::load_figcraft_artifacts(&dir);
+    if let Some((preview_name, preview_data)) = figcraft_preview {
+        artifacts.insert(preview_name, preview_data);
+    }
     let decisions = std::fs::read_to_string(dir.join("decisions.md")).unwrap_or_default();
     let issues = load_issues(&dir);
     Ok(SquadSessionDetail {
@@ -803,6 +832,7 @@ pub fn get_session_detail(workspace: &Path, slug: &str) -> Result<SquadSessionDe
         artifacts,
         decisions,
         issues,
+        figcraft: Some(figcraft_meta),
     })
 }
 
@@ -891,6 +921,91 @@ pub fn update_session_settings(
     Ok(board)
 }
 
+/// Updates FigCraft engine mode, optional custom binary path, optional `design_ref`, and optional loopback live URL.
+pub fn update_figcraft_settings(
+    app: Option<&AppHandle>,
+    target_window: Option<&str>,
+    workspace: &Path,
+    slug: &str,
+    ui_ux_engine: Option<UiUxEngine>,
+    figcraft_bin_path: Option<String>,
+    design_ref: Option<String>,
+    figcraft_live_url: Option<String>,
+) -> Result<SquadBoard, String> {
+    let dir = session_dir(workspace, slug)?;
+    let mut board = load_board(&dir)?;
+    if SquadRole::ALL
+        .iter()
+        .any(|&r| is_stage_actively_running(&board.slug, r))
+    {
+        return Err("Pengaturan FigCraft tidak dapat diubah saat tahap sedang berjalan.".to_string());
+    }
+    if let Some(engine) = ui_ux_engine {
+        board.ui_ux_engine = engine;
+    }
+    if let Some(raw_bin) = figcraft_bin_path {
+        let trimmed = raw_bin.trim();
+        if trimmed.is_empty() {
+            board.figcraft_bin_path = None;
+        } else {
+            if trimmed.chars().any(char::is_control) {
+                return Err("Path binary figcraft-cli mengandung karakter kontrol tidak valid.".to_string());
+            }
+            board.figcraft_bin_path = Some(trimmed.to_string());
+        }
+    }
+    if let Some(raw_ref) = design_ref {
+        let trimmed = raw_ref.trim();
+        if trimmed.is_empty() {
+            board.design_ref = None;
+        } else {
+            if trimmed.chars().count() > 500 {
+                return Err("Referensi desain maksimal 500 karakter.".to_string());
+            }
+            if trimmed.chars().any(char::is_control) {
+                return Err("Referensi desain mengandung karakter yang tidak diizinkan.".to_string());
+            }
+            figcraft::validate_design_ref_path(workspace, trimmed)?;
+            board.design_ref = Some(trimmed.to_string());
+        }
+    }
+    if let Some(raw_url) = figcraft_live_url {
+        let trimmed = raw_url.trim();
+        if trimmed.is_empty() {
+            board.figcraft_live_url = None;
+        } else {
+            let valid = figcraft::validate_figcraft_loopback_url(trimmed)?;
+            board.figcraft_live_url = Some(valid);
+        }
+    }
+    board.updated_at = Utc::now().to_rfc3339();
+    save_board(&dir, &board)?;
+
+    if let Some(app_handle) = app {
+        if let Some(label) = target_window {
+            let _ = app_handle.emit_to(label, EVENT_SQUAD_UPDATE, board.clone());
+        } else {
+            let _ = app_handle.emit(EVENT_SQUAD_UPDATE, board.clone());
+        }
+    }
+    Ok(board)
+}
+
+pub fn session_dir_and_figcraft_bin(
+    workspace: &Path,
+    slug: &str,
+) -> Result<(PathBuf, Option<String>), String> {
+    let dir = session_dir(workspace, slug)?;
+    let board = load_board(&dir)?;
+    Ok((dir, board.figcraft_bin_path))
+}
+
+pub fn open_session_figcraft_file(workspace: &Path, slug: &str) -> Result<(), String> {
+    let clean_slug = sanitize_slug(slug)?;
+    let rel_path = format!(".darkdev/squad/{clean_slug}/{}", figcraft::FIGCRAFT_DESIGN_FILE);
+    figcraft::open_figcraft_with_os(workspace, &rel_path)
+}
+
 /// Parses `name` and `description` from a `SKILL.md` YAML frontmatter block (`--- ... ---`).
 pub fn parse_skill_frontmatter(raw: &str) -> (Option<String>, Option<String>) {
     let mut lines = raw.lines();
@@ -925,30 +1040,51 @@ fn collect_skills_in_dir(
     seen: &mut HashSet<String>,
     out: &mut Vec<SquadSkillInfo>,
 ) {
+    collect_skills_recursive(base_dir, source, 0, seen, out);
+}
+
+fn collect_skills_recursive(
+    base_dir: &Path,
+    source: &str,
+    depth: usize,
+    seen: &mut HashSet<String>,
+    out: &mut Vec<SquadSkillInfo>,
+) {
+    const MAX_SKILL_SCAN_DEPTH: usize = 6;
+    if depth > MAX_SKILL_SCAN_DEPTH {
+        return;
+    }
     let Ok(entries) = std::fs::read_dir(base_dir) else {
         return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.is_dir() {
-            let skill_md = path.join("SKILL.md");
-            if skill_md.is_file() {
-                if let Ok(raw) = std::fs::read_to_string(&skill_md) {
-                    let (fm_name, fm_desc) = parse_skill_frontmatter(&raw);
-                    let fallback = entry.file_name().to_string_lossy().to_string();
-                    let name = fm_name.unwrap_or(fallback);
-                    let key = name.to_ascii_lowercase();
-                    if seen.insert(key) {
-                        out.push(SquadSkillInfo {
-                            name,
-                            description: fm_desc.unwrap_or_default(),
-                            source: source.to_string(),
-                            path: skill_md.to_string_lossy().to_string(),
-                        });
-                    }
+        if !path.is_dir() {
+            continue;
+        }
+        let skill_md = ["SKILL.md", "skill.md"]
+            .iter()
+            .map(|name| path.join(name))
+            .find(|candidate| candidate.is_file());
+        if let Some(skill_md) = skill_md {
+            if let Ok(raw) = std::fs::read_to_string(&skill_md) {
+                let (fm_name, fm_desc) = parse_skill_frontmatter(&raw);
+                let fallback = entry.file_name().to_string_lossy().to_string();
+                let name = fm_name.unwrap_or(fallback);
+                let key = name.to_ascii_lowercase();
+                if seen.insert(key) {
+                    out.push(SquadSkillInfo {
+                        name,
+                        description: fm_desc.unwrap_or_default(),
+                        source: source.to_string(),
+                        path: skill_md.to_string_lossy().to_string(),
+                    });
                 }
             }
+            // A skill's own subfolders (scripts/references/assets) never contain more skills.
+            continue;
         }
+        collect_skills_recursive(&path, source, depth + 1, seen, out);
     }
 }
 
@@ -957,7 +1093,13 @@ pub fn discover_skills(workspace: &Path) -> Vec<SquadSkillInfo> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
 
-    // 1. Workspace `.agents/skills/*/SKILL.md`
+    // 1. Workspace project-level skills: `.commandcode/skills` (highest priority) then `.agents/skills`
+    collect_skills_in_dir(
+        &workspace.join(".commandcode/skills"),
+        "workspace",
+        &mut seen,
+        &mut out,
+    );
     collect_skills_in_dir(&workspace.join(".agents/skills"), "workspace", &mut seen, &mut out);
 
     // 2. Workspace `.agents/rules/*.md` (e.g. `ponytail.md`)
@@ -990,9 +1132,17 @@ pub fn discover_skills(workspace: &Path) -> Vec<SquadSkillInfo> {
         }
     }
 
-    // 3. Global `~/.gemini/config/skills/` and `~/.gemini/config/plugins/*/skills/`
+    // 3. Global user-level skills: `~/.commandcode/skills`, `~/.agents/skills`,
+    // `~/.gemini/config/skills` and `~/.gemini/config/plugins/*/skills`
     if let Ok(home) = std::env::var("HOME") {
         let home_path = PathBuf::from(home);
+        collect_skills_in_dir(
+            &home_path.join(".commandcode/skills"),
+            "global",
+            &mut seen,
+            &mut out,
+        );
+        collect_skills_in_dir(&home_path.join(".agents/skills"), "global", &mut seen, &mut out);
         collect_skills_in_dir(
             &home_path.join(".gemini/config/skills"),
             "global",
@@ -1144,6 +1294,14 @@ pub fn provider_supports_mcp(provider: LlmProvider) -> bool {
         provider,
         LlmProvider::Antigravity | LlmProvider::Copilot | LlmProvider::CommandCode
     )
+}
+
+/// True when a Squad role must run through the tool-calling agent runtime (with the
+/// permission modal) instead of the plain LLM stream. CLI agent providers always use the
+/// agent runtime so tools are available and headless `--plan` read-only mode is avoided;
+/// HTTP providers keep the read-only gate except for mutating stages (Engineer/QA).
+pub fn role_uses_agent_runtime(role: SquadRole, provider: LlmProvider) -> bool {
+    role.is_mutating_agent() || provider_supports_mcp(provider)
 }
 
 fn strip_html_fence(raw: &str) -> String {
@@ -1428,6 +1586,20 @@ pub fn build_role_context_pack(
 ) -> Result<String, String> {
     let dir = session_dir(workspace, &board.slug)?;
     let read_opt = |name: &str| std::fs::read_to_string(dir.join(name)).ok();
+    let push_figcraft_summary = |target: &mut String| {
+        if let Some(fc_summary) = read_opt(figcraft::FIGCRAFT_SUMMARY_FILE) {
+            let trimmed: String = fc_summary
+                .trim()
+                .chars()
+                .take(figcraft::MAX_FIGCRAFT_HANDOFF_CHARS)
+                .collect();
+            if !trimmed.is_empty() {
+                target.push_str("=== RINGKASAN FIGCRAFT ===\n");
+                target.push_str(&trimmed);
+                target.push_str("\n\n");
+            }
+        }
+    };
 
     let mut ctx = String::new();
     ctx.push_str(role_system_prompt(role));
@@ -1474,6 +1646,40 @@ pub fn build_role_context_pack(
                 ctx.push_str("=== REFERENSI DESAIN / MCP ===\n");
                 ctx.push_str(design_ref);
                 ctx.push_str("\n\n");
+                if let Ok(Some(local_fc_path)) = figcraft::validate_design_ref_path(workspace, design_ref) {
+                    if local_fc_path.is_file() {
+                        let summary = figcraft::summarize_figcraft_file_sync(
+                            &local_fc_path,
+                            None,
+                            figcraft::MAX_FIGCRAFT_HANDOFF_CHARS,
+                        );
+                        if !summary.is_empty() {
+                            ctx.push_str("=== REFERENSI .FIGCRAFT LOKAL ===\n");
+                            ctx.push_str(&summary);
+                            ctx.push_str("\n\n");
+                        }
+                    }
+                }
+            }
+            if board.ui_ux_engine == UiUxEngine::Figcraft {
+                ctx.push_str(&format!(
+                    "=== ENGINE DESAIN FIGCRAFT (WAJIB) ===\n\
+                     Engine UI/UX sesi ini disetel ke **FigCraft**. Selain `02_design_spec.md` dan `02_design_preview.html`, \
+                     kamu WAJIB menulis `.darkdev/squad/{}/02_design.figcraft` via FigCraft MCP ATAU menyertakan tepat satu blok fenced ```figcraft-json ... ``` \
+                     berisi JSON array perintah `figcraft-cli run` di responsmu agar Darkdev Studio dapat mengekspor `02_design.figcraft` & pratinjau SVG/PNG deterministik.\n\
+                     Format valid `figcraft-json`: `[{{\"command\":\"node.create\",\"params\":{{\"type\":\"frame\",\"name\":\"Screen\",\"x\":0,\"y\":0,\"width\":1280,\"height\":800,\"props\":{{\"fill\":\"#0f172a\"}},\"children\":[{{\"type\":\"text\",\"name\":\"Title\",\"x\":32,\"y\":32,\"text\":\"Judul\",\"props\":{{\"fill\":\"#f8fafc\"}}}}]}}}}]` \
+                     (tipe didukung: `frame`, `rectangle`, `ellipse`, `text`, `line`, `vector`, `component`).\n\n",
+                    board.slug
+                ));
+            } else if board.ui_ux_engine == UiUxEngine::Auto {
+                ctx.push_str(
+                    "=== ENGINE DESAIN FIGCRAFT (AUTO) ===\n\
+                     Selain `02_design_spec.md` dan `02_design_preview.html`, jika desain memerlukan artefak vektor `.figcraft`, \
+                     tulis `02_design.figcraft` via FigCraft MCP atau sertakan blok fenced ```figcraft-json ... ``` \
+                     berisi JSON array perintah `figcraft-cli run` agar Darkdev Studio mengekspor `02_design.figcraft` & pratinjau SVG/PNG deterministik.\n\
+                     Format valid `figcraft-json`: `[{\"command\":\"node.create\",\"params\":{\"type\":\"frame\",\"name\":\"Screen\",\"x\":0,\"y\":0,\"width\":1280,\"height\":800,\"props\":{\"fill\":\"#0f172a\"},\"children\":[{\"type\":\"text\",\"name\":\"Title\",\"x\":32,\"y\":32,\"text\":\"Judul\",\"props\":{\"fill\":\"#f8fafc\"}}]}}]` \
+                     (tipe didukung: `frame`, `rectangle`, `ellipse`, `text`, `line`, `vector`, `component`).\n\n",
+                );
             }
             if let Ok(resolved) = resolve_role_ai(board, SquadRole::UiUx) {
                 let prov = resolved.effective_provider();
@@ -1515,6 +1721,7 @@ pub fn build_role_context_pack(
                     ctx.push_str("\n\n");
                 }
             }
+            push_figcraft_summary(&mut ctx);
             let ws_ctx = workspace::build_workspace_context(workspace, None);
             ctx.push_str("=== STRUKTUR & SIMBOL CODEBASE ===\n");
             ctx.push_str(&ws_ctx);
@@ -1533,6 +1740,7 @@ pub fn build_role_context_pack(
                     ctx.push_str("\n\n");
                 }
             }
+            push_figcraft_summary(&mut ctx);
             let open_issues: Vec<SquadIssue> = load_issues(&dir)
                 .into_iter()
                 .filter(|i| i.status == "open")
@@ -1572,6 +1780,14 @@ pub fn build_role_context_pack(
 
     if let Some(extra) = extra_instruction.map(str::trim).filter(|s| !s.is_empty()) {
         ctx.push_str(&format!("\n=== INSTRUKSI TAMBAHAN USER ===\n{extra}\n"));
+    }
+
+    let mention_source = match extra_instruction.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(extra) => format!("{}\n{extra}", board.brief),
+        None => board.brief.clone(),
+    };
+    if let Some(mentioned_ctx) = crate::workspace::build_mentioned_context(workspace, &mention_source) {
+        ctx.push_str(&mentioned_ctx);
     }
 
     Ok(ctx)
@@ -1844,10 +2060,17 @@ async fn execute_single_stage(
     } else {
         None
     };
+    let figcraft_design_path = dir.join(figcraft::FIGCRAFT_DESIGN_FILE);
+    let figcraft_before_mtime = if role == SquadRole::UiUx {
+        std::fs::metadata(&figcraft_design_path)
+            .ok()
+            .and_then(|m| m.modified().ok())
+    } else {
+        None
+    };
 
     let effective_provider = resolved_ai.effective_provider();
-    let use_agent_runtime = role.is_mutating_agent()
-        || (role == SquadRole::UiUx && provider_supports_mcp(effective_provider));
+    let use_agent_runtime = role_uses_agent_runtime(role, effective_provider);
 
     let _ = app.emit_to(
         target_window,
@@ -2013,9 +2236,10 @@ async fn execute_single_stage(
         });
     }
 
-    // For UiUx, persist `02_design_preview.html` (preserving agent-written disk file if present)
-    // and clean the extracted HTML block from stdout before persisting `02_design_spec.md`.
+    // For UiUx, persist `02_design_preview.html` and optional FigCraft artifacts
+    // (never failing the pipeline when FigCraft is unavailable or errors — graceful fallback AC-5).
     let raw_stdout = output;
+    let mut figcraft_exec_override: Option<(String, Option<String>)> = None;
     let output_for_spec = if role == SquadRole::UiUx {
         let preview_written_by_agent = std::fs::metadata(&preview_path)
             .ok()
@@ -2038,13 +2262,100 @@ async fn execute_single_stage(
                 }
             }
         }
+
+        let (md_after_fc, mut extracted_fc_json) = figcraft::extract_figcraft_json_block(&cleaned_md);
+        cleaned_md = md_after_fc;
+
+        // If the agent wrote `02_design_spec.md` directly via write_file and put ```figcraft-json``` inside it, extract from disk too.
+        if extracted_fc_json.is_none() {
+            let spec_written_by_agent = std::fs::metadata(&artifact_path)
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .is_some_and(|after| Some(after) != artifact_before_mtime);
+            if spec_written_by_agent {
+                if let Ok(disk_spec) = std::fs::read_to_string(&artifact_path) {
+                    let (cleaned_disk, from_disk) = figcraft::extract_figcraft_json_block(&disk_spec);
+                    if from_disk.is_some() {
+                        let _ = std::fs::write(&artifact_path, cleaned_disk);
+                        extracted_fc_json = from_disk;
+                    }
+                }
+            }
+        }
+
+        let figcraft_written_by_agent = std::fs::metadata(&figcraft_design_path)
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .is_some_and(|after| Some(after) != figcraft_before_mtime)
+            && std::fs::metadata(&figcraft_design_path)
+                .map(|m| m.len() > 0)
+                .unwrap_or(false);
+
+        if board.ui_ux_engine == UiUxEngine::LocalCanvas {
+            figcraft_exec_override = Some(("local_canvas".to_string(), None));
+        } else if figcraft_written_by_agent {
+            let status = figcraft::detect_figcraft(board.figcraft_bin_path.as_deref()).await;
+            if status.available {
+                let bin = status
+                    .binary_path
+                    .unwrap_or_else(|| "figcraft-cli".to_string());
+                let _ = figcraft::export_existing_figcraft(&bin, dir).await;
+            }
+            let summary = figcraft::summarize_figcraft_file_sync(
+                &figcraft_design_path,
+                None,
+                figcraft::MAX_FIGCRAFT_HANDOFF_CHARS,
+            );
+            if !summary.is_empty() {
+                let _ = std::fs::write(dir.join(figcraft::FIGCRAFT_SUMMARY_FILE), summary);
+            }
+            figcraft_exec_override = Some(("figcraft:mcp".to_string(), None));
+        } else if let Some(script_json) = extracted_fc_json {
+            let status = figcraft::detect_figcraft(board.figcraft_bin_path.as_deref()).await;
+            if status.available {
+                let bin = status
+                    .binary_path
+                    .unwrap_or_else(|| "figcraft-cli".to_string());
+                match figcraft::run_and_export_figcraft(&bin, dir, &script_json).await {
+                    Ok(_) => {
+                        figcraft_exec_override = Some(("figcraft:cli".to_string(), None));
+                    }
+                    Err(reason) => {
+                        cleaned_md.push_str(&format!(
+                            "\n\n> Mode Eksekusi: Local Canvas (Fallback FigCraft: {reason})"
+                        ));
+                        figcraft_exec_override =
+                            Some(("local_canvas_fallback".to_string(), Some(reason)));
+                    }
+                }
+            } else {
+                let reason = status.detail;
+                cleaned_md.push_str(&format!(
+                    "\n\n> Mode Eksekusi: Local Canvas (Fallback FigCraft: {reason})"
+                ));
+                figcraft_exec_override = Some(("local_canvas_fallback".to_string(), Some(reason)));
+            }
+        } else if board.ui_ux_engine == UiUxEngine::Figcraft {
+            let status = figcraft::detect_figcraft(board.figcraft_bin_path.as_deref()).await;
+            let reason = if !status.available {
+                status.detail
+            } else {
+                "Agent UI/UX tidak menghasilkan blok `figcraft-json` atau file `02_design.figcraft`."
+                    .to_string()
+            };
+            cleaned_md.push_str(&format!(
+                "\n\n> Mode Eksekusi: Local Canvas (Fallback FigCraft: {reason})"
+            ));
+            figcraft_exec_override = Some(("local_canvas_fallback".to_string(), Some(reason)));
+        }
+
         cleaned_md
     } else {
         raw_stdout.clone()
     };
 
     // Save artifact file (preserving richer file if Engineer/QA/UiUx agent wrote it directly via write_file)
-    let output = match persist_stage_artifact(
+    let mut output = match persist_stage_artifact(
         &artifact_path,
         role,
         use_agent_runtime,
@@ -2066,18 +2377,60 @@ async fn execute_single_stage(
         }
     };
 
-    // Evaluate UiUx execution mode against both stdout and the final persisted `02_design_spec.md`
+    // Evaluate UiUx execution mode and ensure `02_design_spec.md` records FigCraft mode/artifacts or fallback reason (AC-3.4, AC-5.2)
     if role == SquadRole::UiUx {
-        let combined_lc = format!("{raw_stdout}\n{output}").to_ascii_lowercase();
-        board.ui_ux_exec_mode = if !provider_supports_mcp(effective_provider) {
-            Some("local_canvas".to_string())
-        } else if combined_lc.contains("fallback_local_canvas")
-            || combined_lc.contains("mode eksekusi: local canvas")
-        {
-            Some("local_canvas_fallback".to_string())
+        if let Some((mode, reason)) = figcraft_exec_override {
+            let spec_note = match mode.as_str() {
+                "figcraft:cli" | "figcraft:mcp" => {
+                    let (fc_meta, _) = figcraft::load_figcraft_artifacts(dir);
+                    let mut files = Vec::new();
+                    if fc_meta.has_design_file {
+                        files.push(figcraft::FIGCRAFT_DESIGN_FILE.to_string());
+                    }
+                    if let Some(pf) = fc_meta.preview_file {
+                        files.push(pf);
+                    }
+                    let mode_label = if mode == "figcraft:cli" {
+                        "FigCraft CLI"
+                    } else {
+                        "FigCraft MCP"
+                    };
+                    let files_list = if files.is_empty() {
+                        figcraft::FIGCRAFT_DESIGN_FILE.to_string()
+                    } else {
+                        files.join(", ")
+                    };
+                    Some(format!(
+                        "> Mode Eksekusi: {mode_label} — Artefak FigCraft: `{files_list}`"
+                    ))
+                }
+                "local_canvas_fallback" => reason.as_ref().map(|r| {
+                    format!("> Mode Eksekusi: Local Canvas (Fallback FigCraft: {r})")
+                }),
+                _ => None,
+            };
+            if let Some(note) = spec_note {
+                if !output.contains(&note) {
+                    output.push_str("\n\n");
+                    output.push_str(&note);
+                    let _ = std::fs::write(&artifact_path, &output);
+                }
+            }
+            board.ui_ux_exec_mode = Some(mode);
+            board.ui_ux_fallback_reason = reason;
         } else {
-            Some(format!("mcp:{}", effective_provider.as_str()))
-        };
+            let combined_lc = format!("{raw_stdout}\n{output}").to_ascii_lowercase();
+            board.ui_ux_fallback_reason = None;
+            board.ui_ux_exec_mode = if !provider_supports_mcp(effective_provider) {
+                Some("local_canvas".to_string())
+            } else if combined_lc.contains("fallback_local_canvas")
+                || combined_lc.contains("mode eksekusi: local canvas")
+            {
+                Some("local_canvas_fallback".to_string())
+            } else {
+                Some(format!("mcp:{}", effective_provider.as_str()))
+            };
+        }
     }
 
     let verdict = parse_stage_verdict(role, &output);
@@ -2388,43 +2741,73 @@ pub async fn ask_role(
 
     let ctx = build_role_context_pack(workspace, &board, role, Some(&extra))?;
     let slug_owned = board.slug.clone();
-    let app_clone = app.clone();
-    let slug_stream = slug_owned.clone();
-    let target_stream = target_window.to_string();
+    let effective_provider = resolved_ai.effective_provider();
+    let use_agent_runtime = provider_supports_mcp(effective_provider);
 
-    let ask_fut = ai::ask_llm_stream(
-        &ctx,
-        &[],
-        None,
-        None,
-        None,
-        true,
-        resolved_ai.provider_override,
-        resolved_ai.model_override.as_deref(),
-        move |chunk| {
-            if is_cancel_requested() {
-                return;
+    let stream_res: Result<String, String> = if use_agent_runtime {
+        let stream_id = format!(
+            "squad-{}-{}-{}",
+            board.slug,
+            role.as_str(),
+            Utc::now().timestamp_millis()
+        );
+        let ask_fut = agent::run_agent_turn_with_provider(
+            app,
+            approval_hub,
+            workspace,
+            &ctx,
+            &[],
+            None,
+            None,
+            resolved_ai.provider_override,
+            resolved_ai.model_override.as_deref(),
+            Some(&stream_id),
+        );
+        tokio::select! {
+            res = ask_fut => res.map(|turn| turn.answer),
+            _ = wait_for_cancel() => {
+                approval_hub.cancel_all();
+                Err("Permintaan tanya peran dibatalkan oleh pengguna.".to_string())
             }
-            let _ = app_clone.emit_to(
-                &target_stream,
-                EVENT_SQUAD_STREAM,
-                SquadStreamPayload {
-                    slug: slug_stream.clone(),
-                    role,
-                    chunk: chunk.to_string(),
-                    done: false,
-                    kind: Some("ask".to_string()),
-                    from_role: None,
-                    loop_count: None,
-                    direction: None,
-                    max_loops: None,
-                },
-            );
-        },
-    );
-    let stream_res = tokio::select! {
-        res = ask_fut => res,
-        _ = wait_for_cancel() => Err("Permintaan tanya peran dibatalkan oleh pengguna.".to_string()),
+        }
+    } else {
+        let app_clone = app.clone();
+        let slug_stream = slug_owned.clone();
+        let target_stream = target_window.to_string();
+        let ask_fut = ai::ask_llm_stream(
+            &ctx,
+            &[],
+            None,
+            None,
+            None,
+            true,
+            resolved_ai.provider_override,
+            resolved_ai.model_override.as_deref(),
+            move |chunk| {
+                if is_cancel_requested() {
+                    return;
+                }
+                let _ = app_clone.emit_to(
+                    &target_stream,
+                    EVENT_SQUAD_STREAM,
+                    SquadStreamPayload {
+                        slug: slug_stream.clone(),
+                        role,
+                        chunk: chunk.to_string(),
+                        done: false,
+                        kind: Some("ask".to_string()),
+                        from_role: None,
+                        loop_count: None,
+                        direction: None,
+                        max_loops: None,
+                    },
+                );
+            },
+        );
+        tokio::select! {
+            res = ask_fut => res,
+            _ = wait_for_cancel() => Err("Permintaan tanya peran dibatalkan oleh pengguna.".to_string()),
+        }
     };
 
     let _ = app.emit_to(
@@ -2444,8 +2827,14 @@ pub async fn ask_role(
     );
 
     let answer = stream_res?;
-    if is_cancel_requested() {
-        return Err("Permintaan tanya peran dibatalkan oleh pengguna.".to_string());
+    if is_cancel_requested()
+        || (use_agent_runtime && is_agent_denied_or_aborted(&answer, approval_hub.is_cancelled()))
+    {
+        return Err(if is_cancel_requested() || approval_hub.is_cancelled() {
+            "Permintaan tanya peran dibatalkan oleh pengguna.".to_string()
+        } else {
+            format!("Izin eksekusi {} ditolak oleh pengguna.", role.display_name())
+        });
     }
 
     let now = Utc::now().to_rfc3339();
@@ -2844,6 +3233,34 @@ mod tests {
         assert!(qa_ctx.contains("Always test edge cases."));
         assert!(qa_ctx.contains("Tambahkan login aman"));
 
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn discover_skills_scans_commandcode_and_nested_skill_dirs() {
+        let ws = temp_workspace("skills-discovery");
+        std::fs::create_dir_all(ws.join(".commandcode/skills/docs/release-notes")).unwrap();
+        std::fs::write(
+            ws.join(".commandcode/skills/docs/release-notes/SKILL.md"),
+            "---\nname: release-notes\ndescription: Release notes helper\n---\nBody.",
+        )
+        .unwrap();
+        // A skill's own references folder must not be treated as another skill.
+        std::fs::create_dir_all(
+            ws.join(".commandcode/skills/docs/release-notes/references/nested"),
+        )
+        .unwrap();
+        std::fs::write(
+            ws.join(".commandcode/skills/docs/release-notes/references/nested/SKILL.md"),
+            "---\nname: should-not-load\ndescription: Nested reference\n---\nBody.",
+        )
+        .unwrap();
+
+        let skills = discover_skills(&ws);
+        assert!(skills
+            .iter()
+            .any(|s| s.name == "release-notes" && s.source == "workspace"));
+        assert!(!skills.iter().any(|s| s.name == "should-not-load"));
         let _ = std::fs::remove_dir_all(&ws);
     }
 
@@ -3720,6 +4137,19 @@ mod tests {
     }
 
     #[test]
+    fn cli_agent_providers_run_all_squad_roles_through_agent_runtime() {
+        for role in [SquadRole::Pm, SquadRole::UiUx, SquadRole::Architect, SquadRole::Engineer, SquadRole::Reviewer, SquadRole::Qa] {
+            assert!(role_uses_agent_runtime(role, LlmProvider::CommandCode));
+            assert!(role_uses_agent_runtime(role, LlmProvider::Antigravity));
+            assert!(role_uses_agent_runtime(role, LlmProvider::Copilot));
+        }
+        assert!(!role_uses_agent_runtime(SquadRole::Pm, LlmProvider::Gemini));
+        assert!(!role_uses_agent_runtime(SquadRole::Architect, LlmProvider::OpenAi));
+        assert!(role_uses_agent_runtime(SquadRole::Engineer, LlmProvider::Gemini));
+        assert!(role_uses_agent_runtime(SquadRole::Qa, LlmProvider::Ollama));
+    }
+
+    #[test]
     fn design_preview_helpers_extract_tokens_preview_and_handoff_summary() {
         assert!(provider_supports_mcp(LlmProvider::Antigravity));
         assert!(provider_supports_mcp(LlmProvider::Copilot));
@@ -3814,6 +4244,97 @@ mod tests {
         let eng_ctx = build_role_context_pack(&ws, &board, SquadRole::Engineer, None).unwrap();
         assert!(eng_ctx.contains("=== RINGKASAN 02_design_preview.html ==="));
         assert!(eng_ctx.contains("--panel: #0f172a;"));
+
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn figcraft_settings_handoff_and_legacy_board_compat_work() {
+        let ws = std::env::temp_dir().join(format!(
+            "darkdev_squad_figcraft_handoff_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&ws);
+        std::fs::create_dir_all(&ws).unwrap();
+        let local_fc = ws.join("design/base.figcraft");
+        std::fs::create_dir_all(local_fc.parent().unwrap()).unwrap();
+        std::fs::write(&local_fc, r#"{"frames":[{"name":"LoginScreen"}]}"#).unwrap();
+
+        let board = create_session(
+            &ws,
+            "FigCraft Feature",
+            "Integrasi FigCraft",
+            SquadPreset::Full,
+            None,
+            None,
+            None,
+            None,
+            Some("design/base.figcraft".to_string()),
+        )
+        .expect("create session with local .figcraft ref");
+
+        let updated = update_figcraft_settings(
+            None,
+            None,
+            &ws,
+            &board.slug,
+            Some(UiUxEngine::Figcraft),
+            Some("/usr/local/bin/figcraft-cli".to_string()),
+            None,
+            Some("http://127.0.0.1:4321".to_string()),
+        )
+        .expect("update figcraft settings");
+        assert_eq!(updated.ui_ux_engine, UiUxEngine::Figcraft);
+        assert_eq!(
+            updated.figcraft_live_url.as_deref(),
+            Some("http://127.0.0.1:4321")
+        );
+        assert_eq!(
+            updated.figcraft_bin_path.as_deref(),
+            Some("/usr/local/bin/figcraft-cli")
+        );
+
+        let dir = session_dir(&ws, &board.slug).unwrap();
+        std::fs::write(
+            dir.join(figcraft::FIGCRAFT_SUMMARY_FILE),
+            "Artefak FigCraft: 02_design.figcraft\nFrame/Node terdeteksi: LoginScreen",
+        )
+        .unwrap();
+
+        let ui_ctx = build_role_context_pack(&ws, &updated, SquadRole::UiUx, None).unwrap();
+        assert!(ui_ctx.contains("=== REFERENSI .FIGCRAFT LOKAL ==="));
+        assert!(ui_ctx.contains("LoginScreen"));
+
+        let arch_ctx = build_role_context_pack(&ws, &updated, SquadRole::Architect, None).unwrap();
+        assert!(arch_ctx.contains("=== RINGKASAN FIGCRAFT ==="));
+        assert!(arch_ctx.contains("LoginScreen"));
+
+        let eng_ctx = build_role_context_pack(&ws, &updated, SquadRole::Engineer, None).unwrap();
+        assert!(eng_ctx.contains("=== RINGKASAN FIGCRAFT ==="));
+
+        // @file mention in session brief & extra instruction resolves workspace file context
+        std::fs::write(ws.join("README.md"), "# Squad Tag Target\n").unwrap();
+        let mention_ctx = build_role_context_pack(
+            &ws,
+            &updated,
+            SquadRole::Pm,
+            Some("Perhatikan @README.md untuk konteks."),
+        )
+        .unwrap();
+        assert!(mention_ctx.contains("Squad Tag Target"));
+
+        // Reject path traversal in .figcraft design_ref
+        assert!(update_figcraft_settings(
+            None,
+            None,
+            &ws,
+            &board.slug,
+            None,
+            None,
+            Some("../../escape.figcraft".to_string()),
+            None,
+        )
+        .is_err());
 
         let _ = std::fs::remove_dir_all(&ws);
     }

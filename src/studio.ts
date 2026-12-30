@@ -25,7 +25,13 @@ import {
   setupMacroEvents,
 } from "./studio/macros";
 import { showToast, studioState, switchTab } from "./studio/state";
-import { loadSquadData, setupSquadEvents } from "./studio/squad";
+import { loadSquadData, setupSquadEvents, stopFigcraftWatch } from "./studio/squad";
+import {
+  loadPostmanData,
+  setupPostmanEvents,
+  startPostmanWatch,
+  stopPostmanWatch,
+} from "./studio/postman";
 import {
   initTerminal,
   isTerminalFocused,
@@ -157,7 +163,16 @@ async function bootstrap(): Promise<void> {
       if (tab === "diff") void loadGitDiff();
       if (tab === "agentlog") void loadAgentLogs();
       if (tab === "clipboard") void loadClipboardHistory();
-      if (tab === "squad") void loadSquadData();
+      if (tab === "squad") {
+        void loadSquadData();
+      } else {
+        void stopFigcraftWatch();
+      }
+      if (tab === "postman") {
+        void loadPostmanData().then(() => startPostmanWatch());
+      } else {
+        void stopPostmanWatch();
+      }
     });
   });
 
@@ -166,6 +181,7 @@ async function bootstrap(): Promise<void> {
   setupEditorEvents();
   setupTerminalEvents();
   setupMacroEvents();
+  setupPostmanEvents();
 
   await Promise.all([
     setupChatEvents(),
@@ -254,6 +270,7 @@ async function bootstrap(): Promise<void> {
     loadAgentLogs(),
     loadClipboardHistory(),
     loadMacros(),
+    loadPostmanData(),
     initTerminal(),
     loadUpdaterStatus(),
   ]);

@@ -18,7 +18,8 @@ import {
 import { refreshGitStatus } from "./git";
 import { STUDIO_ICONS } from "./icons";
 import { openConfirmModal, openPromptModal, restoreStudioViewportAfterModal } from "./modals";
-import { loadSquadData } from "./squad";
+import { loadSquadData, stopFigcraftWatch } from "./squad";
+import { loadPostmanData, stopPostmanWatch } from "./postman";
 import { escapeHtml, normalizeWorkspacePath, showToast, studioState } from "./state";
 import { resetTerminalForWorkspace } from "./terminal";
 
@@ -102,7 +103,15 @@ export async function applyWorkspaceSwitch(nextCfg: AiConfig, notify = true): Pr
     // Clear active editor without firing an unawaited concurrent renderFileTree()
     activateEditorTab(null, true);
 
-    await Promise.all([refreshWorkspace(), loadStudioChatHistory(), loadSquadData()]);
+    // Stop workspace-bound watchers before loading the new workspace
+    await Promise.all([stopPostmanWatch(), stopFigcraftWatch()]);
+
+    await Promise.all([
+      refreshWorkspace(),
+      loadStudioChatHistory(),
+      loadSquadData(),
+      loadPostmanData(),
+    ]);
 
     try {
       await resetTerminalForWorkspace(nextCfg.workspaceRoot || null);

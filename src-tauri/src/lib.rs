@@ -5,10 +5,12 @@ pub mod ai;
 pub mod audio;
 pub mod browser;
 pub mod clipboard;
+pub mod figcraft;
 pub mod focus;
 pub mod macros;
 pub mod memory;
 pub mod platform;
+pub mod postman;
 pub mod server;
 pub mod squad;
 pub mod state;
@@ -25,10 +27,12 @@ use crate::agent::{
 use crate::audio::voice_fx::CatSfx;
 use crate::audio::{new_shared_audio_engine, speak_with_cat_voice_async, SharedAudioEngine};
 use crate::clipboard::{new_shared_clipboard_store, ClipboardEntry, SharedClipboardStore};
+use crate::figcraft::{new_shared_figcraft_watch_manager, SharedFigcraftWatchManager};
 use crate::focus::{FocusConfig, FocusManager};
 use crate::macros::{CustomMacro, MacroRunResult};
 use crate::memory::{new_shared_chat_memory, SharedChatMemory};
 use crate::platform::StudioChatMessage;
+use crate::postman::{new_shared_postman_watch_manager, SharedPostmanWatchManager};
 use crate::server::{ChatResponsePayload, ServerHub};
 use crate::state::{
     new_shared_state, new_shared_studio_windows, PetSettings, PetState, SharedAppState,
@@ -2478,6 +2482,8 @@ fn squad_create_session(
     handoff_mode: Option<squad::HandoffMode>,
     max_revision_loops: Option<u8>,
     design_ref: Option<String>,
+    ui_ux_engine: Option<squad::UiUxEngine>,
+    figcraft_bin_path: Option<String>,
 ) -> Result<squad::SquadBoard, String> {
     let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
     let effective_role_ai = role_ai.or_else(|| {
@@ -2496,7 +2502,7 @@ fn squad_create_session(
                 .collect()
         })
     });
-    squad::create_session(
+    let board = squad::create_session(
         &ws,
         &title,
         &brief,
@@ -2506,7 +2512,21 @@ fn squad_create_session(
         handoff_mode,
         max_revision_loops,
         design_ref,
-    )
+    )?;
+    if ui_ux_engine.is_some() || figcraft_bin_path.is_some() {
+        squad::update_figcraft_settings(
+            None,
+            None,
+            &ws,
+            &board.slug,
+            ui_ux_engine,
+            figcraft_bin_path,
+            None,
+            None,
+        )
+    } else {
+        Ok(board)
+    }
 }
 
 #[tauri::command]
@@ -2519,9 +2539,13 @@ fn squad_update_session_settings(
     max_revision_loops: Option<u8>,
     reset_loop_count: Option<bool>,
     role_ai: Option<std::collections::HashMap<String, squad::RoleAiProfile>>,
+    ui_ux_engine: Option<squad::UiUxEngine>,
+    figcraft_bin_path: Option<String>,
+    design_ref: Option<String>,
+    figcraft_live_url: Option<String>,
 ) -> Result<squad::SquadBoard, String> {
     let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
-    squad::update_session_settings(
+    let board = squad::update_session_settings(
         Some(&app),
         Some(window.label()),
         &ws,
@@ -2530,7 +2554,176 @@ fn squad_update_session_settings(
         max_revision_loops,
         reset_loop_count,
         role_ai,
-    )
+    )?;
+    if ui_ux_engine.is_some()
+        || figcraft_bin_path.is_some()
+        || design_ref.is_some()
+        || figcraft_live_url.is_some()
+    {
+        squad::update_figcraft_settings(
+            Some(&app),
+            Some(window.label()),
+            &ws,
+            &slug,
+            ui_ux_engine,
+            figcraft_bin_path,
+            design_ref,
+            figcraft_live_url,
+        )
+    } else {
+        Ok(board)
+    }
+}
+
+#[tauri::command]
+async fn squad_check_figcraft(
+    custom_bin_path: Option<String>,
+) -> figcraft::FigcraftStatus {
+    figcraft::detect_figcraft(custom_bin_path.as_deref()).await
+}
+
+#[tauri::command]
+fn squad_open_figcraft_file(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    slug: String,
+) -> Result<(), String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
+    squad::open_session_figcraft_file(&ws, &slug)
+}
+
+#[tauri::command]
+async fn squad_figcraft_reexport(
+    app: AppHandle,
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    slug: String,
+) -> Result<figcraft::FigcraftLiveEventPayload, String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
+    let (session_dir, custom_bin) = squad::session_dir_and_figcraft_bin(&ws, &slug)?;
+    let status = figcraft::detect_figcraft(custom_bin.as_deref()).await;
+    if !status.available {
+        let payload = figcraft::FigcraftLiveEventPayload {
+            slug: slug.clone(),
+            status: "offline".to_string(),
+            artifacts: None,
+            preview_file: None,
+            preview_content: None,
+            error: Some(status.detail),
+            updated_at_ms: figcraft::now_ms(),
+        };
+        let _ = app.emit_to(
+            window.label(),
+            crate::state::EVENT_SQUAD_FIGCRAFT_UPDATED,
+            payload.clone(),
+        );
+        return Ok(payload);
+    }
+
+    let _ = app.emit_to(
+        window.label(),
+        crate::state::EVENT_SQUAD_FIGCRAFT_UPDATED,
+        figcraft::FigcraftLiveEventPayload {
+            slug: slug.clone(),
+            status: "exporting".to_string(),
+            artifacts: None,
+            preview_file: None,
+            preview_content: None,
+            error: None,
+            updated_at_ms: figcraft::now_ms(),
+        },
+    );
+
+    let bin = status
+        .binary_path
+        .unwrap_or_else(|| "figcraft-cli".to_string());
+    let payload = match figcraft::export_existing_figcraft(&bin, &session_dir).await {
+        Ok(_) => {
+            let (meta, preview) = figcraft::load_figcraft_artifacts(&session_dir);
+            let (preview_file, preview_content) = match preview {
+                Some((f, c)) => (Some(f), Some(c)),
+                None => (meta.preview_file.clone(), None),
+            };
+            figcraft::FigcraftLiveEventPayload {
+                slug,
+                status: "ready".to_string(),
+                artifacts: Some(meta),
+                preview_file,
+                preview_content,
+                error: None,
+                updated_at_ms: figcraft::now_ms(),
+            }
+        }
+        Err(err) => figcraft::FigcraftLiveEventPayload {
+            slug,
+            status: "error".to_string(),
+            artifacts: None,
+            preview_file: None,
+            preview_content: None,
+            error: Some(err),
+            updated_at_ms: figcraft::now_ms(),
+        },
+    };
+    let _ = app.emit_to(
+        window.label(),
+        crate::state::EVENT_SQUAD_FIGCRAFT_UPDATED,
+        payload.clone(),
+    );
+    Ok(payload)
+}
+
+#[tauri::command]
+async fn squad_figcraft_watch_start(
+    app: AppHandle,
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    figcraft_watcher: State<'_, SharedFigcraftWatchManager>,
+    slug: String,
+) -> Result<figcraft::FigcraftLiveEventPayload, String> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
+    let (session_dir, custom_bin) = squad::session_dir_and_figcraft_bin(&ws, &slug)?;
+    let status = figcraft::detect_figcraft(custom_bin.as_deref()).await;
+    if !status.available {
+        figcraft_watcher.stop(window.label());
+        return Ok(figcraft::FigcraftLiveEventPayload {
+            slug,
+            status: "offline".to_string(),
+            artifacts: None,
+            preview_file: None,
+            preview_content: None,
+            error: Some(status.detail),
+            updated_at_ms: figcraft::now_ms(),
+        });
+    }
+    let bin = status
+        .binary_path
+        .unwrap_or_else(|| "figcraft-cli".to_string());
+    figcraft_watcher.start(
+        app,
+        window.label().to_string(),
+        slug.clone(),
+        session_dir.clone(),
+        bin,
+    );
+    let (meta, _) = figcraft::load_figcraft_artifacts(&session_dir);
+    Ok(figcraft::FigcraftLiveEventPayload {
+        slug,
+        status: "ready".to_string(),
+        artifacts: Some(meta),
+        preview_file: None,
+        preview_content: None,
+        error: None,
+        updated_at_ms: figcraft::now_ms(),
+    })
+}
+
+#[tauri::command]
+fn squad_figcraft_watch_stop(
+    window: WebviewWindow,
+    figcraft_watcher: State<'_, SharedFigcraftWatchManager>,
+) -> Result<(), String> {
+    figcraft_watcher.stop(window.label());
+    Ok(())
 }
 
 #[tauri::command]
@@ -2641,6 +2834,114 @@ fn squad_cancel(approval_hub: State<'_, SharedApprovalHub>) -> Result<(), String
 }
 
 #[tauri::command]
+async fn postman_get_workspace_data(
+    app: AppHandle,
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+) -> Result<postman::PostmanWorkspaceData, String> {
+    let ws = resolve_window_workspace(&window, studio_windows.inner());
+    let linked = platform::load_postman_folder(&app, &ws);
+    match linked {
+        None => Ok(postman::unlinked_workspace_data(&ws)),
+        Some(folder) => tokio::task::spawn_blocking(move || postman::scan_postman_folder(&ws, &folder))
+            .await
+            .map_err(|err| format!("Gagal memindai folder Postman: {err}")),
+    }
+}
+
+#[tauri::command]
+async fn postman_pick_and_link_folder(
+    app: AppHandle,
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+) -> Result<Option<postman::PostmanWorkspaceData>, String> {
+    let ws = resolve_window_workspace(&window, studio_windows.inner());
+    let picked = tokio::task::spawn_blocking(|| {
+        workspace::pick_folder_dialog_with_prompt("Pilih Folder Postman Proyek")
+    })
+    .await
+    .map_err(|err| format!("Gagal membuka dialog folder Postman: {err}"))??;
+
+    let Some(folder) = picked else {
+        return Ok(None);
+    };
+    let validated = postman::validate_postman_folder(&folder)?;
+    platform::save_postman_folder(&app, &ws, &validated)?;
+    let scanned = tokio::task::spawn_blocking(move || postman::scan_postman_folder(&ws, &validated))
+        .await
+        .map_err(|err| format!("Gagal memindai folder Postman: {err}"))?;
+    Ok(Some(scanned))
+}
+
+#[tauri::command]
+async fn postman_link_folder(
+    app: AppHandle,
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    folder_path: String,
+) -> Result<postman::PostmanWorkspaceData, String> {
+    let ws = resolve_window_workspace(&window, studio_windows.inner());
+    let validated = postman::validate_postman_folder(&folder_path)?;
+    platform::save_postman_folder(&app, &ws, &validated)?;
+    tokio::task::spawn_blocking(move || postman::scan_postman_folder(&ws, &validated))
+        .await
+        .map_err(|err| format!("Gagal memindai folder Postman: {err}"))
+}
+
+#[tauri::command]
+async fn postman_unlink_folder(
+    app: AppHandle,
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    postman_watcher: State<'_, SharedPostmanWatchManager>,
+) -> Result<postman::PostmanWorkspaceData, String> {
+    let ws = resolve_window_workspace(&window, studio_windows.inner());
+    postman_watcher.stop(window.label());
+    platform::remove_postman_folder(&app, &ws)?;
+    Ok(postman::unlinked_workspace_data(&ws))
+}
+
+#[tauri::command]
+fn postman_watch_start(
+    app: AppHandle,
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    postman_watcher: State<'_, SharedPostmanWatchManager>,
+) -> Result<bool, String> {
+    let ws = resolve_window_workspace(&window, studio_windows.inner());
+    let Some(linked) = platform::load_postman_folder(&app, &ws) else {
+        postman_watcher.stop(window.label());
+        return Ok(false);
+    };
+    postman_watcher.start(app, window.label().to_string(), ws, linked);
+    Ok(true)
+}
+
+#[tauri::command]
+fn postman_watch_stop(
+    window: WebviewWindow,
+    postman_watcher: State<'_, SharedPostmanWatchManager>,
+) -> Result<(), String> {
+    postman_watcher.stop(window.label());
+    Ok(())
+}
+
+#[tauri::command]
+async fn postman_read_source_file(
+    app: AppHandle,
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    source_rel_path: String,
+) -> Result<String, String> {
+    let ws = resolve_window_workspace(&window, studio_windows.inner());
+    let linked = platform::load_postman_folder(&app, &ws)
+        .ok_or_else(|| "Folder Postman belum terhubung untuk proyek ini.".to_string())?;
+    tokio::task::spawn_blocking(move || postman::read_postman_source_file(&linked, &source_rel_path))
+        .await
+        .map_err(|err| format!("Gagal membaca file Postman: {err}"))?
+}
+
+#[tauri::command]
 async fn updater_skip_version(
     app: AppHandle,
     shared: State<'_, SharedAppState>,
@@ -2697,6 +2998,8 @@ pub fn run() {
         .manage(new_shared_agent_log_store())
         .manage(clipboard_store)
         .manage(new_shared_terminal_manager())
+        .manage(new_shared_postman_watch_manager())
+        .manage(new_shared_figcraft_watch_manager())
         .manage(updater_manager)
         .on_window_event(|window, event| {
             let label = window.label();
@@ -2712,6 +3015,12 @@ pub fn run() {
                 WindowEvent::Destroyed => {
                     if let Some(term) = window.app_handle().try_state::<SharedTerminalManager>() {
                         term.kill_window(label);
+                    }
+                    if let Some(pw) = window.app_handle().try_state::<SharedPostmanWatchManager>() {
+                        pw.stop(label);
+                    }
+                    if let Some(fw) = window.app_handle().try_state::<SharedFigcraftWatchManager>() {
+                        fw.stop(label);
                     }
                     if let Some(sw) = window.app_handle().try_state::<SharedStudioWindows>() {
                         sw.remove(label);
@@ -2897,6 +3206,18 @@ pub fn run() {
             squad_approve_stage,
             squad_ask_role,
             squad_cancel,
+            squad_check_figcraft,
+            squad_open_figcraft_file,
+            squad_figcraft_reexport,
+            squad_figcraft_watch_start,
+            squad_figcraft_watch_stop,
+            postman_get_workspace_data,
+            postman_pick_and_link_folder,
+            postman_link_folder,
+            postman_unlink_folder,
+            postman_read_source_file,
+            postman_watch_start,
+            postman_watch_stop,
         ])
         .run(tauri::generate_context!());
 

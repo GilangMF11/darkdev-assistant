@@ -10,6 +10,7 @@ const FOCUS_FILE_NAME: &str = "focus.json";
 const RECENT_WORKSPACES_FILE_NAME: &str = "recent_workspaces.json";
 const STUDIO_CHATS_FILE_NAME: &str = "studio_chats.json";
 const AGY_CONVERSATIONS_FILE_NAME: &str = "agy_conversations.json";
+const POSTMAN_LINKS_FILE_NAME: &str = "postman_links.json";
 const MAX_RECENT_WORKSPACES: usize = 10;
 const MAX_STUDIO_CHAT_MESSAGES_PER_WS: usize = 60;
 
@@ -458,6 +459,76 @@ pub fn normalize_workspace_key(workspace_root: &str) -> String {
     } else {
         trimmed.to_string()
     }
+}
+
+fn postman_links_path(app: &AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|dir| dir.join(POSTMAN_LINKS_FILE_NAME))
+}
+
+fn load_all_postman_links(app: &AppHandle) -> std::collections::HashMap<String, String> {
+    postman_links_path(app)
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn save_all_postman_links(
+    app: &AppHandle,
+    map: &std::collections::HashMap<String, String>,
+) -> Result<(), String> {
+    let path = postman_links_path(app)
+        .ok_or_else(|| "Gagal menentukan direktori konfigurasi".to_string())?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|err| format!("Gagal membuat direktori konfigurasi: {err}"))?;
+    }
+    let json = serde_json::to_string_pretty(map)
+        .map_err(|err| format!("Gagal serialisasi tautan Postman: {err}"))?;
+    std::fs::write(path, json).map_err(|err| format!("Gagal menyimpan tautan Postman: {err}"))
+}
+
+pub fn load_postman_folder(app: &AppHandle, workspace_root: &str) -> Option<String> {
+    let key = normalize_workspace_key(workspace_root);
+    if key.is_empty() {
+        return None;
+    }
+    load_all_postman_links(app)
+        .remove(&key)
+        .map(|v| normalize_workspace_key(&v))
+        .filter(|v| !v.is_empty())
+}
+
+pub fn save_postman_folder(
+    app: &AppHandle,
+    workspace_root: &str,
+    folder_path: &str,
+) -> Result<(), String> {
+    let key = normalize_workspace_key(workspace_root);
+    if key.is_empty() {
+        return Err("Workspace aktif tidak valid.".to_string());
+    }
+    let normalized_folder = normalize_workspace_key(folder_path);
+    if normalized_folder.is_empty() {
+        return Err("Path folder Postman tidak boleh kosong.".to_string());
+    }
+    let mut map = load_all_postman_links(app);
+    map.insert(key, normalized_folder);
+    save_all_postman_links(app, &map)
+}
+
+pub fn remove_postman_folder(app: &AppHandle, workspace_root: &str) -> Result<(), String> {
+    let key = normalize_workspace_key(workspace_root);
+    if key.is_empty() {
+        return Ok(());
+    }
+    let mut map = load_all_postman_links(app);
+    if map.remove(&key).is_some() {
+        save_all_postman_links(app, &map)?;
+    }
+    Ok(())
 }
 
 pub fn load_studio_chat_history(app: &AppHandle, workspace_root: &str) -> Vec<StudioChatMessage> {

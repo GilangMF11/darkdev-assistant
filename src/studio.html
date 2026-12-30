@@ -491,6 +491,23 @@
             </svg>
           </button>
 
+          <button
+            type="button"
+            role="tab"
+            data-tab="postman"
+            aria-selected="false"
+            aria-controls="panel-postman"
+            title="Postman (Koleksi & Environment)"
+            aria-label="Postman"
+            class="studio-tab"
+          >
+            <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+              <path d="M8 7h6" />
+              <path d="M8 11h8" />
+            </svg>
+          </button>
+
           <!-- Group 3: Settings (bottom) -->
           <div class="mt-auto flex flex-col items-center gap-1 pt-2">
             <div class="mb-1 h-px w-6 bg-white/10" role="separator"></div>
@@ -1633,21 +1650,85 @@
                     <option value="quick_bugfix">Quick Bugfix (Architect → QA)</option>
                   </select>
                 </div>
-                <textarea
-                  id="squad-new-brief"
-                  rows="2"
-                  required
-                  placeholder="Jelaskan tujuan, konteks, dan batasan fitur secara singkat..."
-                  class="w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100 outline-none focus:border-[var(--studio-primary-border)]"
-                ></textarea>
+                <div class="relative">
+                  <div
+                    id="squad-new-brief-mention-menu"
+                    class="hidden absolute left-0 right-0 top-full z-30 mt-1 max-h-56 overflow-y-auto rounded-lg border border-cyan-500/40 bg-slate-950/95 p-1 font-mono text-[11px] shadow-xl"
+                  ></div>
+                  <textarea
+                    id="squad-new-brief"
+                    rows="2"
+                    required
+                    placeholder="Jelaskan tujuan, konteks, dan batasan fitur secara singkat... (ketik @ untuk tag file/folder)"
+                    class="w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100 outline-none focus:border-[var(--studio-primary-border)]"
+                  ></textarea>
+                </div>
                 <input
                   id="squad-new-design-ref"
                   type="text"
                   maxlength="500"
-                  placeholder="Referensi Desain / MCP (opsional): URL Figma, ID Google Stitch, atau instruksi alat MCP..."
-                  aria-label="Referensi Desain atau MCP opsional"
+                  placeholder="Referensi Desain / MCP / .figcraft (opsional): path design/app.figcraft, URL Figma, atau ID Stitch..."
+                  aria-label="Referensi Desain, path .figcraft lokal, atau MCP opsional"
                   class="h-8 w-full rounded border border-slate-700 bg-slate-900 px-3 text-xs text-slate-100 outline-none focus:border-[var(--studio-primary-border)]"
                 />
+                <div class="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800 bg-slate-900/60 px-2.5 py-2">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-[11px] text-slate-400">Engine UI/UX</span>
+                    <div
+                      id="squad-new-engine-group"
+                      role="radiogroup"
+                      aria-label="Mode Engine Desain UI/UX"
+                      class="inline-flex h-7 items-center rounded border border-slate-700 bg-slate-950 p-0.5"
+                    >
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked="true"
+                        data-engine="auto"
+                        class="squad-new-engine-btn btn-primary h-6 rounded px-2 text-[11px] font-medium"
+                      >
+                        Auto
+                      </button>
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked="false"
+                        data-engine="figcraft"
+                        class="squad-new-engine-btn h-6 rounded px-2 text-[11px] font-medium text-slate-400 hover:text-slate-100"
+                      >
+                        FigCraft
+                      </button>
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked="false"
+                        data-engine="local_canvas"
+                        class="squad-new-engine-btn h-6 rounded px-2 text-[11px] font-medium text-slate-400 hover:text-slate-100"
+                      >
+                        Local Canvas
+                      </button>
+                    </div>
+                    <span
+                      id="squad-figcraft-status-chip"
+                      class="rounded border border-slate-700 bg-slate-950 px-2 py-0.5 font-mono text-[10px] text-slate-400"
+                    >
+                      figcraft-cli: belum diperiksa
+                    </span>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <input
+                      id="squad-new-figcraft-bin"
+                      type="text"
+                      autocomplete="off"
+                      placeholder="Path figcraft-cli kustom (opsional)"
+                      aria-label="Path binary figcraft-cli kustom opsional"
+                      class="h-7 w-48 rounded border border-slate-700 bg-slate-950 px-2 font-mono text-[11px] text-slate-100 placeholder-slate-500 outline-none focus:border-[var(--studio-primary-border)]"
+                    />
+                    <button id="squad-figcraft-recheck-btn" type="button" class="btn-neutral h-7 rounded px-2 text-[11px]">
+                      Cek Ulang
+                    </button>
+                  </div>
+                </div>
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div class="flex flex-wrap items-center gap-2">
                     <label class="flex items-center gap-2 text-[11px] text-slate-400">
@@ -1748,14 +1829,80 @@
                   <div id="squad-ai-status" class="sr-only" aria-live="polite"></div>
                 </section>
 
+                <section id="squad-figcraft-config-section" class="space-y-2 border-b border-slate-800 pb-3" aria-labelledby="squad-figcraft-config-heading">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <h3 id="squad-figcraft-config-heading" class="text-xs font-semibold text-slate-200">
+                        Engine UI/UX (FigCraft)
+                      </h3>
+                      <span
+                        id="squad-session-figcraft-status"
+                        class="rounded border border-slate-700 bg-slate-950 px-2 py-0.5 font-mono text-[10px] text-slate-400"
+                      >
+                        figcraft-cli: belum diperiksa
+                      </span>
+                    </div>
+                    <div
+                      id="squad-session-engine-group"
+                      role="radiogroup"
+                      aria-label="Engine UI/UX sesi aktif"
+                      class="inline-flex h-7 items-center rounded border border-slate-700 bg-slate-950 p-0.5"
+                    >
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked="true"
+                        data-session-engine="auto"
+                        class="squad-session-engine-btn btn-primary h-6 rounded px-2 text-[11px] font-medium"
+                      >
+                        Auto
+                      </button>
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked="false"
+                        data-session-engine="figcraft"
+                        class="squad-session-engine-btn h-6 rounded px-2 text-[11px] font-medium text-slate-400 hover:text-slate-100"
+                      >
+                        FigCraft
+                      </button>
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked="false"
+                        data-session-engine="local_canvas"
+                        class="squad-session-engine-btn h-6 rounded px-2 text-[11px] font-medium text-slate-400 hover:text-slate-100"
+                      >
+                        Local Canvas
+                      </button>
+                    </div>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <input
+                      id="squad-session-figcraft-bin"
+                      type="text"
+                      autocomplete="off"
+                      placeholder="Path figcraft-cli kustom (kosongkan untuk auto-detect)"
+                      aria-label="Path binary figcraft-cli kustom untuk sesi aktif"
+                      class="h-7 min-w-[220px] flex-1 rounded border border-slate-700 bg-slate-950 px-2 font-mono text-[11px] text-slate-100 placeholder-slate-500 outline-none focus:border-[var(--studio-primary-border)]"
+                    />
+                    <button id="squad-session-figcraft-save" type="button" class="btn-primary h-7 rounded px-2.5 text-[11px]">
+                      Simpan Path
+                    </button>
+                    <button id="squad-session-figcraft-recheck" type="button" class="btn-neutral h-7 rounded px-2 text-[11px]">
+                      Cek Ulang
+                    </button>
+                  </div>
+                </section>
+
                 <div class="space-y-2">
                   <div class="flex items-center justify-between">
-                    <span class="font-semibold text-slate-200">Agent Skills Terdeteksi (.agents/ &amp; Global)</span>
-                    <span id="squad-skills-count" class="font-mono text-[10px] text-slate-400">0 skill</span>
+                    <span class="font-semibold text-slate-200">Agent Skills (Workspace &amp; Global)</span>
+                    <span id="squad-skills-count" class="font-mono text-[10px] text-slate-400">0 detected</span>
                   </div>
                   <div id="squad-skills-list" class="flex flex-wrap gap-2"></div>
                   <p class="text-[10px] text-slate-400">
-                    Tip: Pasang skill tambahan opsional via <code class="text-slate-200">npx skills add obra/superpowers</code> &amp; <code class="text-slate-200">npx skills add cloudflare/security-audit-skill</code>.
+                    Tip: install skills via <code class="text-slate-200">cmd skills add &lt;owner/repo&gt;</code> or <code class="text-slate-200">npx skills add obra/superpowers</code>, or place <code class="text-slate-200">SKILL.md</code> under <code class="text-slate-200">.commandcode/skills/</code>, <code class="text-slate-200">.agents/skills/</code>, <code class="text-slate-200">~/.commandcode/skills/</code>, or <code class="text-slate-200">~/.gemini/config/skills/</code>.
                   </p>
                 </div>
               </div>
@@ -1809,7 +1956,42 @@
                   id="squad-canvas-toolbar"
                   class="hidden flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900/75 px-3 py-2"
                 >
-                  <div class="flex items-center gap-2">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <div
+                      id="squad-canvas-source-group"
+                      role="radiogroup"
+                      aria-label="Sumber Pratinjau Canvas"
+                      class="hidden h-7 items-center rounded border border-slate-700 bg-slate-950 p-0.5"
+                    >
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked="false"
+                        data-source="figcraft"
+                        class="squad-canvas-source-btn h-6 rounded px-2 text-[11px] font-medium text-slate-400 hover:text-slate-100"
+                      >
+                        FigCraft
+                      </button>
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked="true"
+                        data-source="html"
+                        class="squad-canvas-source-btn btn-primary h-6 rounded px-2 text-[11px] font-medium"
+                      >
+                        HTML
+                      </button>
+                      <button
+                        id="squad-canvas-source-loopback-btn"
+                        type="button"
+                        role="radio"
+                        aria-checked="false"
+                        data-source="loopback"
+                        class="squad-canvas-source-btn hidden h-6 rounded px-2 text-[11px] font-medium text-slate-400 hover:text-slate-100"
+                      >
+                        Loopback
+                      </button>
+                    </div>
                     <div
                       id="squad-canvas-viewport-group"
                       role="radiogroup"
@@ -1864,6 +2046,33 @@
                     >
                       Anti-Slop: Lolos
                     </button>
+                    <span
+                      id="squad-figcraft-live-status"
+                      class="hidden rounded border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[10px] text-slate-300"
+                    >
+                      Live Sync: Offline
+                    </span>
+                    <button
+                      id="squad-figcraft-live-toggle"
+                      type="button"
+                      class="btn-neutral hidden h-7 rounded px-2 text-[11px] font-medium"
+                    >
+                      Jeda
+                    </button>
+                    <button
+                      id="squad-figcraft-reexport-btn"
+                      type="button"
+                      class="btn-neutral hidden h-7 rounded px-2 text-[11px] font-medium"
+                    >
+                      Ekspor Ulang
+                    </button>
+                    <button
+                      id="squad-figcraft-open-btn"
+                      type="button"
+                      class="btn-neutral hidden h-7 rounded px-2 text-[11px] font-medium"
+                    >
+                      Buka di FigCraft
+                    </button>
                     <button
                       id="squad-canvas-reload-btn"
                       type="button"
@@ -1873,6 +2082,41 @@
                     </button>
                   </div>
                 </div>
+                <!-- Optional FigCraft Loopback Live URL Bar (AC-8) -->
+                <div
+                  id="squad-figcraft-loopback-bar"
+                  class="hidden flex-wrap items-center gap-2 border-b border-slate-800 bg-slate-900/50 px-3 py-1.5 text-[11px]"
+                >
+                  <span class="shrink-0 font-mono text-[10px] text-slate-400">Loopback URL</span>
+                  <input
+                    id="squad-figcraft-live-url-input"
+                    type="text"
+                    autocomplete="off"
+                    placeholder="http://127.0.0.1:4173 (opsional, khusus loopback lokal)"
+                    aria-label="URL loopback FigCraft lokal opsional"
+                    class="h-6 min-w-[200px] flex-1 rounded border border-slate-700 bg-slate-950 px-2 font-mono text-[11px] text-slate-100 placeholder-slate-500 outline-none focus:border-[var(--studio-primary-border)]"
+                  />
+                  <button
+                    id="squad-figcraft-live-url-save"
+                    type="button"
+                    class="btn-neutral h-6 rounded px-2 text-[10px] font-medium"
+                  >
+                    Simpan URL
+                  </button>
+                  <span id="squad-figcraft-live-url-error" class="hidden text-[10px] text-rose-300"></span>
+                </div>
+                <!-- Non-Destructive FigCraft Live Sync Error Banner (AC-6) -->
+                <div
+                  id="squad-canvas-sync-banner"
+                  role="status"
+                  class="hidden border-b border-amber-500/40 bg-amber-950/30 px-3 py-1.5 text-[11px] text-amber-200"
+                ></div>
+                <!-- Graceful Fallback Banner (AC-5) -->
+                <div
+                  id="squad-canvas-fallback-banner"
+                  role="status"
+                  class="hidden border-b border-amber-500/40 bg-amber-950/30 px-3 py-1.5 text-[11px] text-amber-200"
+                ></div>
                 <!-- Collapsible Anti-AI-Slop Advisory Drawer -->
                 <div
                   id="squad-slop-drawer"
@@ -1902,7 +2146,35 @@
                       class="h-full w-full border-0 bg-slate-950"
                     ></iframe>
                   </div>
+                  <div
+                    id="squad-canvas-figcraft-shell"
+                    class="hidden mx-auto h-full w-full overflow-hidden rounded-lg border border-slate-800 bg-slate-950"
+                  >
+                    <iframe
+                      id="squad-canvas-figcraft-iframe"
+                      sandbox=""
+                      referrerpolicy="no-referrer"
+                      title="Pratinjau render deterministik FigCraft"
+                      class="h-full w-full border-0 bg-slate-950"
+                    ></iframe>
+                  </div>
+                  <div
+                    id="squad-canvas-loopback-shell"
+                    class="hidden mx-auto h-full w-full overflow-hidden rounded-lg border border-slate-800 bg-slate-950"
+                  >
+                    <iframe
+                      id="squad-canvas-loopback-iframe"
+                      sandbox="allow-scripts allow-same-origin"
+                      referrerpolicy="no-referrer"
+                      title="Pratinjau loopback lokal FigCraft"
+                      class="h-full w-full border-0 bg-slate-950"
+                    ></iframe>
+                  </div>
                 </div>
+                <div
+                  id="squad-canvas-artifact-footer"
+                  class="hidden shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-800 bg-slate-900/60 px-3 py-1.5 font-mono text-[10px] text-slate-400"
+                ></div>
                 <div id="squad-canvas-status-live" class="sr-only" aria-live="polite"></div>
               </div>
 
@@ -1916,13 +2188,17 @@
                     Idle
                   </span>
                 </div>
-                <div class="border-b border-slate-800 bg-slate-900/40 px-3 py-2">
+                <div class="relative border-b border-slate-800 bg-slate-900/40 px-3 py-2">
+                  <div
+                    id="squad-stage-instruction-mention-menu"
+                    class="hidden absolute left-3 right-3 top-full z-30 mt-1 max-h-56 overflow-y-auto rounded-lg border border-cyan-500/40 bg-slate-950/95 p-1 font-mono text-[11px] shadow-xl"
+                  ></div>
                   <input
                     id="squad-stage-instruction"
                     type="text"
                     autocomplete="off"
                     aria-label="Instruksi tambahan opsional untuk eksekusi stage"
-                    placeholder="Instruksi tambahan opsional sebelum klik 'Jalankan Peran'..."
+                    placeholder="Instruksi tambahan opsional sebelum klik 'Jalankan Peran'... (ketik @ untuk tag file)"
                     class="h-8 w-full rounded border border-slate-700 bg-slate-950 px-2 text-xs text-slate-100 outline-none focus:border-[var(--studio-primary-border)]"
                   />
                 </div>
@@ -1936,8 +2212,11 @@
                 >
                   <p class="text-slate-400">Pilih atau buat sesi Senior Squad untuk memulai diskusi lintas peran.</p>
                 </div>
-                <!-- ponytail: single-line text input retained for fast Enter submit with @mention prefix parsing -->
-                <form id="squad-ask-form" class="flex items-center gap-2 border-t border-slate-800 bg-slate-900/70 p-2">
+                <form id="squad-ask-form" class="relative flex items-end gap-2 border-t border-slate-800 bg-slate-900/70 p-2">
+                  <div
+                    id="squad-ask-mention-menu"
+                    class="hidden absolute bottom-full left-2 right-2 z-30 mb-1 max-h-56 overflow-y-auto rounded-lg border border-cyan-500/40 bg-slate-950/95 p-1 font-mono text-[11px] shadow-xl"
+                  ></div>
                   <select
                     id="squad-ask-role"
                     aria-label="Pilih peran tujuan"
@@ -1950,20 +2229,357 @@
                     <option value="reviewer">@reviewer</option>
                     <option value="qa">@qa</option>
                   </select>
-                  <input
+                  <textarea
                     id="squad-ask-input"
-                    type="text"
+                    rows="1"
                     autocomplete="off"
                     aria-label="Pertanyaan atau klarifikasi untuk peran Squad"
-                    placeholder="Tanya @pm... (bisa ketik @role di awal pesan)"
-                    class="h-8 min-w-0 flex-1 rounded border border-slate-700 bg-slate-950 px-2 text-xs text-slate-100 outline-none focus:border-[var(--studio-primary-border)]"
-                  />
+                    placeholder="Tanya @pm... (Enter kirim, Shift+Enter baris baru)"
+                    class="min-h-8 max-h-36 min-w-0 flex-1 resize-none overflow-y-auto rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs leading-5 text-slate-100 outline-none focus:border-[var(--studio-primary-border)]"
+                  ></textarea>
                   <button id="squad-ask-btn" type="submit" class="btn-primary h-8 shrink-0 rounded px-3 text-xs">
                     Tanya
                   </button>
                 </form>
               </div>
             </div>
+          </section>
+
+          <!-- 9. Postman Panel (Per-Project Read-Only Local Collections & Environments) -->
+          <section
+            id="panel-postman"
+            class="studio-panel hidden h-full flex-col bg-slate-950"
+            aria-label="Postman Proyek"
+          >
+            <!-- Top Connection Bar -->
+            <div class="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#0b1120] px-3">
+              <div class="flex min-w-0 flex-1 items-center gap-2">
+                <span class="shrink-0 text-xs font-semibold text-slate-100">Postman</span>
+                <span
+                  id="postman-status-badge"
+                  class="shrink-0 rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-medium text-slate-300"
+                >
+                  Belum terhubung
+                </span>
+                <span
+                  id="postman-autosync-chip"
+                  class="hidden shrink-0 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300"
+                  title="Auto-Sync memantau perubahan file Postman lokal secara read-only"
+                >
+                  Auto-Sync
+                </span>
+                <span
+                  id="postman-folder-path"
+                  class="min-w-0 truncate font-mono text-[11px] text-slate-400"
+                  title=""
+                ></span>
+              </div>
+
+              <div id="postman-header-actions" class="hidden shrink-0 items-center gap-1.5">
+                <button
+                  id="postman-refresh-btn"
+                  type="button"
+                  class="btn-neutral h-7 rounded px-2.5 text-[11px]"
+                >
+                  Muat Ulang
+                </button>
+                <button
+                  id="postman-change-btn"
+                  type="button"
+                  class="btn-neutral h-7 rounded px-2.5 text-[11px]"
+                >
+                  Ganti Folder
+                </button>
+                <button
+                  id="postman-unlink-btn"
+                  type="button"
+                  class="h-7 rounded border border-rose-500/30 bg-rose-500/10 px-2.5 text-[11px] font-medium text-rose-300 hover:bg-rose-500/20"
+                >
+                  Putuskan
+                </button>
+                <div id="postman-unlink-confirm-bar" class="hidden items-center gap-1.5">
+                  <span class="text-[11px] text-rose-200">Putuskan tautan folder?</span>
+                  <button
+                    id="postman-unlink-confirm-btn"
+                    type="button"
+                    class="btn-danger h-7 rounded px-2.5 text-[11px]"
+                  >
+                    Konfirmasi
+                  </button>
+                  <button
+                    id="postman-unlink-cancel-btn"
+                    type="button"
+                    class="btn-neutral h-7 rounded px-2 text-[11px]"
+                  >
+                    Batal
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Partial Issues Warning Strip -->
+            <div
+              id="postman-issues-strip"
+              class="hidden shrink-0 border-b border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span id="postman-issues-summary" class="font-medium"></span>
+                <button
+                  id="postman-issues-toggle-btn"
+                  type="button"
+                  class="text-[11px] text-amber-300 underline hover:text-amber-100"
+                >
+                  Detail
+                </button>
+              </div>
+              <ul id="postman-issues-list" class="mt-2 hidden space-y-1"></ul>
+            </div>
+
+            <!-- State: Loading (Static Skeleton, No Pulse) -->
+            <div id="postman-state-loading" class="hidden min-h-0 flex-1 grid-cols-1 lg:grid-cols-12">
+              <div class="space-y-2 border-r border-white/10 bg-[#0b1120]/60 p-3 lg:col-span-4">
+                <div class="h-7 w-full rounded bg-slate-800/70"></div>
+                <div class="h-6 w-3/4 rounded bg-slate-800/50"></div>
+                <div class="h-6 w-5/6 rounded bg-slate-800/50"></div>
+                <div class="h-6 w-2/3 rounded bg-slate-800/50"></div>
+              </div>
+              <div class="space-y-3 p-4 lg:col-span-8">
+                <div class="h-5 w-1/3 rounded bg-slate-800/70"></div>
+                <div class="h-8 w-full rounded bg-slate-800/50"></div>
+                <div class="h-32 w-full rounded bg-slate-800/40"></div>
+              </div>
+            </div>
+
+            <!-- State: Unlinked -->
+            <div id="postman-state-unlinked" class="flex min-h-0 flex-1 items-center justify-center p-6">
+              <div class="w-full max-w-md space-y-4 rounded-lg border border-white/10 bg-[#0b1120] p-5">
+                <div class="space-y-1">
+                  <h2 class="text-sm font-semibold text-slate-100">Hubungkan Folder Postman Proyek</h2>
+                  <p class="text-xs leading-relaxed text-slate-400">
+                    Pilih folder lokal yang berisi ekspor <code class="font-mono text-slate-300">*.postman_collection.json</code> (v2.1) atau <code class="font-mono text-slate-300">*.postman_environment.json</code>. Tautan disimpan per proyek dalam mode baca-saja (read-only).
+                  </p>
+                </div>
+
+                <button
+                  id="postman-connect-btn"
+                  type="button"
+                  class="btn-primary h-8 w-full rounded px-3 text-xs font-medium"
+                >
+                  Pilih Folder Postman
+                </button>
+
+                <div class="flex items-center gap-2 text-[10px] text-slate-500">
+                  <div class="h-px flex-1 bg-white/10"></div>
+                  <span>atau masukkan path folder</span>
+                  <div class="h-px flex-1 bg-white/10"></div>
+                </div>
+
+                <form id="postman-manual-form" class="flex items-center gap-2">
+                  <input
+                    id="postman-manual-input"
+                    type="text"
+                    autocomplete="off"
+                    placeholder="/path/ke/folder-postman"
+                    aria-label="Path folder Postman lokal"
+                    class="h-8 min-w-0 flex-1 rounded border border-slate-700 bg-slate-950 px-2.5 font-mono text-[11px] text-slate-100 placeholder-slate-500 outline-none focus:border-[var(--studio-primary-border)]"
+                  />
+                  <button
+                    id="postman-manual-submit"
+                    type="submit"
+                    class="btn-neutral h-8 shrink-0 rounded px-3 text-xs"
+                  >
+                    Hubungkan
+                  </button>
+                </form>
+              </div>
+            </div>
+
+            <!-- State: Missing Folder -->
+            <div id="postman-state-missing" class="hidden min-h-0 flex-1 items-center justify-center p-6">
+              <div class="w-full max-w-md space-y-3 rounded-lg border border-rose-500/30 bg-[#0b1120] p-5">
+                <h2 class="text-sm font-semibold text-rose-200">Folder Postman Tidak Ditemukan</h2>
+                <p id="postman-missing-detail" class="text-xs leading-relaxed text-slate-300"></p>
+                <div class="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    id="postman-missing-change-btn"
+                    type="button"
+                    class="btn-primary h-8 rounded px-3 text-xs"
+                  >
+                    Pilih Ulang Folder
+                  </button>
+                  <button
+                    id="postman-missing-unlink-btn"
+                    type="button"
+                    class="btn-neutral h-8 rounded px-3 text-xs"
+                  >
+                    Putuskan Tautan
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- State: Empty Folder -->
+            <div id="postman-state-empty" class="hidden min-h-0 flex-1 items-center justify-center p-6">
+              <div class="w-full max-w-md space-y-3 rounded-lg border border-white/10 bg-[#0b1120] p-5">
+                <h2 class="text-sm font-semibold text-slate-100">Belum Ada File Postman Valid</h2>
+                <p class="text-xs leading-relaxed text-slate-400">
+                  Folder terhubung tidak mengandung file <code class="font-mono text-slate-300">*.postman_collection.json</code> (v2.1) atau <code class="font-mono text-slate-300">*.postman_environment.json</code> yang valid hingga kedalaman 3 subfolder.
+                </p>
+                <div class="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    id="postman-empty-refresh-btn"
+                    type="button"
+                    class="btn-primary h-8 rounded px-3 text-xs"
+                  >
+                    Muat Ulang
+                  </button>
+                  <button
+                    id="postman-empty-change-btn"
+                    type="button"
+                    class="btn-neutral h-8 rounded px-3 text-xs"
+                  >
+                    Ganti Folder
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- State: Ready (2-Column Browser + Inspector) -->
+            <div id="postman-state-ready" class="hidden min-h-0 flex-1 flex-col lg:flex-row">
+              <!-- Left Rail: Collections / Environments Tree -->
+              <div class="flex h-56 shrink-0 flex-col border-b border-white/10 bg-[#0b1120]/70 lg:h-full lg:w-[290px] lg:border-b-0 lg:border-r">
+                <div class="flex shrink-0 items-center gap-1 border-b border-white/10 p-2" role="tablist" aria-label="Kategori Postman">
+                  <button
+                    id="postman-tab-collections"
+                    type="button"
+                    role="tab"
+                    aria-selected="true"
+                    class="flex-1 rounded px-2 py-1 text-[11px] font-medium text-slate-100 bg-white/10"
+                  >
+                    Koleksi (<span id="postman-count-collections">0</span>)
+                  </button>
+                  <button
+                    id="postman-tab-environments"
+                    type="button"
+                    role="tab"
+                    aria-selected="false"
+                    class="flex-1 rounded px-2 py-1 text-[11px] font-medium text-slate-400 hover:bg-white/[0.06] hover:text-slate-200"
+                  >
+                    Environment (<span id="postman-count-environments">0</span>)
+                  </button>
+                </div>
+
+                <div class="shrink-0 space-y-1.5 border-b border-white/[0.06] p-2">
+                  <div class="flex items-center gap-1.5">
+                    <label for="postman-active-env-select" class="shrink-0 text-[10px] text-slate-400">Env</label>
+                    <select
+                      id="postman-active-env-select"
+                      aria-label="Active Environment untuk resolusi variabel"
+                      class="h-6 min-w-0 flex-1 rounded border border-white/10 bg-slate-950 px-1.5 text-[11px] text-slate-200 outline-none focus:border-[var(--studio-primary-border)]"
+                    >
+                      <option value="">Tanpa Environment</option>
+                    </select>
+                  </div>
+                  <input
+                    id="postman-search-input"
+                    type="text"
+                    autocomplete="off"
+                    placeholder="Filter endpoint, method, atau variabel..."
+                    aria-label="Filter koleksi atau environment Postman"
+                    class="h-7 w-full rounded border border-white/10 bg-slate-950 px-2 text-[11px] text-slate-200 placeholder-slate-500 outline-none focus:border-[var(--studio-primary-border)]"
+                  />
+                  <div
+                    id="postman-method-filter-bar"
+                    role="group"
+                    aria-label="Filter HTTP Method"
+                    class="flex flex-wrap items-center gap-1"
+                  >
+                    <button type="button" data-method="ALL" aria-pressed="true" class="postman-method-btn rounded border border-[var(--studio-primary-border)] bg-white/10 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-slate-100">ALL</button>
+                    <button type="button" data-method="GET" aria-pressed="false" class="postman-method-btn rounded border border-white/10 bg-slate-950 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-slate-400 hover:text-slate-200">GET</button>
+                    <button type="button" data-method="POST" aria-pressed="false" class="postman-method-btn rounded border border-white/10 bg-slate-950 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-slate-400 hover:text-slate-200">POST</button>
+                    <button type="button" data-method="PUT" aria-pressed="false" class="postman-method-btn rounded border border-white/10 bg-slate-950 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-slate-400 hover:text-slate-200">PUT</button>
+                    <button type="button" data-method="PATCH" aria-pressed="false" class="postman-method-btn rounded border border-white/10 bg-slate-950 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-slate-400 hover:text-slate-200">PATCH</button>
+                    <button type="button" data-method="DELETE" aria-pressed="false" class="postman-method-btn rounded border border-white/10 bg-slate-950 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-slate-400 hover:text-slate-200">DELETE</button>
+                    <button type="button" data-method="OTHER" aria-pressed="false" class="postman-method-btn rounded border border-white/10 bg-slate-950 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-slate-400 hover:text-slate-200">OTHER</button>
+                  </div>
+                </div>
+
+                <div id="postman-tree-list" class="min-h-0 flex-1 overflow-y-auto p-2 text-xs"></div>
+
+                <!-- Sticky Batch Action Bar (AC-1) -->
+                <div
+                  id="postman-batch-bar"
+                  class="hidden shrink-0 space-y-2 border-t border-white/10 bg-[#0b1120] p-2"
+                >
+                  <div class="flex items-center justify-between gap-2 text-[11px]">
+                    <span id="postman-batch-count" class="font-mono text-slate-200">0 dipilih</span>
+                    <div class="flex items-center gap-1.5">
+                      <button id="postman-batch-select-all" type="button" class="text-[10px] text-slate-400 underline hover:text-slate-100">
+                        Pilih Terfilter
+                      </button>
+                      <button id="postman-batch-clear" type="button" class="text-[10px] text-slate-400 underline hover:text-slate-100">
+                        Bersihkan
+                      </button>
+                    </div>
+                  </div>
+                  <label class="flex cursor-pointer items-center gap-1.5 text-[10px] text-slate-300">
+                    <input id="postman-batch-include-env" type="checkbox" class="h-3 w-3 accent-cyan-400" />
+                    <span>Sertakan Active Environment</span>
+                  </label>
+                  <div class="grid grid-cols-3 gap-1">
+                    <button id="postman-batch-copy" type="button" class="btn-neutral h-6 rounded px-1.5 text-[10px]">
+                      Salin
+                    </button>
+                    <button id="postman-batch-chat" type="button" class="btn-neutral h-6 rounded px-1.5 text-[10px]">
+                      Ke Chat
+                    </button>
+                    <button id="postman-batch-squad" type="button" class="btn-primary h-6 rounded px-1.5 text-[10px]">
+                      Ke Squad
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Right Pane: Inspector + AI Context Footer -->
+              <div class="flex min-h-0 min-w-0 flex-1 flex-col bg-slate-950">
+                <div id="postman-inspector-body" class="min-h-0 flex-1 overflow-y-auto p-4">
+                  <p class="text-xs text-slate-400">Pilih endpoint atau environment di panel kiri untuk melihat detail.</p>
+                </div>
+
+                <!-- Sticky Footer: AI Context Actions -->
+                <div
+                  id="postman-inspector-footer"
+                  class="hidden shrink-0 items-center justify-between gap-2 border-t border-white/10 bg-[#0b1120] px-4 py-2"
+                >
+                  <span id="postman-footer-meta" class="truncate font-mono text-[10px] text-slate-400"></span>
+                  <div class="flex shrink-0 items-center gap-2">
+                    <button
+                      id="postman-open-json-btn"
+                      type="button"
+                      class="btn-neutral h-7 rounded px-2.5 text-[11px]"
+                    >
+                      Buka JSON di Editor
+                    </button>
+                    <button
+                      id="postman-attach-chat-btn"
+                      type="button"
+                      class="btn-neutral h-7 rounded px-2.5 text-[11px]"
+                    >
+                      Lampirkan ke AI Chat
+                    </button>
+                    <button
+                      id="postman-attach-squad-btn"
+                      type="button"
+                      class="btn-primary h-7 rounded px-2.5 text-[11px]"
+                    >
+                      Lampirkan ke Squad
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div id="postman-live-region" class="sr-only" aria-live="polite"></div>
           </section>
         </div>
 

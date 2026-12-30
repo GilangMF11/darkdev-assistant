@@ -371,6 +371,24 @@ export type SquadPreset = "full" | "backend" | "quick_bugfix";
 
 export type SquadHandoffMode = "auto" | "manual_gate";
 
+export type UiUxEngine = "auto" | "figcraft" | "local_canvas";
+
+export interface FigcraftStatus {
+  available: boolean;
+  binaryPath?: string | null;
+  version?: string | null;
+  detail: string;
+  installUrl: string;
+}
+
+export interface FigcraftArtifactsMeta {
+  hasDesignFile: boolean;
+  previewFile?: string | null;
+  previewMime?: string | null;
+  previewOversized: boolean;
+  summaryReady: boolean;
+}
+
 export interface SquadStageInfo {
   role: SquadRole;
   status: StageStatus;
@@ -417,6 +435,10 @@ export interface SquadBoard {
   maxRevisionLoops?: number;
   designRef?: string | null;
   uiUxExecMode?: string | null;
+  uiUxEngine?: UiUxEngine;
+  figcraftBinPath?: string | null;
+  figcraftLiveUrl?: string | null;
+  uiUxFallbackReason?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -426,6 +448,7 @@ export interface SquadSessionDetail {
   artifacts: Record<string, string>;
   decisions: string;
   issues: SquadIssue[];
+  figcraft?: FigcraftArtifactsMeta | null;
 }
 
 export type SquadStreamKind = "ask" | "stage" | "handoff";
@@ -477,3 +500,96 @@ export const EVENT_UPDATER_PROGRESS = "darkdev://updater-progress";
 export const EVENT_OPEN_UPDATER = "darkdev://open-updater";
 export const EVENT_SQUAD_UPDATE = "darkdev://squad-update";
 export const EVENT_SQUAD_STREAM = "darkdev://squad-stream";
+export const EVENT_POSTMAN_UPDATED = "darkdev://postman-updated";
+export const EVENT_SQUAD_FIGCRAFT_UPDATED = "darkdev://squad-figcraft-updated";
+
+export interface FigcraftLiveEventPayload {
+  slug: string;
+  status: "exporting" | "ready" | "error" | "paused" | "offline" | "stopped" | string;
+  artifacts?: FigcraftArtifactsMeta | null;
+  previewFile?: string | null;
+  previewContent?: string | null;
+  error?: string | null;
+  updatedAtMs: number;
+}
+
+export type PostmanConnectionStatus = "unlinked" | "missing" | "empty" | "ready";
+
+export interface PostmanKeyValue {
+  key: string;
+  value: string;
+  disabled: boolean;
+  redacted: boolean;
+}
+
+export interface PostmanBodySummary {
+  mode: "none" | "raw" | "formdata" | "urlencoded" | "other" | string;
+  language?: string | null;
+  raw?: string | null;
+  fields: PostmanKeyValue[];
+}
+
+export interface PostmanAuthSummary {
+  authType: string;
+  inherited: boolean;
+  details: PostmanKeyValue[];
+}
+
+export interface PostmanRequestItem {
+  id: string;
+  name: string;
+  method: string;
+  url: string;
+  pathVariables?: PostmanKeyValue[];
+  queryParams: PostmanKeyValue[];
+  headers: PostmanKeyValue[];
+  body: PostmanBodySummary;
+  description?: string | null;
+  auth?: PostmanAuthSummary | null;
+  sourceRelPath: string;
+}
+
+export interface PostmanFolderNode {
+  name: string;
+  folders: PostmanFolderNode[];
+  requests: PostmanRequestItem[];
+}
+
+export interface PostmanCollection {
+  name: string;
+  sourceRelPath: string;
+  folders: PostmanFolderNode[];
+  requests: PostmanRequestItem[];
+  requestCount: number;
+}
+
+export interface PostmanEnvironmentVar {
+  key: string;
+  value: string;
+  enabled: boolean;
+  varType: string;
+  redacted: boolean;
+}
+
+export interface PostmanEnvironment {
+  name: string;
+  sourceRelPath: string;
+  values: PostmanEnvironmentVar[];
+}
+
+export interface PostmanFileIssue {
+  sourceRelPath: string;
+  reason: string;
+  canOpenInEditor: boolean;
+}
+
+export interface PostmanWorkspaceData {
+  workspaceRoot: string;
+  linkedFolder?: string | null;
+  status: PostmanConnectionStatus;
+  errorMessage?: string | null;
+  collections: PostmanCollection[];
+  environments: PostmanEnvironment[];
+  issues: PostmanFileIssue[];
+  scannedAtMs: number;
+}

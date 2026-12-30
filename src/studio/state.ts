@@ -11,6 +11,7 @@ export interface OpenTab {
   path: string;
   content: string;
   savedContent: string;
+  readOnly?: boolean;
 }
 
 export const studioState = {

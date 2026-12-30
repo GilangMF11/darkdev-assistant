@@ -338,15 +338,23 @@ pub fn rename_workspace_entry(
         .map_err(|err| format!("Gagal mengganti nama '{}' ke '{}': {err}", old_trimmed, new_trimmed))
 }
 
-/// Opens a native OS folder picker dialog. Returns `Ok(None)` if the user cancels.
-pub fn pick_folder_dialog() -> Result<Option<String>, String> {
+/// Opens a native OS folder picker dialog with a custom prompt title. Returns `Ok(None)` if cancelled.
+pub fn pick_folder_dialog_with_prompt(prompt: &str) -> Result<Option<String>, String> {
+    let clean_prompt: String = prompt
+        .chars()
+        .filter(|c| !c.is_control() && *c != '"' && *c != '\'' && *c != '\\')
+        .collect();
+    let title = if clean_prompt.trim().is_empty() {
+        "Pilih Folder"
+    } else {
+        clean_prompt.trim()
+    };
+
     #[cfg(target_os = "macos")]
     {
+        let script = format!("POSIX path of (choose folder with prompt \"{title}\")");
         let output = Command::new("/usr/bin/osascript")
-            .args([
-                "-e",
-                "POSIX path of (choose folder with prompt \"Pilih Folder Workspace Darkdev\")",
-            ])
+            .args(["-e", &script])
             .output()
             .map_err(|err| format!("Gagal membuka dialog Finder: {err}"))?;
 
@@ -375,13 +383,11 @@ pub fn pick_folder_dialog() -> Result<Option<String>, String> {
     #[cfg(target_os = "windows")]
     {
         // ponytail: pakai FolderBrowserDialog .NET bawaan Windows via PowerShell tanpa crate rfd
+        let ps_script = format!(
+            "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = '{title}'; if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ Write-Output $d.SelectedPath }}"
+        );
         let mut ps_cmd = Command::new("powershell");
-        ps_cmd.args([
-            "-NoProfile",
-            "-STA",
-            "-Command",
-            "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = 'Pilih Folder Workspace Darkdev'; if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }",
-        ]);
+        ps_cmd.args(["-NoProfile", "-STA", "-Command", &ps_script]);
         let output = crate::platform::hide_console_window(&mut ps_cmd)
             .output()
             .map_err(|err| format!("Gagal membuka dialog folder Windows: {err}"))?;
@@ -402,24 +408,12 @@ pub fn pick_folder_dialog() -> Result<Option<String>, String> {
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         // ponytail: fallback berantai zenity -> kdialog native Linux tanpa crate dialog
+        let zenity_title = format!("--title={title}");
+        let zenity_args = ["--file-selection", "--directory", zenity_title.as_str()];
+        let kdialog_args = ["--getexistingdirectory", ".", "--title", title];
         let candidates: &[(&str, &[&str])] = &[
-            (
-                "zenity",
-                &[
-                    "--file-selection",
-                    "--directory",
-                    "--title=Pilih Folder Workspace Darkdev",
-                ],
-            ),
-            (
-                "kdialog",
-                &[
-                    "--getexistingdirectory",
-                    ".",
-                    "--title",
-                    "Pilih Folder Workspace Darkdev",
-                ],
-            ),
+            ("zenity", &zenity_args),
+            ("kdialog", &kdialog_args),
         ];
 
         for (bin, args) in candidates {
@@ -448,6 +442,11 @@ pub fn pick_folder_dialog() -> Result<Option<String>, String> {
 
         Err("Dialog pilih folder membutuhkan zenity atau kdialog di Linux.".to_string())
     }
+}
+
+/// Opens a native OS folder picker dialog. Returns `Ok(None)` if the user cancels.
+pub fn pick_folder_dialog() -> Result<Option<String>, String> {
+    pick_folder_dialog_with_prompt("Pilih Folder Workspace Darkdev")
 }
 
 pub fn git_status(workspace: &Path) -> Result<Vec<GitFileStatus>, String> {

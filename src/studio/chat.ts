@@ -1321,45 +1321,83 @@ export async function setupChatEvents(): Promise<void> {
   };
 
   // @file/folder mention autocomplete for AI Workspace Chat
-  const mentionMenu = document.getElementById("chat-mention-menu");
-  let mentionItems: WorkspaceEntry[] = [];
-  let mentionIndex = 0;
-  let mentionRange: { start: number; end: number } | null = null;
-  let mentionFetchSeq = 0;
+  const mentionCtrl =
+    chatInput instanceof HTMLTextAreaElement
+      ? attachFileMentionAutocomplete(
+          chatInput,
+          document.getElementById("chat-mention-menu"),
+          resizeChatInput
+        )
+      : null;
 
-  const closeMentionMenu = () => {
-    mentionItems = [];
-    mentionIndex = 0;
-    mentionRange = null;
-    if (mentionMenu) {
-      mentionMenu.classList.add("hidden");
-      mentionMenu.innerHTML = "";
+  if (chatInput instanceof HTMLTextAreaElement) {
+    chatInput.addEventListener("input", resizeChatInput);
+    chatInput.addEventListener("keydown", (event) => {
+      if (event.defaultPrevented) return;
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        chatForm?.dispatchEvent(new Event("submit", { cancelable: true }));
+      }
+    });
+  }
+
+  chatForm?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (chatSendBtn?.disabled) return;
+    if (!(chatInput instanceof HTMLTextAreaElement)) return;
+    const rawPrompt = chatInput.value.trim();
+    if (!rawPrompt) return;
+    mentionCtrl?.close();
+    chatInput.value = "";
+    resizeChatInput();
+    await executeChatPrompt(rawPrompt);
+  });
+}
+
+/** Attaches `@file/folder` workspace mention autocomplete to any `<input>` or `<textarea>`. */
+export function attachFileMentionAutocomplete(
+  input: HTMLInputElement | HTMLTextAreaElement,
+  menu: HTMLElement | null,
+  onApplied?: () => void
+): { close: () => void } {
+  let items: WorkspaceEntry[] = [];
+  let activeIdx = 0;
+  let range: { start: number; end: number } | null = null;
+  let fetchSeq = 0;
+
+  const close = () => {
+    items = [];
+    activeIdx = 0;
+    range = null;
+    if (menu) {
+      menu.classList.add("hidden");
+      menu.innerHTML = "";
     }
   };
 
-  const applyMention = (entry: WorkspaceEntry) => {
-    if (!(chatInput instanceof HTMLTextAreaElement) || !mentionRange) return;
+  const apply = (entry: WorkspaceEntry) => {
+    if (!range) return;
     const tag = `@${entry.path}${entry.isDir ? "/" : ""} `;
-    const before = chatInput.value.slice(0, mentionRange.start);
-    const after = chatInput.value.slice(mentionRange.end);
-    chatInput.value = `${before}${tag}${after}`;
+    const before = input.value.slice(0, range.start);
+    const after = input.value.slice(range.end);
+    input.value = `${before}${tag}${after}`;
     const nextPos = before.length + tag.length;
-    chatInput.setSelectionRange(nextPos, nextPos);
-    resizeChatInput();
-    closeMentionMenu();
-    chatInput.focus();
+    input.setSelectionRange(nextPos, nextPos);
+    onApplied?.();
+    close();
+    input.focus();
   };
 
-  const renderMentionMenu = () => {
-    if (!mentionMenu || mentionItems.length === 0) {
-      closeMentionMenu();
+  const render = () => {
+    if (!menu || items.length === 0) {
+      close();
       return;
     }
-    mentionMenu.innerHTML = "";
-    mentionItems.forEach((entry, idx) => {
+    menu.innerHTML = "";
+    items.forEach((entry, idx) => {
       const btn = document.createElement("button");
       btn.type = "button";
-      const active = idx === mentionIndex;
+      const active = idx === activeIdx;
       btn.className = `flex w-full items-center gap-2 rounded px-2 py-1 text-left transition ${
         active ? "bg-cyan-500/25 text-cyan-100" : "text-slate-300 hover:bg-slate-800/80"
       }`;
@@ -1370,28 +1408,28 @@ export async function setupChatEvents(): Promise<void> {
       btn.innerHTML = `${badge}<span class="truncate">${escapeHtml(displayPath)}</span>`;
       btn.addEventListener("mousedown", (e) => {
         e.preventDefault();
-        applyMention(entry);
+        apply(entry);
       });
-      mentionMenu.appendChild(btn);
+      menu.appendChild(btn);
       if (active) btn.scrollIntoView({ block: "nearest" });
     });
-    mentionMenu.classList.remove("hidden");
+    menu.classList.remove("hidden");
   };
 
-  const updateMentionMenu = async () => {
-    if (!(chatInput instanceof HTMLTextAreaElement) || !mentionMenu) return;
-    const cursor = chatInput.selectionStart ?? chatInput.value.length;
-    const beforeCursor = chatInput.value.slice(0, cursor);
+  const update = async () => {
+    if (!menu) return;
+    const cursor = input.selectionStart ?? input.value.length;
+    const beforeCursor = input.value.slice(0, cursor);
     const match = beforeCursor.match(/(^|[\s(\["'])@([^\s@]*)$/);
     if (!match) {
-      closeMentionMenu();
+      close();
       return;
     }
 
     const prefixLen = match[1]?.length ?? 0;
     const query = (match[2] ?? "").toLowerCase();
     const start = (match.index ?? 0) + prefixLen;
-    const seq = ++mentionFetchSeq;
+    const seq = ++fetchSeq;
 
     let entries = studioState.workspacePathsCache;
     if (!entries) {
@@ -1399,11 +1437,11 @@ export async function setupChatEvents(): Promise<void> {
         entries = await invoke<WorkspaceEntry[]>("workspace_list_all_paths", { maxEntries: 600 });
         studioState.workspacePathsCache = entries;
       } catch {
-        closeMentionMenu();
+        close();
         return;
       }
     }
-    if (seq !== mentionFetchSeq) return;
+    if (seq !== fetchSeq) return;
 
     const matched = entries
       .filter(
@@ -1424,68 +1462,50 @@ export async function setupChatEvents(): Promise<void> {
       .slice(0, 12);
 
     if (matched.length === 0) {
-      closeMentionMenu();
+      close();
       return;
     }
-    mentionRange = { start, end: cursor };
-    mentionItems = matched;
-    mentionIndex = Math.min(mentionIndex, matched.length - 1);
-    renderMentionMenu();
+    range = { start, end: cursor };
+    items = matched;
+    activeIdx = Math.min(activeIdx, matched.length - 1);
+    render();
   };
 
-  if (chatInput instanceof HTMLTextAreaElement) {
-    chatInput.addEventListener("input", () => {
-      resizeChatInput();
-      void updateMentionMenu();
-    });
-    chatInput.addEventListener("click", () => {
-      void updateMentionMenu();
-    });
-    chatInput.addEventListener("blur", () => {
-      closeMentionMenu();
-    });
-    chatInput.addEventListener("keydown", (event) => {
-      if (mentionItems.length > 0) {
-        if (event.key === "ArrowDown") {
-          event.preventDefault();
-          mentionIndex = (mentionIndex + 1) % mentionItems.length;
-          renderMentionMenu();
-          return;
-        }
-        if (event.key === "ArrowUp") {
-          event.preventDefault();
-          mentionIndex = (mentionIndex - 1 + mentionItems.length) % mentionItems.length;
-          renderMentionMenu();
-          return;
-        }
-        if ((event.key === "Enter" || event.key === "Tab") && !event.shiftKey && !event.isComposing) {
-          event.preventDefault();
-          const chosen = mentionItems[mentionIndex];
-          if (chosen) applyMention(chosen);
-          return;
-        }
-        if (event.key === "Escape") {
-          event.preventDefault();
-          closeMentionMenu();
-          return;
-        }
-      }
-      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
-        event.preventDefault();
-        chatForm?.dispatchEvent(new Event("submit", { cancelable: true }));
-      }
-    });
-  }
-
-  chatForm?.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    if (chatSendBtn?.disabled) return;
-    if (!(chatInput instanceof HTMLTextAreaElement)) return;
-    const rawPrompt = chatInput.value.trim();
-    if (!rawPrompt) return;
-    closeMentionMenu();
-    chatInput.value = "";
-    resizeChatInput();
-    await executeChatPrompt(rawPrompt);
+  input.addEventListener("input", () => {
+    void update();
   });
+  input.addEventListener("click", () => {
+    void update();
+  });
+  input.addEventListener("blur", () => {
+    close();
+  });
+  input.addEventListener("keydown", (rawEvent) => {
+    const event = rawEvent as KeyboardEvent;
+    if (items.length === 0) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      activeIdx = (activeIdx + 1) % items.length;
+      render();
+      return;
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      activeIdx = (activeIdx - 1 + items.length) % items.length;
+      render();
+      return;
+    }
+    if ((event.key === "Enter" || event.key === "Tab") && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      const chosen = items[activeIdx];
+      if (chosen) apply(chosen);
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      close();
+    }
+  });
+
+  return { close };
 }

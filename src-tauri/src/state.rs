@@ -25,6 +25,8 @@ pub const EVENT_UPDATER_PROGRESS: &str = "darkdev://updater-progress";
 pub const EVENT_OPEN_UPDATER: &str = "darkdev://open-updater";
 pub const EVENT_SQUAD_UPDATE: &str = "darkdev://squad-update";
 pub const EVENT_SQUAD_STREAM: &str = "darkdev://squad-stream";
+pub const EVENT_POSTMAN_UPDATED: &str = "darkdev://postman-updated";
+pub const EVENT_SQUAD_FIGCRAFT_UPDATED: &str = "darkdev://squad-figcraft-updated";
 
 /// Default idle timeout before Darkdev falls asleep (15 minutes per PRD).
 pub const DEFAULT_AUTO_SLEEP_SECS: u64 = 15 * 60;

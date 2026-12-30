@@ -266,7 +266,6 @@ impl AgentApprovalHub {
         }
         if self.auto_approve_session.load(Ordering::SeqCst)
             && tool != "copilot_agent"
-            && tool != "commandcode_agent"
         {
             return true;
         }
