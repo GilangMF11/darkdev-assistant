@@ -6,6 +6,29 @@ Format mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id-ID/1.1
 
 ---
 
+## [0.1.4] - 2026-12-30
+
+### Ditambahkan
+- **Postman Workspace Panel — Read-Only per Proyek** (`src-tauri/src/postman.rs`, `src-tauri/src/lib.rs`, `src-tauri/src/platform.rs`, `src/studio/postman.ts`, `src/studio/postmanHelpers.ts`, `src/studio/editor.ts`, `src/studio.html`, `src/types.ts`, `tests/postmanHelpers.test.mjs`):
+  - Tab **Postman** baru untuk menautkan folder lokal berisi ekspor v2.1 (`*.postman_collection.json`, `*.postman_environment.json`), pemindaian *read-only* dengan batas kedalaman/ukuran, laporan partial issue, serta **Auto-Sync** watcher per jendela Studio.
+  - Browser koleksi & environment dengan pencarian/filter HTTP method, resolusi variabel environment (mode resolved/raw), inspector request, seleksi batch untuk konteks AI Chat/Squad, salin cURL, redaksi kunci sensitif (`token`, `password`, `api_key`, dll.), dan pembukaan source file di editor mode read-only.
+- **FigCraft Engine & Live Sync pada Stage UI/UX Squad** (`src-tauri/src/figcraft.rs`, `src-tauri/src/squad.rs`, `src-tauri/src/lib.rs`, `src/studio/squad.ts`, `src/studio/squadCanvasHelpers.ts`, `src/studio.html`):
+  - Pilihan engine UI/UX per sesi (**Auto / FigCraft / Local Canvas**), path `figcraft-cli` kustom, validasi loopback live URL, watcher & re-export FigCraft per jendela, pratinjau deterministik SVG/PNG di tab Canvas, tombol **Buka di FigCraft**, banner fallback/error non-destruktif, serta handoff ringkasan artefak FigCraft ke Architect/Engineer (termasuk ekstraksi blok `figcraft-json`).
+- **Penyempurnaan Senior Squad & Skills Visibility** (`src-tauri/src/squad.rs`, `src-tauri/src/agent.rs`, `src/studio/squad.ts`, `src/studio.html`, `src/studio/chat.ts`):
+  - Semua peran Squad dan `ask_role` kini memakai agent runtime (tools + modal izin) ketika provider CLI (`commandcode`, `antigravity`, `copilot`) aktif, sehingga Command Code tidak lagi terkunci mode `--plan` read-only; tombol **Izinkan Semua Sesi Ini** berlaku untuk Command Code seperti Antigravity.
+  - Panel **Model & Skills** menampilkan skill aktif setiap peran (`Skills: x/y`, chip terpasang vs belum terpasang) dan daftar skill terdeteksi beserta `used by @role`; discovery diperluas ke `.commandcode/skills/`, `.agents/skills/`, `~/.commandcode/skills/`, `~/.agents/skills/`, `~/.gemini/config/skills/`, dan folder skill bersarang.
+  - Label status stage menggunakan bahasa Inggris (`Pending`, `Running`, `Awaiting Approval`, `Changes Requested`, `Approved`, `Skipped`), indikator dot running diganti spinner loading SVG, dan status stream/bubble konsisten (`Running @role ...`, `Writing...`, `Failed`).
+  - `attachFileMentionAutocomplete` diekstrak menjadi komponen reusable untuk input chat, brief Squad, instruksi stage, dan Postman.
+- **Dialog Folder Lintas Platform & Sinkronisasi Workspace** (`src-tauri/src/platform.rs`, `src-tauri/src/workspace.rs`, `src/studio/workspace.ts`, `src/studio/editor.ts`):
+  - `pick_folder_dialog_with_prompt` untuk judul dialog kustom (macOS/Windows/Linux) dan penghentian watcher Postman/FigCraft saat berpindah workspace; buffer edit read-only untuk file Postman dengan disable aksi mutasi/AI.
+
+### Diperbaiki
+- **Squad CLI Provider Read-Only & Approval:** routing agent runtime untuk provider CLI mengembalikan akses tool penuh setelah izin pengguna dan mencegah stage non-mutating jatuh ke stream `--plan`.
+- **Skill Discovery & Status:** pemindaian skill Command Code/nested, dukungan `SKILL.md`/`skill.md`, akurasi jumlah slot aktif per peran, dan tampilan skill yang dipakai pada panel Model & Skills.
+- **Keamanan Postman:** validasi path/symlink, sandbox folder, batas ukuran file/kedalaman scan, redaksi kredensial, dan editor read-only mencegah perubahan/refactor AI pada file Postman.
+
+---
+
 ## [0.1.3] - 2026-12-15
 
 ### Ditambahkan
