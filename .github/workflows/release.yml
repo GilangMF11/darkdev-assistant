@@ -117,7 +117,7 @@ jobs:
           tagName: v__VERSION__
           releaseName: "Darkdev Assistant v__VERSION__"
           releaseBody: "Pembaruan Darkdev Assistant v__VERSION__. Lihat `CHANGELOG.md` untuk detail perubahan."
-          releaseDraft: ${{ github.event_name != 'workflow_dispatch' || inputs.draft }}
+          releaseDraft: ${{ github.event_name == 'workflow_dispatch' && inputs.draft }}
           prerelease: false
           includeUpdaterJson: true
           args: ${{ matrix.args }}

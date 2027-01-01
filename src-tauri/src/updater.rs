@@ -82,7 +82,7 @@ pub fn detect_auto_install_support(
         (
             false,
             Some(
-                "Instalasi Linux via .deb/.rpm tidak mendukung auto-replace in-app. Gunakan tombol 'Unduh dari GitHub Releases' atau jalankan versi .AppImage untuk auto-update otomatis."
+                "Linux .deb/.rpm packages do not support in-app auto-replace. Use 'Download from GitHub Releases' or run the .AppImage build for automatic updates."
                     .to_string(),
             ),
         )
@@ -260,7 +260,7 @@ pub async fn check_for_updates(
     {
         Ok(u) => u,
         Err(err) => {
-            let msg = format!("Gagal menginisialisasi updater: {err}");
+            let msg = format!("Failed to initialize updater: {err}");
             if manual {
                 let snap = manager.update_and_emit(app, |s| {
                     s.state = UpdaterState::Error;
@@ -331,7 +331,7 @@ pub async fn check_for_updates(
             Ok(snap)
         }
         Err(err) => {
-            let msg = format!("Gagal memeriksa pembaruan: {err}");
+            let msg = format!("Failed to check for updates: {err}");
             if manual {
                 let snap = manager.update_and_emit(app, |s| {
                     s.state = UpdaterState::Error;
@@ -361,7 +361,7 @@ pub async fn download_and_install(
     let (can_auto_install, platform_hint) = current_auto_install_support();
     if !can_auto_install {
         let msg = platform_hint.unwrap_or_else(|| {
-            "Auto-update in-app tidak didukung pada paket instalasi ini. Unduh dari GitHub Releases."
+            "In-app auto-update is not supported for this package format. Download from GitHub Releases."
                 .to_string()
         });
         return Err(msg);
@@ -377,7 +377,7 @@ pub async fn download_and_install(
             .unwrap_or(false);
         if approval_hub.has_active_work() || pet_working {
             return Err(
-                "AI Agent masih aktif menjalankan tugas. Hentikan Agent atau tunggu selesai sebelum memasang pembaruan di Windows."
+                "AI Agent is still running a task. Stop the agent or wait for it to finish before installing updates on Windows."
                     .to_string(),
             );
         }
@@ -421,7 +421,7 @@ pub async fn download_and_install(
             {
                 Ok(u) => u,
                 Err(err) => {
-                    let msg = format!("Gagal menginisialisasi updater: {err}");
+                    let msg = format!("Failed to initialize updater: {err}");
                     manager.update_and_emit(app, |s| {
                         s.state = UpdaterState::Error;
                         s.error = Some(msg.clone());
@@ -436,10 +436,10 @@ pub async fn download_and_install(
                         s.state = UpdaterState::UpToDate;
                         s.error = None;
                     });
-                    return Err("Tidak ada pembaruan yang tersedia.".to_string());
+                    return Err("No update available.".to_string());
                 }
                 Err(err) => {
-                    let msg = format!("Gagal mengambil info pembaruan: {err}");
+                    let msg = format!("Failed to fetch update info: {err}");
                     manager.update_and_emit(app, |s| {
                         s.state = UpdaterState::Error;
                         s.error = Some(msg.clone());
@@ -512,7 +512,7 @@ pub async fn download_and_install(
             Ok(())
         }
         Err(err) => {
-            let msg = format!("Gagal mengunduh/memasang pembaruan: {err}");
+            let msg = format!("Failed to download/install update: {err}");
             manager.update_and_emit(app, |s| {
                 s.state = UpdaterState::Error;
                 s.error = Some(msg.clone());
@@ -530,7 +530,7 @@ pub async fn skip_version(
 ) -> Result<(), String> {
     let trimmed = version.trim().to_string();
     if trimmed.is_empty() {
-        return Err("Versi yang dilewati tidak boleh kosong.".to_string());
+        return Err("Skipped version cannot be empty.".to_string());
     }
 
     let settings = {
@@ -572,7 +572,7 @@ pub fn restart_app(
             .unwrap_or(false);
         if approval_hub.has_active_work() || pet_working {
             return Err(
-                "AI Agent masih aktif menjalankan tugas. Hentikan Agent atau tunggu selesai sebelum restart."
+                "AI Agent is still running a task. Stop the agent or wait for it to finish before restarting."
                     .to_string(),
             );
         }

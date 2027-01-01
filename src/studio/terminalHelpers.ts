@@ -211,8 +211,8 @@ export function formatDurationSeconds(ms: number): string {
 
 export function getXtermTheme(studioTheme: string) {
   const base = {
-    foreground: "#e2e8f0",
-    cursorAccent: "#020617",
+    foreground: "#ededed",
+    cursorAccent: "#0f0f10",
     selectionBackground: "rgba(148, 163, 184, 0.28)",
     black: "#1e293b",
     red: "#f87171",
@@ -240,6 +240,6 @@ export function getXtermTheme(studioTheme: string) {
     case "amber-forge":
       return { ...base, background: "#140d04", cursor: "#fbbf24" };
     default:
-      return { ...base, background: "#020617", cursor: "#22d3ee" };
+      return { ...base, background: "#0f0f10", cursor: "#22d3ee" };
   }
 }

@@ -65,12 +65,6 @@ let findIdx = -1;
 let resizeObserver: ResizeObserver | null = null;
 let pendingLongNotification = false;
 
-function shortCwdLabel(cwd: string): string {
-  const clean = cwd.replace(/[\\/]+$/, "");
-  const parts = clean.split(/[\\/]/).filter(Boolean);
-  return parts.slice(-2).join("/") || clean;
-}
-
 function shellBasename(shell: string): string {
   return shell.split(/[\\/]/).pop() || "shell";
 }
@@ -130,41 +124,15 @@ export function appendTerminalLine(
   }
 }
 
-function updateTerminalBadge(status: TerminalStatus): void {
-  const badge = document.getElementById("terminal-status-badge");
-  const cwdEl = document.getElementById("terminal-cwd-label");
-  if (cwdEl && status.cwd) {
-    cwdEl.textContent = shortCwdLabel(status.cwd);
-    cwdEl.title = status.cwd;
-  }
-  if (!badge) return;
-  if (status.running) {
-    badge.textContent = `Active (${shellBasename(status.shell)})`;
-    badge.className =
-      "shrink-0 rounded-md border border-white/[0.08] bg-[#19191b] px-2 py-0.5 font-mono text-[10px] text-[#4cc38a]";
-  } else {
-    badge.textContent = "Stopped";
-    badge.className =
-      "shrink-0 rounded-md border border-white/[0.08] bg-[#19191b] px-2 py-0.5 font-mono text-[10px] text-[#85858b]";
-  }
-}
-
 function syncHeaderFromActiveTab(): void {
   const tab = getActiveTab();
   const emptyEl = document.getElementById("term-empty-state");
   if (!tab) {
     emptyEl?.classList.remove("hidden");
-    updateTerminalBadge({ running: false, sessionId: null, cwd: "", shell: "shell" });
     updateDiagnoseIndicator();
     return;
   }
   emptyEl?.classList.add("hidden");
-  updateTerminalBadge({
-    running: tab.running,
-    sessionId: tab.sessionId,
-    cwd: tab.cwd,
-    shell: tab.shell,
-  });
   updateDiagnoseIndicator();
 }
 

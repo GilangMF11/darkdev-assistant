@@ -81,49 +81,84 @@ export function syncUpdaterSettingsUi(settings: PetSettings): void {
   }
   const meta = document.getElementById("settings-updater-meta");
   if (meta) {
-    const ver = currentSnapshot?.currentVersion ?? "0.1.1";
+    const ver = currentSnapshot?.currentVersion ?? "0.1.7";
     const lastCheck = settings.lastUpdateCheckAt
-      ? ` · Cek terakhir: ${new Date(settings.lastUpdateCheckAt).toLocaleString("id-ID")}`
+      ? ` · Last checked: ${new Date(settings.lastUpdateCheckAt).toLocaleString("en-US")}`
       : "";
-    meta.textContent = `Versi terpasang: v${ver}${lastCheck}`;
+    meta.textContent = `Installed version: v${ver}${lastCheck}`;
   }
 }
 
-function renderProgress(payload: UpdaterProgressPayload): void {
+function renderStatusIcon(state: UpdaterStatusSnapshot["state"]): void {
+  const el = document.getElementById("updater-status-icon");
+  if (!el) return;
+  if (state === "checking" || state === "downloading") {
+    el.className = "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center text-[#ededed]";
+    el.innerHTML = `<svg class="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`;
+  } else if (state === "up_to_date" || state === "ready_to_restart") {
+    el.className = "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center text-[#4cc38a]";
+    el.innerHTML = `<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>`;
+  } else if (state === "available") {
+    el.className = "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center text-[#ededed]";
+    el.innerHTML = `<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8"/><path d="m8.5 12.5 3.5 3.5 3.5-3.5"/></svg>`;
+  } else if (state === "error") {
+    el.className = "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center text-[#e5484d]";
+    el.innerHTML = `<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>`;
+  } else {
+    el.className = "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center text-[#85858b]";
+    el.innerHTML = `<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>`;
+  }
+}
+
+function renderProgress(payload: UpdaterProgressPayload, stageText = "Downloading update"): void {
   const wrap = document.getElementById("updater-progress-wrap");
   const bar = document.getElementById("updater-progress-bar");
+  const stageEl = document.getElementById("updater-progress-stage");
   const label = document.getElementById("updater-progress-label");
   if (!wrap || !bar || !label) return;
 
   wrap.classList.remove("hidden");
-  const pct = payload.percent ?? 0;
-  bar.style.width = `${pct}%`;
-  const totalPart = payload.totalBytes ? ` / ${formatBytes(payload.totalBytes)}` : "";
-  label.textContent = `${pct}% (${formatBytes(payload.downloadedBytes)}${totalPart})`;
+  if (stageEl) stageEl.textContent = stageText;
+
+  const hasTotal = typeof payload.totalBytes === "number" && payload.totalBytes > 0;
+  if (hasTotal && typeof payload.percent === "number") {
+    bar.classList.remove("updater-bar-indeterminate");
+    bar.className = `h-full rounded-full transition-[width] duration-150 ${
+      payload.percent >= 100 ? "bg-[#4cc38a]" : "bg-[#ededed]"
+    }`;
+    bar.style.width = `${payload.percent}%`;
+    label.textContent = `${payload.percent}% · ${formatBytes(payload.downloadedBytes)} / ${formatBytes(payload.totalBytes!)}`;
+  } else {
+    bar.className = "h-full rounded-full bg-[#ededed] updater-bar-indeterminate";
+    bar.style.width = "35%";
+    label.textContent =
+      payload.downloadedBytes > 0 ? `${formatBytes(payload.downloadedBytes)} downloaded` : "Connecting...";
+  }
 }
 
 function renderUpdaterUi(snap: UpdaterStatusSnapshot): void {
   currentSnapshot = snap;
   syncUpdaterSettingsUi(studioState.studioPetSettings);
+  renderStatusIcon(snap.state);
 
   // Header icon button: compact status dot + tooltip so Top Bar stays clean at 780px
   const badge = document.getElementById("updater-header-badge");
   const dot = document.getElementById("updater-header-dot");
   if (badge) {
     const highlight = snap.state === "available" || snap.state === "ready_to_restart";
-    badge.classList.toggle("text-emerald-300", highlight);
+    badge.classList.toggle("text-[#4cc38a]", highlight);
     if (dot) {
       dot.classList.toggle("hidden", !highlight && snap.state !== "downloading");
     }
-    let label = `Cek pembaruan Darkdev Assistant (v${snap.currentVersion})`;
+    let label = `Check for DarkDev Assistant updates (v${snap.currentVersion})`;
     if (snap.state === "ready_to_restart") {
-      label = "Restart untuk menerapkan pembaruan";
+      label = "Restart to apply update";
     } else if (snap.state === "available" && snap.latestVersion) {
-      label = `Pembaruan tersedia: v${snap.latestVersion}`;
+      label = `Update available: v${snap.latestVersion}`;
     } else if (snap.state === "checking") {
-      label = "Mengecek pembaruan...";
+      label = "Checking for updates...";
     } else if (snap.state === "downloading") {
-      label = `Mengunduh pembaruan (${snap.percent ?? 0}%)`;
+      label = `Downloading update (${snap.percent ?? 0}%)`;
     }
     badge.title = label;
     badge.setAttribute("aria-label", label);
@@ -132,6 +167,9 @@ function renderUpdaterUi(snap: UpdaterStatusSnapshot): void {
   const versionLine = document.getElementById("updater-version-line");
   const statusText = document.getElementById("updater-status-text");
   const progressWrap = document.getElementById("updater-progress-wrap");
+  const progressBar = document.getElementById("updater-progress-bar");
+  const progressStage = document.getElementById("updater-progress-stage");
+  const progressLabel = document.getElementById("updater-progress-label");
   const notesBox = document.getElementById("updater-notes-box");
   const skipBtn = document.getElementById("updater-skip-btn") as HTMLButtonElement | null;
   const checkBtn = document.getElementById("updater-check-btn") as HTMLButtonElement | null;
@@ -157,7 +195,7 @@ function renderUpdaterUi(snap: UpdaterStatusSnapshot): void {
   const isBusy = snap.state === "checking" || snap.state === "downloading";
   if (checkBtn) {
     checkBtn.disabled = isBusy;
-    checkBtn.textContent = snap.state === "error" ? "Coba Lagi" : "Cek Sekarang";
+    checkBtn.textContent = snap.state === "error" ? "Retry" : "Check Now";
     checkBtn.classList.toggle("hidden", snap.state === "downloading" || snap.state === "ready_to_restart");
   }
   if (skipBtn) {
@@ -167,18 +205,37 @@ function renderUpdaterUi(snap: UpdaterStatusSnapshot): void {
     installBtn.classList.toggle("hidden", snap.state !== "available");
     installBtn.disabled = isBusy;
     installBtn.textContent =
-      snap.canAutoInstall === false ? "Unduh dari GitHub Releases ↗" : "Unduh & Pasang";
+      snap.canAutoInstall === false ? "Download from GitHub Releases" : "Download & Install";
   }
   if (restartBtn) {
     restartBtn.classList.toggle("hidden", snap.state !== "ready_to_restart");
   }
 
-  if (snap.state === "downloading") {
-    renderProgress({
-      downloadedBytes: snap.downloadedBytes,
-      totalBytes: snap.totalBytes,
-      percent: snap.percent,
-    });
+  if (snap.state === "checking") {
+    if (progressWrap && progressBar && progressStage && progressLabel) {
+      progressWrap.classList.remove("hidden");
+      progressBar.className = "h-full rounded-full bg-[#ededed] updater-bar-indeterminate";
+      progressBar.style.width = "35%";
+      progressStage.textContent = "Checking GitHub Releases";
+      progressLabel.textContent = "In progress...";
+    }
+  } else if (snap.state === "downloading") {
+    renderProgress(
+      {
+        downloadedBytes: snap.downloadedBytes,
+        totalBytes: snap.totalBytes,
+        percent: snap.percent,
+      },
+      "Downloading & verifying"
+    );
+  } else if (snap.state === "ready_to_restart") {
+    if (progressWrap && progressBar && progressStage && progressLabel) {
+      progressWrap.classList.remove("hidden");
+      progressBar.className = "h-full rounded-full bg-[#4cc38a] transition-[width] duration-150";
+      progressBar.style.width = "100%";
+      progressStage.textContent = "Verified & installed";
+      progressLabel.textContent = "100%";
+    }
   } else if (progressWrap) {
     progressWrap.classList.add("hidden");
   }
@@ -186,28 +243,28 @@ function renderUpdaterUi(snap: UpdaterStatusSnapshot): void {
   if (!statusText) return;
   switch (snap.state) {
     case "idle":
-      statusText.textContent = "Klik 'Cek Sekarang' untuk memeriksa pembaruan terbaru dari GitHub Releases.";
+      statusText.textContent = "Click \"Check Now\" to check for the latest release on GitHub.";
       break;
     case "checking":
-      statusText.textContent = "Memeriksa pembaruan terbaru...";
+      statusText.textContent = "Checking for the latest release...";
       break;
     case "up_to_date":
-      statusText.textContent = `Darkdev Assistant sudah versi terbaru (v${snap.currentVersion}).`;
+      statusText.textContent = `DarkDev Assistant is up to date (v${snap.currentVersion}).`;
       break;
     case "available":
       statusText.textContent =
         snap.canAutoInstall === false && snap.platformHint
-          ? `Pembaruan v${snap.latestVersion ?? ""} tersedia. ${snap.platformHint}`
-          : `Pembaruan v${snap.latestVersion ?? ""} tersedia dan siap diunduh.`;
+          ? `Update v${snap.latestVersion ?? ""} is available. ${snap.platformHint}`
+          : `Update v${snap.latestVersion ?? ""} is available and ready to download.`;
       break;
     case "downloading":
-      statusText.textContent = "Mengunduh & memverifikasi tanda tangan Ed25519...";
+      statusText.textContent = "Downloading update and verifying Ed25519 signature...";
       break;
     case "ready_to_restart":
-      statusText.textContent = "Pembaruan terverifikasi & siap diterapkan. Restart Darkdev Assistant sekarang.";
+      statusText.textContent = "Update verified and ready to apply. Restart DarkDev Assistant now.";
       break;
     case "error":
-      statusText.textContent = snap.error || "Gagal memeriksa atau memasang pembaruan.";
+      statusText.textContent = snap.error || "Failed to check for or install updates.";
       break;
   }
 }
@@ -238,7 +295,7 @@ async function runInstall(bypassDirtyGuard = false): Promise<void> {
     if (dirty.length > 0) {
       showGuard(
         "install",
-        `Ada ${dirty.length} tab editor belum disimpan (${dirty.map((t) => t.path).join(", ")}). Pada Windows, instalasi akan menutup aplikasi otomatis.`,
+        `${dirty.length} editor ${dirty.length === 1 ? "tab has" : "tabs have"} unsaved changes (${dirty.map((t) => t.path).join(", ")}). On Windows, installation will close the app automatically.`,
         true
       );
       return;
@@ -248,7 +305,7 @@ async function runInstall(bypassDirtyGuard = false): Promise<void> {
     await invoke("updater_download_and_install", { force: bypassDirtyGuard });
   } catch (err) {
     const msg = String(err);
-    if (isWindowsClient() && msg.includes("AI Agent masih aktif")) {
+    if (isWindowsClient() && msg.includes("AI Agent is still running")) {
       showGuard("install", msg, false);
     } else {
       showToast(msg, true);
@@ -263,7 +320,7 @@ async function runRestart(force = false): Promise<void> {
     if (dirty.length > 0) {
       showGuard(
         "restart",
-        `Ada ${dirty.length} file belum disimpan di Darkdev Studio (${dirty.map((t) => t.path).join(", ")}). Simpan terlebih dahulu sebelum restart.`,
+        `${dirty.length} ${dirty.length === 1 ? "file has" : "files have"} unsaved changes in DarkDev Studio (${dirty.map((t) => t.path).join(", ")}). Save your changes before restarting.`,
         true
       );
       return;
@@ -309,8 +366,8 @@ export async function setupUpdaterEvents(): Promise<void> {
       syncUpdaterSettingsUi(saved);
       showToast(
         saved.autoCheckUpdates
-          ? "Auto-check pembaruan diaktifkan."
-          : "Auto-check pembaruan dimatikan."
+          ? "Automatic update checks enabled."
+          : "Automatic update checks disabled."
       );
     } catch (err) {
       showToast(String(err), true);
@@ -347,7 +404,7 @@ export async function setupUpdaterEvents(): Promise<void> {
     if (!ver) return;
     try {
       await invoke("updater_skip_version", { version: ver });
-      showToast(`Versi v${ver} dilewati.`);
+      showToast(`Skipped version v${ver}.`);
       closeUpdaterModal();
     } catch (err) {
       showToast(String(err), true);
@@ -358,14 +415,14 @@ export async function setupUpdaterEvents(): Promise<void> {
     const action = pendingGuardAction;
     try {
       await saveAllDirtyTabs();
-      showToast("Semua tab editor disimpan.");
+      showToast("All editor tabs saved.");
       if (action === "install") {
         await runInstall(true);
       } else if (action === "restart") {
         await runRestart(false);
       }
     } catch (err) {
-      showToast(`Gagal menyimpan tab: ${err}`, true);
+      showToast(`Failed to save tabs: ${err}`, true);
     }
   });
 

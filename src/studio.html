@@ -1,13 +1,13 @@
 <!doctype html>
-<html lang="id" class="h-full bg-slate-950 text-slate-100">
+<html lang="en" class="h-full bg-[#0f0f10] text-[#ededed]">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Darkdev Studio</title>
+    <title>DarkDev Studio</title>
     <link rel="stylesheet" href="./styles.css" />
     <style>
       :root {
-        --studio-bg: #020617;
+        --studio-bg: #0f0f10;
         --studio-primary: #0891b2;
         --studio-primary-hover: #06b6d4;
         --studio-primary-border: #22d3ee;
@@ -206,7 +206,7 @@
       #terminal-resizer {
         height: 6px;
         cursor: row-resize;
-        background: #0b1120;
+        background: #141415;
         border-top: 1px solid rgba(255, 255, 255, 0.08);
         border-bottom: 1px solid rgba(255, 255, 255, 0.08);
         transition: background-color 0.15s ease;
@@ -217,9 +217,9 @@
       }
     </style>
   </head>
-  <body class="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-xs text-slate-100">
+  <body class="flex h-screen w-screen flex-col overflow-hidden bg-[#0f0f10] text-xs text-[#ededed]">
     <!-- Top Bar (2 clean zones, anti-overflow at 780px) -->
-    <header class="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#0b1120] px-2">
+    <header class="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-[#141415] px-2">
       <!-- Left Zone: Toggle Sidebar, Project Switcher, Branch Pill -->
       <div class="flex min-w-0 flex-1 items-center gap-2">
         <button
@@ -240,18 +240,18 @@
           <button
             id="project-switcher-btn"
             type="button"
-            title="Ganti atau kelola proyek"
-            aria-label="Ganti atau kelola proyek"
+            title="Switch or manage project"
+            aria-label="Switch or manage project"
             aria-haspopup="dialog"
             aria-expanded="false"
             aria-controls="project-switcher-popover"
-            class="flex h-7 max-w-[240px] items-center gap-1.5 rounded-md border border-white/10 bg-white/[0.03] px-2 text-xs font-medium text-slate-100 hover:bg-white/[0.08]"
+            class="flex h-7 max-w-[240px] items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#19191b] px-2 text-xs font-medium text-[#ededed] transition-colors duration-150 hover:bg-[#232325]"
           >
-            <svg class="h-3.5 w-3.5 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg class="h-3.5 w-3.5 shrink-0 text-[#85858b]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
             </svg>
-            <span id="project-switcher-label" class="truncate">Memuat proyek...</span>
-            <svg class="h-3 w-3 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <span id="project-switcher-label" class="truncate">Loading project...</span>
+            <svg class="h-3 w-3 shrink-0 text-[#85858b]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="m6 9 6 6 6-6" />
             </svg>
           </button>
@@ -1515,7 +1515,7 @@
                       System Update
                     </h2>
                     <p id="settings-updater-meta" class="font-mono text-[11px] tabular-nums text-[#85858b]">
-                      Installed version: v0.1.6
+                      Installed version: v0.1.7
                     </p>
                   </div>
                   <button
@@ -2604,7 +2604,7 @@
           style="height: 220px;"
           class="relative flex shrink-0 flex-col bg-[#0f0f10]"
         >
-          <!-- Header: Tab Strip + CWD Pill + Smart & Control Toolbar (32px) -->
+          <!-- Header: Tab Strip + Smart & Control Toolbar (32px) -->
           <div class="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-[#141415] px-2">
             <!-- Left: Multi-tab strip -->
             <div class="flex min-w-0 flex-1 items-center gap-1">
@@ -2626,20 +2626,6 @@
                   <path d="M5 12h14" />
                 </svg>
               </button>
-            </div>
-
-            <!-- Middle: CWD & Session Status -->
-            <div class="hidden shrink-0 items-center gap-2 md:flex">
-              <span
-                id="terminal-cwd-label"
-                class="max-w-[180px] truncate font-mono text-[10px] text-[#85858b]"
-              ></span>
-              <span
-                id="terminal-status-badge"
-                class="shrink-0 rounded-md border border-white/[0.08] bg-[#19191b] px-1.5 py-0.5 font-mono text-[10px] text-[#85858b]"
-              >
-                Inactive
-              </span>
             </div>
 
             <!-- Right: Smart Assist + Session Controls -->
@@ -3073,28 +3059,44 @@
       style="display: none;"
       class="fixed inset-0 z-50 items-center justify-center bg-black/80 p-4"
     >
-      <div class="flex max-h-[85vh] w-full max-w-lg flex-col space-y-3 rounded-xl border border-white/10 bg-[#141415] p-4 shadow-xl shadow-black/50">
-        <div class="flex items-start justify-between gap-2">
-          <div>
-            <h3 id="updater-modal-title" class="text-sm font-medium text-[#ededed]">Darkdev Assistant Updates</h3>
-            <p id="updater-version-line" class="font-mono text-[11px] tabular-nums text-[#85858b]">v0.1.6</p>
+      <div class="flex max-h-[85vh] w-full max-w-lg flex-col gap-3 rounded-xl border border-white/[0.08] bg-[#141415] p-4 shadow-xl shadow-black/50">
+        <div class="flex items-start justify-between gap-2 border-b border-white/[0.08] pb-3">
+          <div class="space-y-0.5">
+            <h3 id="updater-modal-title" class="text-sm font-medium text-[#ededed]">DarkDev Assistant Updates</h3>
+            <p id="updater-version-line" class="font-mono text-[11px] tabular-nums text-[#85858b]">v0.1.7</p>
           </div>
-          <button id="updater-close-btn" type="button" class="btn-neutral rounded-lg px-2 py-0.5 text-[11px] font-medium">
-            Close
+          <button
+            id="updater-close-btn"
+            type="button"
+            aria-label="Close"
+            class="flex h-7 w-7 items-center justify-center rounded-md text-[#85858b] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
+          >
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 6 6 18" />
+              <path d="m6 6 12 12" />
+            </svg>
           </button>
         </div>
 
-        <p id="updater-status-text" aria-live="polite" class="text-xs text-[#ededed]">Ready to check for updates.</p>
+        <div class="flex items-start gap-2.5 rounded-lg border border-white/[0.08] bg-[#19191b] px-3 py-2.5">
+          <span id="updater-status-icon" class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center text-[#85858b]" aria-hidden="true"></span>
+          <div class="min-w-0 flex-1 space-y-2">
+            <p id="updater-status-text" aria-live="polite" class="text-xs leading-relaxed text-[#ededed]">Ready to check for updates.</p>
 
-        <div id="updater-progress-wrap" class="hidden space-y-1">
-          <div class="h-2 w-full overflow-hidden rounded-full bg-[#232325]">
-            <div
-              id="updater-progress-bar"
-              style="width: 0%;"
-              class="h-full bg-[#ededed] transition-[width] duration-150"
-            ></div>
+            <div id="updater-progress-wrap" class="hidden space-y-1.5">
+              <div class="relative h-1.5 w-full overflow-hidden rounded-full bg-[#232325]">
+                <div
+                  id="updater-progress-bar"
+                  style="width: 0%;"
+                  class="h-full rounded-full bg-[#ededed] transition-[width] duration-150"
+                ></div>
+              </div>
+              <div class="flex items-center justify-between gap-2 font-mono text-[10px] tabular-nums text-[#a1a1a6]">
+                <span id="updater-progress-stage">Waiting</span>
+                <span id="updater-progress-label">0%</span>
+              </div>
+            </div>
           </div>
-          <p id="updater-progress-label" class="font-mono text-[10px] tabular-nums text-[#a1a1a6]">0%</p>
         </div>
 
         <div
@@ -3104,41 +3106,45 @@
 
         <div
           id="updater-guard-box"
-          class="hidden space-y-2 rounded-lg border border-white/[0.08] bg-[#19191b] p-2.5 text-[11px] text-[#e5a93c]"
+          class="hidden space-y-2 rounded-lg border border-[#e5a93c]/30 bg-[#19191b] p-3 text-[11px] text-[#e5a93c]"
         >
           <p id="updater-guard-text" class="leading-relaxed"></p>
           <div class="flex flex-wrap items-center gap-2">
-            <button id="updater-guard-save-btn" type="button" class="btn-success hidden rounded-lg px-2.5 py-1 text-[11px] font-medium">
+            <button id="updater-guard-save-btn" type="button" class="btn-success hidden h-7 rounded-lg px-2.5 text-[11px] font-medium">
               Save All Tabs &amp; Continue
             </button>
-            <button id="updater-guard-force-btn" type="button" class="btn-danger rounded-lg px-2.5 py-1 text-[11px] font-medium">
+            <button id="updater-guard-force-btn" type="button" class="btn-danger h-7 rounded-lg px-2.5 text-[11px] font-medium">
               Force Continue
             </button>
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-3">
           <a
             id="updater-releases-link"
             href="https://github.com/GilangMF11/darkdev-assistant/releases"
             target="_blank"
             rel="noopener noreferrer"
-            class="text-[11px] text-[#a1a1a6] hover:text-[#ededed] hover:underline"
+            class="inline-flex items-center gap-1 text-[11px] text-[#a1a1a6] transition-colors duration-150 hover:text-[#ededed] hover:underline"
           >
-            View on GitHub Releases ↗
+            <span>GitHub Releases</span>
+            <svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M7 17 17 7" />
+              <path d="M7 7h10v10" />
+            </svg>
           </a>
           <div class="flex flex-wrap items-center gap-2">
-            <button id="updater-skip-btn" type="button" class="btn-neutral hidden rounded-lg px-3 py-1 text-xs">
-              Lewati Versi Ini
+            <button id="updater-skip-btn" type="button" class="btn-neutral hidden h-7 rounded-lg px-3 text-[11px] font-medium">
+              Skip This Version
             </button>
-            <button id="updater-check-btn" type="button" class="btn-neutral rounded-lg px-3 py-1 text-xs">
-              Cek Sekarang
+            <button id="updater-check-btn" type="button" class="btn-neutral h-7 rounded-lg px-3 text-[11px] font-medium">
+              Check Now
             </button>
-            <button id="updater-install-btn" type="button" class="btn-primary hidden rounded-lg px-3.5 py-1 text-xs">
-              Unduh &amp; Pasang
+            <button id="updater-install-btn" type="button" class="btn-primary hidden h-7 rounded-lg px-3.5 text-[11px] font-medium">
+              Download &amp; Install
             </button>
-            <button id="updater-restart-btn" type="button" class="btn-success hidden rounded-lg px-3.5 py-1 text-xs">
-              Restart Sekarang
+            <button id="updater-restart-btn" type="button" class="btn-success hidden h-7 rounded-lg px-3.5 text-[11px] font-medium">
+              Restart Now
             </button>
           </div>
         </div>
@@ -3150,7 +3156,7 @@
       id="studio-toast"
       role="status"
       aria-live="polite"
-      class="pointer-events-none fixed bottom-3 right-3 z-40 hidden max-w-[360px] truncate rounded-md border border-white/15 bg-[#0f172a] px-3 py-1.5 text-[11px] font-medium text-slate-100 shadow-lg"
+      class="pointer-events-none fixed bottom-8 right-3 z-40 hidden max-w-[360px] truncate rounded-lg border border-white/10 bg-[#19191b] px-3 py-1.5 text-[11px] font-medium text-[#ededed] shadow-lg"
     ></div>
 
     <script type="module" src="./studio.ts"></script>

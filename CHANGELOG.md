@@ -6,6 +6,22 @@ Format mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id-ID/1.1
 
 ---
 
+## [0.1.7] - 2027-01-01
+
+### Diperbaiki
+- **Auto-Publish Rilis GitHub & Deteksi Update Versi Lama** (`.github/workflows/release.yml`):
+  - Memperbaiki ekspresi `releaseDraft` pada workflow rilis sehingga push tag `v*` otomatis memublikasikan rilis (bukan *Draft Release*), memastikan endpoint `releases/latest/download/latest.json` selalu terbarui dan terbaca oleh versi aplikasi sebelumnya.
+- **Dialog Update Bahasa Inggris, Unslop, & Tampilan Progres** (`src/studio.html`, `src/styles.css`, `src/studio/updater.ts`, `src-tauri/src/updater.rs`):
+  - Menyeragamkan seluruh teks dialog Update, tombol, guard dialog, toast, dan pesan error backend Rust ke bahasa Inggris standar dengan gaya graphite `unslop`.
+  - Menampilkan indikator progres di seluruh tahap aktif (**Checking GitHub Releases**, **Downloading & verifying** dengan persentase & ukuran MB, serta **Verified & installed** `100%`).
+- **Konsistensi Warna Header & Terminal** (`src/studio.html`, `src/studio/terminalHelpers.ts`, `tests/terminalHelpers.test.mjs`):
+  - Menyamakan warna top header, `#terminal-resizer`, `--studio-bg`, dan kanvas xterm default dari biru navy (`#0b1120`/`#020617`) ke palet graphite seragam (`#141415` / `#0f0f10`).
+- **Title Jendela & Header Terminal Lebih Bersih** (`src-tauri/src/lib.rs`, `src/studio/workspace.ts`, `src/studio/terminal.ts`, `src/studio.html`):
+  - Menyederhanakan title jendela editor menjadi **`DarkDev Studio`** secara konsisten tanpa awalan nama proyek.
+  - Menghapus label CWD dan badge status `Active (zsh)` yang dobel pada header terminal.
+
+---
+
 ## [0.1.6] - 2027-01-01
 
 ### Ditambahkan

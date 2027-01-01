@@ -1159,9 +1159,7 @@ fn project_name_from_root(root: &str) -> String {
         .unwrap_or_else(|| trimmed.to_string())
 }
 
-fn format_studio_title(root: &str) -> String {
-    format!("{} — Darkdev Studio", project_name_from_root(root))
-}
+const STUDIO_WINDOW_TITLE: &str = "DarkDev Studio";
 
 fn resolve_window_workspace(window: &WebviewWindow, studio_windows: &SharedStudioWindows) -> String {
     studio_windows
@@ -1180,9 +1178,8 @@ fn spawn_studio_window(
     studio_windows.set_workspace(&label, normalized.clone());
     studio_windows.set_last_focused(&label);
 
-    let title = format_studio_title(&normalized);
     let win = match WebviewWindowBuilder::new(app, &label, WebviewUrl::App("studio.html".into()))
-        .title(&title)
+        .title(STUDIO_WINDOW_TITLE)
         .inner_size(1140.0, 740.0)
         .min_inner_size(780.0, 520.0)
         .resizable(true)
@@ -1743,7 +1740,7 @@ async fn workspace_pick_folder(
     };
 
     studio_windows.set_workspace(window.label(), folder.clone());
-    let _ = window.set_title(&format_studio_title(&folder));
+    let _ = window.set_title(STUDIO_WINDOW_TITLE);
 
     let mut cfg = platform::read_ai_config();
     cfg.workspace_root = folder;
@@ -1944,7 +1941,7 @@ fn workspace_switch_to(
         return Err(format!("Folder workspace tidak ditemukan: '{expanded}'"));
     }
     studio_windows.set_workspace(window.label(), expanded.clone());
-    let _ = window.set_title(&format_studio_title(&expanded));
+    let _ = window.set_title(STUDIO_WINDOW_TITLE);
 
     let mut cfg = platform::read_ai_config();
     cfg.workspace_root = expanded;

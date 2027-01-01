@@ -26,7 +26,7 @@ import { resetTerminalForWorkspace } from "./terminal";
 
 function projectNameFromPath(root: string): string {
   const clean = normalizeWorkspacePath(root);
-  if (!clean) return "Darkdev Studio";
+  if (!clean) return "DarkDev Studio";
   const parts = clean.split(/[\\/]/).filter(Boolean);
   return parts[parts.length - 1] ?? clean;
 }
@@ -41,9 +41,9 @@ function updateProjectTitleUi(root: string): void {
   }
   const btnEl = document.getElementById("project-switcher-btn");
   if (btnEl && clean) {
-    btnEl.title = `${clean} — Klik untuk ganti proyek`;
+    btnEl.title = `${clean} — Click to switch project`;
   }
-  document.title = clean ? `${name} — Darkdev Studio` : "Darkdev Studio";
+  document.title = "DarkDev Studio";
 }
 
 async function confirmDirtyTabsBeforeSwitch(): Promise<boolean> {
