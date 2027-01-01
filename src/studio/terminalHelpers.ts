@@ -234,12 +234,12 @@ export function getXtermTheme(studioTheme: string) {
 
   switch (studioTheme) {
     case "matrix-emerald":
-      return { ...base, background: "#02120c", cursor: "#34d399" };
+      return { ...base, background: "#0d1210", cursorAccent: "#0d1210", cursor: "#4cc38a" };
     case "synthwave-violet":
-      return { ...base, background: "#0e051a", cursor: "#f472b6" };
+      return { ...base, background: "#101016", cursorAccent: "#101016", cursor: "#a89ee0" };
     case "amber-forge":
-      return { ...base, background: "#140d04", cursor: "#fbbf24" };
+      return { ...base, background: "#12100e", cursorAccent: "#12100e", cursor: "#d49b54" };
     default:
-      return { ...base, background: "#0f0f10", cursor: "#22d3ee" };
+      return { ...base, background: "#0f0f10", cursorAccent: "#0f0f10", cursor: "#ededed" };
   }
 }

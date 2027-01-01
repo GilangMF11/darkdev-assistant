@@ -5,19 +5,25 @@ pub mod ai;
 pub mod audio;
 pub mod browser;
 pub mod clipboard;
+pub mod database;
+pub mod docker;
 pub mod figcraft;
 pub mod focus;
+pub mod kanban;
 pub mod macros;
 pub mod memory;
+pub mod orchestrator;
 pub mod platform;
 pub mod postman;
 pub mod server;
 pub mod squad;
+pub mod ssh;
 pub mod state;
 pub mod terminal;
 pub mod tray;
 pub mod updater;
 pub mod vision;
+pub mod wiki;
 pub mod workspace;
 
 use crate::agent::{
@@ -2938,6 +2944,222 @@ fn squad_cancel(app: AppHandle, approvals: State<'_, SharedApprovalHub>) -> Resu
 }
 
 #[tauri::command]
+fn kanban_load(
+    window: WebviewWindow,
+    studio_windows: tauri::State<'_, SharedStudioWindows>,
+) -> Result<kanban::KanbanBoard, String> {
+    let root = resolve_window_workspace(&window, &studio_windows);
+    kanban::load_board(Path::new(&root))
+}
+
+#[tauri::command]
+fn kanban_upsert_card(
+    window: WebviewWindow,
+    studio_windows: tauri::State<'_, SharedStudioWindows>,
+    input: kanban::KanbanCardInput,
+) -> Result<kanban::KanbanBoard, String> {
+    let root = resolve_window_workspace(&window, &studio_windows);
+    kanban::upsert_card(Path::new(&root), input)
+}
+
+#[tauri::command]
+fn kanban_move_card(
+    window: WebviewWindow,
+    studio_windows: tauri::State<'_, SharedStudioWindows>,
+    id: String,
+    column: String,
+) -> Result<kanban::KanbanBoard, String> {
+    let root = resolve_window_workspace(&window, &studio_windows);
+    kanban::move_card(Path::new(&root), &id, &column)
+}
+
+#[tauri::command]
+fn kanban_delete_card(
+    window: WebviewWindow,
+    studio_windows: tauri::State<'_, SharedStudioWindows>,
+    id: String,
+) -> Result<kanban::KanbanBoard, String> {
+    let root = resolve_window_workspace(&window, &studio_windows);
+    kanban::delete_card(Path::new(&root), &id)
+}
+
+#[tauri::command]
+fn kanban_import_squad_issues(
+    window: WebviewWindow,
+    studio_windows: tauri::State<'_, SharedStudioWindows>,
+) -> Result<kanban::KanbanImportResult, String> {
+    let root = resolve_window_workspace(&window, &studio_windows);
+    kanban::import_squad_issues(Path::new(&root))
+}
+
+#[tauri::command]
+fn wiki_list_pages(
+    window: WebviewWindow,
+    studio_windows: tauri::State<'_, SharedStudioWindows>,
+) -> Result<Vec<wiki::WikiPageSummary>, String> {
+    let root = resolve_window_workspace(&window, &studio_windows);
+    wiki::list_pages(Path::new(&root))
+}
+
+#[tauri::command]
+fn wiki_read_page(
+    window: WebviewWindow,
+    studio_windows: tauri::State<'_, SharedStudioWindows>,
+    rel_path: String,
+) -> Result<wiki::WikiPageContent, String> {
+    let root = resolve_window_workspace(&window, &studio_windows);
+    wiki::read_page(Path::new(&root), &rel_path)
+}
+
+#[tauri::command]
+fn wiki_save_page(
+    window: WebviewWindow,
+    studio_windows: tauri::State<'_, SharedStudioWindows>,
+    rel_path: String,
+    content: String,
+) -> Result<wiki::WikiPageContent, String> {
+    let root = resolve_window_workspace(&window, &studio_windows);
+    wiki::save_page(Path::new(&root), &rel_path, &content)
+}
+
+#[tauri::command]
+fn ssh_list_profiles(
+    window: WebviewWindow,
+    studio_windows: tauri::State<'_, SharedStudioWindows>,
+) -> Vec<ssh::SshProfile> {
+    let root = resolve_window_workspace(&window, &studio_windows);
+    ssh::list_profiles(Path::new(&root))
+}
+
+#[tauri::command]
+fn ssh_save_profile(
+    window: WebviewWindow,
+    studio_windows: tauri::State<'_, SharedStudioWindows>,
+    input: ssh::SshProfileInput,
+) -> Result<Vec<ssh::SshProfile>, String> {
+    let root = resolve_window_workspace(&window, &studio_windows);
+    ssh::save_profile(Path::new(&root), input)
+}
+
+#[tauri::command]
+fn ssh_delete_profile(
+    window: WebviewWindow,
+    studio_windows: tauri::State<'_, SharedStudioWindows>,
+    id: String,
+) -> Result<Vec<ssh::SshProfile>, String> {
+    let root = resolve_window_workspace(&window, &studio_windows);
+    ssh::delete_profile(Path::new(&root), &id)
+}
+
+#[tauri::command]
+fn ssh_build_command(profile: ssh::SshProfile) -> Result<String, String> {
+    ssh::build_ssh_command(&profile)
+}
+
+#[tauri::command]
+fn docker_get_status(
+    window: WebviewWindow,
+    studio_windows: tauri::State<'_, SharedStudioWindows>,
+) -> docker::DockerWorkspaceStatus {
+    let root = resolve_window_workspace(&window, &studio_windows);
+    docker::get_status(Path::new(&root))
+}
+
+#[tauri::command]
+fn docker_container_action(id: String, action: String) -> Result<String, String> {
+    docker::container_action(&id, &action)
+}
+
+#[tauri::command]
+fn docker_compose_action(
+    window: WebviewWindow,
+    studio_windows: tauri::State<'_, SharedStudioWindows>,
+    action: String,
+) -> Result<String, String> {
+    let root = resolve_window_workspace(&window, &studio_windows);
+    docker::compose_action(Path::new(&root), &action)
+}
+
+#[tauri::command]
+fn orchestrator_list_worktrees(
+    window: WebviewWindow,
+    studio_windows: tauri::State<'_, SharedStudioWindows>,
+) -> Result<Vec<orchestrator::WorktreeInfo>, String> {
+    let root = resolve_window_workspace(&window, &studio_windows);
+    orchestrator::list_worktrees(Path::new(&root))
+}
+
+#[tauri::command]
+fn orchestrator_create_worktree(
+    window: WebviewWindow,
+    studio_windows: tauri::State<'_, SharedStudioWindows>,
+    task_name: String,
+) -> Result<orchestrator::WorktreeInfo, String> {
+    let root = resolve_window_workspace(&window, &studio_windows);
+    orchestrator::create_worktree(Path::new(&root), &task_name)
+}
+
+#[tauri::command]
+fn orchestrator_remove_worktree(
+    window: WebviewWindow,
+    studio_windows: tauri::State<'_, SharedStudioWindows>,
+    worktree_path: String,
+) -> Result<String, String> {
+    let root = resolve_window_workspace(&window, &studio_windows);
+    orchestrator::remove_worktree(Path::new(&root), &worktree_path)
+}
+
+#[tauri::command]
+fn db_list_connections(
+    window: WebviewWindow,
+    studio_windows: tauri::State<'_, SharedStudioWindows>,
+) -> Vec<database::DbConnection> {
+    let root = resolve_window_workspace(&window, &studio_windows);
+    database::list_connections(Path::new(&root))
+}
+
+#[tauri::command]
+fn db_save_connection(
+    window: WebviewWindow,
+    studio_windows: tauri::State<'_, SharedStudioWindows>,
+    input: database::DbConnectionInput,
+) -> Result<Vec<database::DbConnection>, String> {
+    let root = resolve_window_workspace(&window, &studio_windows);
+    database::save_connection(Path::new(&root), input)
+}
+
+#[tauri::command]
+fn db_delete_connection(
+    window: WebviewWindow,
+    studio_windows: tauri::State<'_, SharedStudioWindows>,
+    id: String,
+) -> Result<Vec<database::DbConnection>, String> {
+    let root = resolve_window_workspace(&window, &studio_windows);
+    database::delete_connection(Path::new(&root), &id)
+}
+
+#[tauri::command]
+fn db_list_tables(
+    window: WebviewWindow,
+    studio_windows: tauri::State<'_, SharedStudioWindows>,
+    connection: database::DbConnection,
+) -> Result<Vec<String>, String> {
+    let root = resolve_window_workspace(&window, &studio_windows);
+    database::list_tables(Path::new(&root), &connection)
+}
+
+#[tauri::command]
+fn db_run_query(
+    window: WebviewWindow,
+    studio_windows: tauri::State<'_, SharedStudioWindows>,
+    connection: database::DbConnection,
+    query: String,
+) -> Result<database::DbQueryResult, String> {
+    let root = resolve_window_workspace(&window, &studio_windows);
+    database::run_query(Path::new(&root), &connection, &query)
+}
+
+#[tauri::command]
 async fn postman_get_workspace_data(
     app: AppHandle,
     window: WebviewWindow,
@@ -3325,6 +3547,29 @@ pub fn run() {
             squad_figcraft_reexport,
             squad_figcraft_watch_start,
             squad_figcraft_watch_stop,
+            kanban_load,
+            kanban_upsert_card,
+            kanban_move_card,
+            kanban_delete_card,
+            kanban_import_squad_issues,
+            wiki_list_pages,
+            wiki_read_page,
+            wiki_save_page,
+            ssh_list_profiles,
+            ssh_save_profile,
+            ssh_delete_profile,
+            ssh_build_command,
+            docker_get_status,
+            docker_container_action,
+            docker_compose_action,
+            orchestrator_list_worktrees,
+            orchestrator_create_worktree,
+            orchestrator_remove_worktree,
+            db_list_connections,
+            db_save_connection,
+            db_delete_connection,
+            db_list_tables,
+            db_run_query,
             postman_get_workspace_data,
             postman_pick_and_link_folder,
             postman_link_folder,

@@ -77,9 +77,9 @@ test("findMatchesInLines, formatDurationSeconds, and getXtermTheme work cleanly"
   assert.equal(formatDurationSeconds(14_200), "14d");
   assert.equal(formatDurationSeconds(72_000), "1m 12d");
   assert.equal(getXtermTheme("cyber-cyan").background, "#0f0f10");
-  assert.equal(getXtermTheme("matrix-emerald").background, "#02120c");
-  assert.equal(getXtermTheme("synthwave-violet").background, "#0e051a");
-  assert.equal(getXtermTheme("amber-forge").background, "#140d04");
+  assert.equal(getXtermTheme("matrix-emerald").background, "#0d1210");
+  assert.equal(getXtermTheme("synthwave-violet").background, "#101016");
+  assert.equal(getXtermTheme("amber-forge").background, "#12100e");
 });
 
 test("hasTerminalErrorIndicator detects ANSI-colored Cargo/TS/Node/Python errors", () => {

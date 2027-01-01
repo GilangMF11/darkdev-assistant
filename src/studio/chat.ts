@@ -266,6 +266,7 @@ function updateAiConfigDirtyState(): void {
   const gemKey = document.getElementById("gemini-key-input") as HTMLInputElement | null;
   const antKey = document.getElementById("anthropic-key-input") as HTMLInputElement | null;
   const oaiKey = document.getElementById("openai-key-input") as HTMLInputElement | null;
+  const oaiUrl = document.getElementById("openai-url-input") as HTMLInputElement | null;
   const ccKey = document.getElementById("commandcode-key-input") as HTMLInputElement | null;
   const ccBin = document.getElementById("commandcode-bin-input") as HTMLInputElement | null;
   const ollamaUrl = document.getElementById("ollama-url-input") as HTMLInputElement | null;
@@ -283,6 +284,8 @@ function updateAiConfigDirtyState(): void {
     (gemKey?.value.trim() ?? "") !== (cfg.geminiApiKey || "").trim() ||
     (antKey?.value.trim() ?? "") !== (cfg.anthropicApiKey || "").trim() ||
     (oaiKey?.value.trim() ?? "") !== (cfg.openaiApiKey || "").trim() ||
+    (oaiUrl?.value.trim() || "https://api.openai.com/v1") !==
+      (cfg.openaiBaseUrl || "https://api.openai.com/v1").trim() ||
     (ccKey?.value.trim() ?? "") !== (cfg.commandcodeApiKey || "").trim() ||
     (ccBin?.value.trim() ?? "") !== (cfg.commandcodeBinPath || "").trim() ||
     (ollamaUrl?.value.trim() || "http://localhost:11434") !==
@@ -452,6 +455,7 @@ export function applyAiConfigToUi(cfg: AiConfig): void {
   const gemKey = document.getElementById("gemini-key-input") as HTMLInputElement | null;
   const antKey = document.getElementById("anthropic-key-input") as HTMLInputElement | null;
   const oaiKey = document.getElementById("openai-key-input") as HTMLInputElement | null;
+  const oaiUrl = document.getElementById("openai-url-input") as HTMLInputElement | null;
   const ccKey = document.getElementById("commandcode-key-input") as HTMLInputElement | null;
   const ccBin = document.getElementById("commandcode-bin-input") as HTMLInputElement | null;
   const ollamaUrl = document.getElementById("ollama-url-input") as HTMLInputElement | null;
@@ -471,6 +475,7 @@ export function applyAiConfigToUi(cfg: AiConfig): void {
   if (gemKey) gemKey.value = cfg.geminiApiKey || "";
   if (antKey) antKey.value = cfg.anthropicApiKey || "";
   if (oaiKey) oaiKey.value = cfg.openaiApiKey || "";
+  if (oaiUrl) oaiUrl.value = cfg.openaiBaseUrl || "https://api.openai.com/v1";
   if (ccKey) ccKey.value = cfg.commandcodeApiKey || "";
   if (ccBin) ccBin.value = cfg.commandcodeBinPath || "";
   if (ollamaUrl) ollamaUrl.value = cfg.ollamaBaseUrl || "http://localhost:11434";
@@ -926,6 +931,7 @@ export async function setupChatEvents(): Promise<void> {
     "llm-model-input",
     "gemini-key-input",
     "openai-key-input",
+    "openai-url-input",
     "anthropic-key-input",
     "commandcode-key-input",
     "commandcode-bin-input",
@@ -946,6 +952,7 @@ export async function setupChatEvents(): Promise<void> {
     const gemKey = document.getElementById("gemini-key-input") as HTMLInputElement;
     const antKey = document.getElementById("anthropic-key-input") as HTMLInputElement;
     const oaiKey = document.getElementById("openai-key-input") as HTMLInputElement;
+    const oaiUrl = document.getElementById("openai-url-input") as HTMLInputElement | null;
     const ccKey = document.getElementById("commandcode-key-input") as HTMLInputElement | null;
     const ccBin = document.getElementById("commandcode-bin-input") as HTMLInputElement | null;
     const ollamaUrl = document.getElementById("ollama-url-input") as HTMLInputElement;
@@ -970,6 +977,7 @@ export async function setupChatEvents(): Promise<void> {
           geminiApiKey: gemKey.value.trim(),
           anthropicApiKey: antKey.value.trim(),
           openaiApiKey: oaiKey.value.trim(),
+          openaiBaseUrl: oaiUrl?.value.trim() || "https://api.openai.com/v1",
           commandcodeApiKey: ccKey?.value.trim() ?? "",
           commandcodeBinPath: ccBin?.value.trim() ?? "",
           ollamaBaseUrl: ollamaUrl.value.trim() || "http://localhost:11434",

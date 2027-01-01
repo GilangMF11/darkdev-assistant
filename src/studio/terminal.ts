@@ -477,6 +477,17 @@ export async function ensureActiveTerminalTab(): Promise<void> {
   }
 }
 
+export async function openTerminalAndRunCommand(command: string): Promise<void> {
+  const drawer = document.getElementById("terminal-drawer");
+  if (drawer?.classList.contains("hidden")) {
+    toggleTerminalDrawer();
+  }
+  const tab = await createTerminalTab(null);
+  if (!tab) return;
+  await invoke("terminal_write", { sessionId: tab.sessionId, data: `${command}\r` });
+  tab.term.focus();
+}
+
 async function closeTerminalTab(sessionId: number): Promise<void> {
   const tab = tabs.get(sessionId);
   if (!tab) return;

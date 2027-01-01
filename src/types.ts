@@ -122,6 +122,7 @@ export interface AiConfig {
   geminiModel: string;
   geminiApiKey: string;
   openaiApiKey: string;
+  openaiBaseUrl?: string;
   ttsVoice: string;
   workspaceRoot: string;
   llmProvider?: string;
@@ -623,4 +624,94 @@ export interface PostmanWorkspaceData {
   environments: PostmanEnvironment[];
   issues: PostmanFileIssue[];
   scannedAtMs: number;
+}
+
+export type KanbanColumnId = "backlog" | "in_progress" | "review" | "done";
+export type KanbanPriority = "low" | "medium" | "high";
+
+export interface KanbanCard {
+  id: string;
+  title: string;
+  description: string;
+  column: KanbanColumnId;
+  priority: KanbanPriority;
+  tags: string[];
+  filePath?: string | null;
+  sourceIssueId?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface KanbanBoard {
+  cards: KanbanCard[];
+}
+
+export interface KanbanImportResult {
+  board: KanbanBoard;
+  importedCount: number;
+}
+
+export interface WikiPageSummary {
+  relPath: string;
+  title: string;
+  folder: string;
+}
+
+export interface WikiPageContent {
+  relPath: string;
+  title: string;
+  content: string;
+}
+
+export interface SshProfile {
+  id: string;
+  name: string;
+  host: string;
+  user: string;
+  port: number;
+  identityFile?: string | null;
+  source: "ssh_config" | "workspace" | string;
+}
+
+export interface DockerContainer {
+  id: string;
+  name: string;
+  image: string;
+  state: string;
+  status: string;
+  ports: string;
+}
+
+export interface DockerWorkspaceStatus {
+  dockerAvailable: boolean;
+  daemonRunning: boolean;
+  hasDockerfile: boolean;
+  composeFile?: string | null;
+  containers: DockerContainer[];
+  detail: string;
+}
+
+export interface WorktreeInfo {
+  path: string;
+  head: string;
+  branch: string;
+  isMain: boolean;
+}
+
+export type DbEngine = "sqlite" | "postgres" | "mysql" | "redis";
+
+export interface DbConnection {
+  id: string;
+  name: string;
+  engine: DbEngine | string;
+  target: string;
+  source: "workspace" | "discovered" | string;
+}
+
+export interface DbQueryResult {
+  columns: string[];
+  rows: string[][];
+  rawOutput: string;
+  rowCount: number;
+  elapsedMs: number;
 }

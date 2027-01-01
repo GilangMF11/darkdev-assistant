@@ -10,7 +10,11 @@ import {
   renderSlashPromptBar,
   setupChatEvents,
 } from "./studio/chat";
+import { setupBrowserPanelEvents } from "./studio/browserPanel";
+import { loadStandaloneCanvasFiles, setupStandaloneCanvasEvents } from "./studio/canvas";
 import { loadClipboardHistory, setupClipboardEvents } from "./studio/clipboard";
+import { loadDatabaseConnections, setupDatabaseEvents } from "./studio/database";
+import { loadDockerStatus, setupDockerEvents } from "./studio/docker";
 import {
   closeEditorTab,
   openFindBar,
@@ -18,6 +22,10 @@ import {
   setupEditorEvents,
 } from "./studio/editor";
 import { loadGitDiff, setupGitEvents } from "./studio/git";
+import { loadKanbanBoard, setupKanbanEvents } from "./studio/kanban";
+import { loadOrchestratorData, setupOrchestratorEvents } from "./studio/orchestrator";
+import { loadSshProfiles, setupSshEvents } from "./studio/ssh";
+import { loadWikiPages, setupWikiEvents } from "./studio/wiki";
 import {
   loadMacros,
   matchesShortcut,
@@ -163,6 +171,13 @@ async function bootstrap(): Promise<void> {
       if (tab === "diff") void loadGitDiff();
       if (tab === "agentlog") void loadAgentLogs();
       if (tab === "clipboard") void loadClipboardHistory();
+      if (tab === "kanban") void loadKanbanBoard();
+      if (tab === "wiki") void loadWikiPages();
+      if (tab === "ssh") void loadSshProfiles();
+      if (tab === "docker") void loadDockerStatus();
+      if (tab === "canvas") void loadStandaloneCanvasFiles();
+      if (tab === "orchestrator") void loadOrchestratorData();
+      if (tab === "database") void loadDatabaseConnections();
       if (tab === "squad") {
         void loadSquadData();
       } else {
@@ -181,6 +196,14 @@ async function bootstrap(): Promise<void> {
   setupEditorEvents();
   setupTerminalEvents();
   setupMacroEvents();
+  setupKanbanEvents();
+  setupWikiEvents();
+  setupSshEvents();
+  setupDockerEvents();
+  setupStandaloneCanvasEvents();
+  setupOrchestratorEvents();
+  setupBrowserPanelEvents();
+  setupDatabaseEvents();
   setupPostmanEvents();
 
   await Promise.all([
@@ -270,6 +293,13 @@ async function bootstrap(): Promise<void> {
     loadAgentLogs(),
     loadClipboardHistory(),
     loadMacros(),
+    loadKanbanBoard(),
+    loadWikiPages(),
+    loadSshProfiles(),
+    loadDockerStatus(),
+    loadStandaloneCanvasFiles(),
+    loadOrchestratorData(),
+    loadDatabaseConnections(),
     loadPostmanData(),
     initTerminal(),
     loadUpdaterStatus(),

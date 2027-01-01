@@ -8,42 +8,62 @@
     <style>
       :root {
         --studio-bg: #0f0f10;
-        --studio-primary: #0891b2;
-        --studio-primary-hover: #06b6d4;
-        --studio-primary-border: #22d3ee;
-        --studio-caret: #22d3ee;
+        --studio-chrome: #141415;
+        --studio-surface: #19191b;
+        --studio-surface-hover: #232325;
+        --studio-primary: #ededed;
+        --studio-primary-hover: #ffffff;
+        --studio-primary-text: #0f0f10;
+        --studio-primary-border: #5b9bd5;
+        --studio-caret: #ededed;
+        --studio-selection: rgba(91, 155, 213, 0.22);
       }
       html[data-theme="matrix-emerald"] {
-        --studio-bg: #02120c;
-        --studio-primary: #059669;
-        --studio-primary-hover: #10b981;
-        --studio-primary-border: #34d399;
-        --studio-caret: #34d399;
+        --studio-bg: #0d1210;
+        --studio-chrome: #121815;
+        --studio-surface: #171f1c;
+        --studio-surface-hover: #202a26;
+        --studio-primary: #4cc38a;
+        --studio-primary-hover: #5dcf98;
+        --studio-primary-text: #0a1410;
+        --studio-primary-border: #4cc38a;
+        --studio-caret: #4cc38a;
+        --studio-selection: rgba(76, 195, 138, 0.20);
       }
       html[data-theme="synthwave-violet"] {
-        --studio-bg: #0e051a;
-        --studio-primary: #9333ea;
-        --studio-primary-hover: #a855f7;
-        --studio-primary-border: #e879f9;
-        --studio-caret: #f472b6;
+        --studio-bg: #101016;
+        --studio-chrome: #15151d;
+        --studio-surface: #1b1b25;
+        --studio-surface-hover: #242431;
+        --studio-primary: #8b7fd4;
+        --studio-primary-hover: #9b90de;
+        --studio-primary-text: #ffffff;
+        --studio-primary-border: #8b7fd4;
+        --studio-caret: #a89ee0;
+        --studio-selection: rgba(139, 127, 212, 0.22);
       }
       html[data-theme="amber-forge"] {
-        --studio-bg: #140d04;
-        --studio-primary: #d97706;
-        --studio-primary-hover: #f59e0b;
-        --studio-primary-border: #fbbf24;
-        --studio-caret: #fbbf24;
+        --studio-bg: #12100e;
+        --studio-chrome: #171512;
+        --studio-surface: #1e1b18;
+        --studio-surface-hover: #282420;
+        --studio-primary: #d49b54;
+        --studio-primary-hover: #dfa965;
+        --studio-primary-text: #14100c;
+        --studio-primary-border: #d49b54;
+        --studio-caret: #d49b54;
+        --studio-selection: rgba(212, 155, 84, 0.22);
       }
       html,
       body {
         color-scheme: dark;
         background-color: var(--studio-bg) !important;
-        color: #f8fafc;
+        color: #ededed;
         user-select: text;
         -webkit-user-select: text;
       }
       button {
-        color: #f8fafc;
+        color: #ededed;
         cursor: pointer;
         transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
       }
@@ -52,27 +72,24 @@
         cursor: not-allowed;
       }
       .btn-neutral {
-        background-color: #1e293b;
-        border: 1px solid #475569;
-        color: #f8fafc;
+        background-color: var(--studio-surface);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        color: #ededed;
       }
       .btn-neutral:hover:not(:disabled) {
-        background-color: #334155;
-        border-color: var(--studio-primary-border);
+        background-color: var(--studio-surface-hover);
+        border-color: rgba(255, 255, 255, 0.16);
         color: #ffffff;
       }
       .btn-primary {
         background-color: var(--studio-primary);
-        border: 1px solid var(--studio-primary-border);
-        color: #ffffff;
-        font-weight: 600;
+        border: 1px solid transparent;
+        color: var(--studio-primary-text);
+        font-weight: 500;
       }
       .btn-primary:hover:not(:disabled) {
         background-color: var(--studio-primary-hover);
-        color: #ffffff;
-      }
-      html[data-theme="amber-forge"] .btn-primary:hover:not(:disabled) {
-        color: #0f172a;
+        color: var(--studio-primary-text);
       }
       .icon-btn {
         height: 28px;
@@ -81,13 +98,13 @@
         align-items: center;
         justify-content: center;
         border-radius: 6px;
-        color: #94a3b8;
+        color: #85858b;
         background: transparent;
         border: 1px solid transparent;
       }
       .icon-btn:hover:not(:disabled) {
-        background: rgba(255, 255, 255, 0.06);
-        color: #f1f5f9;
+        background: var(--studio-surface-hover);
+        color: #ededed;
       }
       .studio-tab {
         position: relative;
@@ -97,17 +114,17 @@
         align-items: center;
         justify-content: center;
         border-radius: 6px;
-        color: #94a3b8;
+        color: #85858b;
         background: transparent;
         border: 1px solid transparent;
       }
       .studio-tab:hover:not(:disabled) {
-        background: rgba(255, 255, 255, 0.06);
-        color: #f1f5f9;
+        background: var(--studio-surface-hover);
+        color: #ededed;
       }
       .studio-tab.studio-tab-active {
-        background: rgba(255, 255, 255, 0.1);
-        color: #f1f5f9;
+        background: var(--studio-surface);
+        color: #ededed;
       }
       .studio-tab.studio-tab-active::before {
         content: "";
@@ -120,22 +137,26 @@
         background: var(--studio-primary-border);
       }
       .btn-success {
-        background-color: #059669;
-        border: 1px solid #34d399;
-        color: #ffffff;
-        font-weight: 600;
+        background-color: rgba(76, 195, 138, 0.16);
+        border: 1px solid rgba(76, 195, 138, 0.35);
+        color: #7ad9ab;
+        font-weight: 500;
       }
       .btn-success:hover:not(:disabled) {
-        background-color: #10b981;
+        background-color: rgba(76, 195, 138, 0.24);
+        border-color: rgba(76, 195, 138, 0.5);
+        color: #ededed;
       }
       .btn-danger {
-        background-color: #be123c;
-        border: 1px solid #fb7185;
-        color: #ffffff;
-        font-weight: 600;
+        background-color: rgba(229, 72, 77, 0.14);
+        border: 1px solid rgba(229, 72, 77, 0.32);
+        color: #f2a2a5;
+        font-weight: 500;
       }
       .btn-danger:hover:not(:disabled) {
-        background-color: #e11d48;
+        background-color: rgba(229, 72, 77, 0.24);
+        border-color: rgba(229, 72, 77, 0.5);
+        color: #ffffff;
       }
       button:focus-visible,
       input:focus-visible,
@@ -158,14 +179,14 @@
         height: 7px;
       }
       ::-webkit-scrollbar-track {
-        background: #0f172a;
+        background: var(--studio-bg);
       }
       ::-webkit-scrollbar-thumb {
-        background: #334155;
+        background: var(--studio-surface-hover);
         border-radius: 4px;
       }
       ::-webkit-scrollbar-thumb:hover {
-        background: #475569;
+        background: rgba(255, 255, 255, 0.22);
       }
       .code-layer {
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
@@ -185,10 +206,10 @@
         background: transparent;
       }
       #editor-textarea::selection {
-        background: rgba(34, 211, 238, 0.28);
+        background: var(--studio-selection);
       }
       #editor-textarea:disabled {
-        color: #64748b;
+        color: #85858b;
       }
       #sidebar-resizer {
         width: 4px;
@@ -200,20 +221,20 @@
       #sidebar-resizer:hover,
       #sidebar-resizer.dragging,
       #sidebar-resizer:focus-visible {
-        background: var(--studio-primary);
+        background: var(--studio-primary-border);
         outline: none;
       }
       #terminal-resizer {
         height: 6px;
         cursor: row-resize;
-        background: #141415;
+        background: var(--studio-chrome);
         border-top: 1px solid rgba(255, 255, 255, 0.08);
         border-bottom: 1px solid rgba(255, 255, 255, 0.08);
         transition: background-color 0.15s ease;
       }
       #terminal-resizer:hover,
       #terminal-resizer.dragging {
-        background: var(--studio-primary);
+        background: var(--studio-primary-border);
       }
     </style>
   </head>
@@ -421,6 +442,143 @@
               <circle cx="9" cy="7" r="4" />
               <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
               <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            data-tab="orchestrator"
+            aria-selected="false"
+            aria-controls="panel-orchestrator"
+            title="Multi Orchestrator (Parallel Agents & Worktrees)"
+            aria-label="Multi Orchestrator"
+            class="studio-tab"
+          >
+            <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="18" cy="5" r="3" />
+              <circle cx="6" cy="12" r="3" />
+              <circle cx="18" cy="19" r="3" />
+              <line x1="8.59" x2="15.42" y1="13.51" y2="17.49" />
+              <line x1="15.41" x2="8.59" y1="6.51" y2="10.49" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            data-tab="kanban"
+            aria-selected="false"
+            aria-controls="panel-kanban"
+            title="Kanban Board"
+            aria-label="Kanban Board"
+            class="studio-tab"
+          >
+            <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect width="18" height="18" x="3" y="3" rx="2" />
+              <path d="M9 7v10" />
+              <path d="M15 7v6" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            data-tab="wiki"
+            aria-selected="false"
+            aria-controls="panel-wiki"
+            title="Wiki Engine"
+            aria-label="Wiki Engine"
+            class="studio-tab"
+          >
+            <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            data-tab="ssh"
+            aria-selected="false"
+            aria-controls="panel-ssh"
+            title="Remote SSH Manager"
+            aria-label="Remote SSH Manager"
+            class="studio-tab"
+          >
+            <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect width="20" height="8" x="2" y="2" rx="2" ry="2" />
+              <rect width="20" height="8" x="2" y="14" rx="2" ry="2" />
+              <line x1="6" x2="6.01" y1="6" y2="6" />
+              <line x1="6" x2="6.01" y1="18" y2="18" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            data-tab="docker"
+            aria-selected="false"
+            aria-controls="panel-docker"
+            title="Docker Engine"
+            aria-label="Docker Engine"
+            class="studio-tab"
+          >
+            <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
+              <path d="m3.3 7 8.7 5 8.7-5" />
+              <path d="M12 22V12" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            data-tab="canvas"
+            aria-selected="false"
+            aria-controls="panel-canvas"
+            title="Design Canvas"
+            aria-label="Design Canvas"
+            class="studio-tab"
+          >
+            <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect width="18" height="18" x="3" y="3" rx="2" />
+              <path d="M3 9h18" />
+              <path d="M9 21V9" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            data-tab="browser"
+            aria-selected="false"
+            aria-controls="panel-browser"
+            title="In-app Browser"
+            aria-label="In-app Browser"
+            class="studio-tab"
+          >
+            <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M2 12h20" />
+              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            data-tab="database"
+            aria-selected="false"
+            aria-controls="panel-database"
+            title="Database Manager (SQLite, PostgreSQL, MySQL, Redis)"
+            aria-label="Database Manager"
+            class="studio-tab"
+          >
+            <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <ellipse cx="12" cy="5" rx="9" ry="3" />
+              <path d="M3 5v14a9 3 0 0 0 18 0V5" />
+              <path d="M3 12a9 3 0 0 0 18 0" />
             </svg>
           </button>
 
@@ -1171,13 +1329,23 @@
                   />
                 </div>
                 <div>
-                  <label for="openai-key-input" class="mb-0.5 block text-[10px] text-slate-300">OpenAI API Key</label>
+                  <label for="openai-key-input" class="mb-0.5 block text-[10px] text-[#a1a1a6]">OpenAI / Compatible API Key</label>
                   <input
                     id="openai-key-input"
                     type="password"
                     autocomplete="off"
                     placeholder="sk-..."
-                    class="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-100 outline-none focus:border-cyan-400"
+                    class="w-full rounded-md border border-white/[0.08] bg-[#0f0f10] px-2 py-1 text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
+                  />
+                </div>
+                <div>
+                  <label for="openai-url-input" class="mb-0.5 block text-[10px] text-[#a1a1a6]">OpenAI-Compatible Base URL</label>
+                  <input
+                    id="openai-url-input"
+                    type="text"
+                    autocomplete="off"
+                    placeholder="https://api.openai.com/v1"
+                    class="w-full rounded-md border border-white/[0.08] bg-[#0f0f10] px-2 py-1 font-mono text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
                   />
                 </div>
                 <div>
@@ -1336,6 +1504,580 @@
             </div>
           </section>
 
+          <!-- 3d. Kanban Board Panel -->
+          <section id="panel-kanban" class="studio-panel hidden h-full flex-col">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#141415] px-3 py-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs font-medium text-[#ededed]">Kanban Board</span>
+                <span id="kanban-total-count" class="rounded-md border border-white/[0.08] bg-[#19191b] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[#a1a1a6]">0 cards</span>
+                <span class="hidden text-[11px] text-[#85858b] sm:inline">.darkdev/kanban.json</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <input
+                  id="kanban-filter-input"
+                  type="text"
+                  autocomplete="off"
+                  placeholder="Filter cards"
+                  class="h-7 w-40 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
+                />
+                <button id="kanban-import-squad-btn" type="button" class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                  Import Squad Issues
+                </button>
+                <button id="kanban-new-btn" type="button" class="btn-primary h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                  New Card
+                </button>
+              </div>
+            </div>
+
+            <!-- Inline Create / Edit Card Composer -->
+            <div id="kanban-form-wrap" class="hidden border-b border-white/[0.08] bg-[#141415] px-3 py-3">
+              <form id="kanban-card-form" class="mx-auto max-w-4xl space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <span id="kanban-form-heading" class="text-xs font-medium text-[#ededed]">New Card</span>
+                  <button id="kanban-cancel-btn" type="button" class="btn-neutral h-6 rounded-md px-2 text-[11px]">
+                    Cancel
+                  </button>
+                </div>
+                <div class="grid grid-cols-1 gap-2 md:grid-cols-12">
+                  <input
+                    id="kanban-title-input"
+                    type="text"
+                    required
+                    placeholder="Card title"
+                    class="h-7 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 text-xs text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25 md:col-span-6"
+                  />
+                  <select
+                    id="kanban-column-select"
+                    class="h-7 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 text-xs text-[#ededed] outline-none focus:border-white/25 md:col-span-3"
+                  >
+                    <option value="backlog">Backlog</option>
+                    <option value="in_progress">In Progress</option>
+                    <option value="review">Review</option>
+                    <option value="done">Done</option>
+                  </select>
+                  <select
+                    id="kanban-priority-select"
+                    class="h-7 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 text-xs text-[#ededed] outline-none focus:border-white/25 md:col-span-3"
+                  >
+                    <option value="high">High priority</option>
+                    <option value="medium" selected>Medium priority</option>
+                    <option value="low">Low priority</option>
+                  </select>
+                </div>
+                <textarea
+                  id="kanban-desc-input"
+                  rows="2"
+                  placeholder="Optional description or acceptance notes"
+                  class="w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 py-1.5 text-xs text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
+                ></textarea>
+                <div class="flex flex-wrap items-center gap-2">
+                  <input
+                    id="kanban-tags-input"
+                    type="text"
+                    placeholder="Tags (comma-separated, e.g. ui, backend)"
+                    class="h-7 min-w-[180px] flex-1 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
+                  />
+                  <input
+                    id="kanban-file-input"
+                    type="text"
+                    placeholder="Related file path (optional, e.g. src/studio.ts)"
+                    class="h-7 min-w-[200px] flex-1 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 font-mono text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
+                  />
+                  <button type="submit" class="btn-primary h-7 rounded-lg px-3 text-[11px] font-medium">
+                    Save Card
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <!-- 4-Column Drag & Drop Board -->
+            <div class="min-h-0 flex-1 overflow-auto bg-[#0f0f10] p-3">
+              <div id="kanban-columns" class="grid h-full min-w-[720px] grid-cols-4 gap-3"></div>
+            </div>
+          </section>
+
+          <!-- 3e. Wiki Engine Panel -->
+          <section id="panel-wiki" class="studio-panel hidden h-full flex-col">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#141415] px-3 py-2">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-medium text-[#ededed]">Wiki Engine</span>
+                <span id="wiki-page-count" class="rounded-md border border-white/[0.08] bg-[#19191b] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[#a1a1a6]">0 pages</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button id="wiki-ai-generate-btn" type="button" class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                  Generate with AI
+                </button>
+                <button id="wiki-new-btn" type="button" class="btn-primary h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                  New Page
+                </button>
+              </div>
+            </div>
+
+            <div class="flex min-h-0 flex-1 overflow-hidden bg-[#0f0f10]">
+              <!-- Left Page Tree -->
+              <aside class="flex w-56 shrink-0 flex-col border-r border-white/[0.08] bg-[#141415]">
+                <div class="border-b border-white/[0.08] p-2">
+                  <input
+                    id="wiki-filter-input"
+                    type="text"
+                    autocomplete="off"
+                    placeholder="Filter pages"
+                    class="h-7 w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
+                  />
+                </div>
+                <div id="wiki-page-list" class="min-h-0 flex-1 overflow-y-auto p-1.5"></div>
+              </aside>
+
+              <!-- Right Content Area -->
+              <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#141415] px-4 py-2">
+                  <div class="min-w-0">
+                    <h2 id="wiki-active-title" class="truncate text-xs font-medium text-[#ededed]">Workspace Wiki</h2>
+                    <p id="wiki-active-path" class="truncate font-mono text-[10px] text-[#85858b]">Select a Markdown page</p>
+                  </div>
+                  <div class="flex shrink-0 items-center gap-1.5">
+                    <button id="wiki-toggle-edit-btn" type="button" class="btn-neutral hidden h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                      Edit
+                    </button>
+                    <button id="wiki-save-btn" type="button" class="btn-primary hidden h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                      Save
+                    </button>
+                    <button id="wiki-open-editor-btn" type="button" disabled class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                      Open in Editor
+                    </button>
+                  </div>
+                </div>
+                <div id="wiki-preview-body" class="min-h-0 flex-1 overflow-y-auto p-5 text-xs leading-relaxed text-[#ededed]"></div>
+                <div id="wiki-editor-wrap" class="hidden min-h-0 flex-1 flex-col p-3">
+                  <textarea
+                    id="wiki-editor-textarea"
+                    spellcheck="false"
+                    class="h-full w-full resize-none rounded-lg border border-white/[0.08] bg-[#141415] p-3 font-mono text-xs leading-relaxed text-[#ededed] outline-none focus:border-white/25"
+                  ></textarea>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 3f. Remote SSH Manager Panel -->
+          <section id="panel-ssh" class="studio-panel hidden h-full flex-col">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#141415] px-3 py-2">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-medium text-[#ededed]">Remote SSH Manager</span>
+                <span id="ssh-profile-count" class="rounded-md border border-white/[0.08] bg-[#19191b] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[#a1a1a6]">0 hosts</span>
+                <span class="hidden text-[11px] text-[#85858b] sm:inline">Reads ~/.ssh/config &amp; .darkdev/ssh.json</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <input
+                  id="ssh-filter-input"
+                  type="text"
+                  autocomplete="off"
+                  placeholder="Filter hosts"
+                  class="h-7 w-40 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
+                />
+                <button id="ssh-add-btn" type="button" class="btn-primary h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                  Add Host
+                </button>
+              </div>
+            </div>
+
+            <!-- Inline Add / Edit SSH Host Form -->
+            <div id="ssh-form-wrap" class="hidden border-b border-white/[0.08] bg-[#141415] px-3 py-3">
+              <form id="ssh-profile-form" class="mx-auto max-w-3xl space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <span id="ssh-form-heading" class="text-xs font-medium text-[#ededed]">Add SSH Host</span>
+                  <button id="ssh-cancel-btn" type="button" class="btn-neutral h-6 rounded-md px-2 text-[11px]">
+                    Cancel
+                  </button>
+                </div>
+                <div class="grid grid-cols-1 gap-2 md:grid-cols-12">
+                  <input
+                    id="ssh-name-input"
+                    type="text"
+                    required
+                    placeholder="Label (e.g. prod-api)"
+                    class="h-7 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 text-xs text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25 md:col-span-3"
+                  />
+                  <input
+                    id="ssh-host-input"
+                    type="text"
+                    required
+                    placeholder="Host or IP (e.g. 10.0.1.42)"
+                    class="h-7 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 font-mono text-xs text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25 md:col-span-4"
+                  />
+                  <input
+                    id="ssh-user-input"
+                    type="text"
+                    placeholder="User (e.g. deploy)"
+                    class="h-7 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 font-mono text-xs text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25 md:col-span-3"
+                  />
+                  <input
+                    id="ssh-port-input"
+                    type="number"
+                    min="1"
+                    max="65535"
+                    value="22"
+                    placeholder="22"
+                    class="h-7 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 font-mono text-xs tabular-nums text-[#ededed] outline-none focus:border-white/25 md:col-span-2"
+                  />
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <input
+                    id="ssh-key-input"
+                    type="text"
+                    placeholder="Identity file path (optional, e.g. ~/.ssh/id_ed25519)"
+                    class="h-7 min-w-[240px] flex-1 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 font-mono text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
+                  />
+                  <button type="submit" class="btn-primary h-7 rounded-lg px-3 text-[11px] font-medium">
+                    Save Host
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div class="min-h-0 flex-1 overflow-y-auto bg-[#0f0f10] p-3">
+              <div id="ssh-profile-list" class="mx-auto max-w-3xl space-y-2"></div>
+            </div>
+          </section>
+
+          <!-- 3g. Docker Engine Panel -->
+          <section id="panel-docker" class="studio-panel hidden h-full flex-col">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#141415] px-3 py-2">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-medium text-[#ededed]">Docker Engine</span>
+                <span id="docker-container-count" class="rounded-md border border-white/[0.08] bg-[#19191b] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[#a1a1a6]">0 containers</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <input
+                  id="docker-filter-input"
+                  type="text"
+                  autocomplete="off"
+                  placeholder="Filter containers"
+                  class="h-7 w-40 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
+                />
+                <button id="docker-refresh-btn" type="button" class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                  Refresh
+                </button>
+              </div>
+            </div>
+
+            <!-- Workspace Compose Controls (shown when compose.yaml / docker-compose.yml exists) -->
+            <div
+              id="docker-compose-bar"
+              class="hidden flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#141415] px-3 py-2"
+            >
+              <div class="flex items-center gap-2">
+                <span class="text-[11px] text-[#85858b]">Workspace Compose:</span>
+                <span id="docker-compose-file-label" class="rounded-md border border-white/[0.08] bg-[#19191b] px-1.5 py-0.5 font-mono text-[10px] text-[#ededed]">docker-compose.yml</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button id="docker-compose-up-btn" type="button" class="btn-primary h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                  Compose Up
+                </button>
+                <button id="docker-compose-restart-btn" type="button" class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                  Restart
+                </button>
+                <button id="docker-compose-down-btn" type="button" class="btn-danger h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                  Compose Down
+                </button>
+              </div>
+            </div>
+
+            <div class="min-h-0 flex-1 overflow-y-auto bg-[#0f0f10] p-3">
+              <div class="mx-auto max-w-4xl space-y-2">
+                <div
+                  id="docker-status-banner"
+                  class="hidden rounded-lg border border-[#e5a93c]/30 bg-[#19191b] px-3 py-2.5 text-xs text-[#e5a93c]"
+                ></div>
+                <div id="docker-container-list" class="space-y-2"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 3h. Standalone Design Canvas Panel -->
+          <section id="panel-canvas" class="studio-panel hidden h-full flex-col">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#141415] px-3 py-2">
+              <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                <span class="text-xs font-medium text-[#ededed]">Design Canvas</span>
+                <select
+                  id="standalone-canvas-select"
+                  aria-label="Select HTML or SVG file"
+                  class="h-7 max-w-[300px] rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 font-mono text-[11px] text-[#ededed] outline-none focus:border-white/25"
+                >
+                  <option value="">Loading files...</option>
+                </select>
+                <span id="standalone-canvas-slop" class="hidden"></span>
+              </div>
+
+              <div class="flex shrink-0 flex-wrap items-center gap-1.5">
+                <div class="inline-flex items-center rounded-lg border border-white/[0.08] bg-[#0f0f10] p-0.5">
+                  <button type="button" data-viewport="desktop" class="standalone-vp-btn rounded-md bg-[#232325] px-2 py-0.5 text-[11px] font-medium text-[#ededed] transition-colors duration-150">
+                    Desktop
+                  </button>
+                  <button type="button" data-viewport="tablet" class="standalone-vp-btn rounded-md px-2 py-0.5 text-[11px] font-medium text-[#85858b] transition-colors duration-150 hover:text-[#ededed]">
+                    768px
+                  </button>
+                  <button type="button" data-viewport="mobile" class="standalone-vp-btn rounded-md px-2 py-0.5 text-[11px] font-medium text-[#85858b] transition-colors duration-150 hover:text-[#ededed]">
+                    390px
+                  </button>
+                </div>
+                <button id="standalone-canvas-reload-btn" type="button" class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                  Reload
+                </button>
+                <button id="standalone-canvas-open-btn" type="button" disabled class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                  Open in Editor
+                </button>
+              </div>
+            </div>
+
+            <div class="flex min-h-0 flex-1 items-stretch justify-center overflow-auto bg-[#0f0f10] p-3">
+              <div id="standalone-canvas-empty" class="flex flex-1 items-center justify-center text-xs text-[#85858b]">
+                Select any HTML or SVG file in your workspace to preview it in a sandboxed canvas.
+              </div>
+              <iframe
+                id="standalone-canvas-frame"
+                sandbox="allow-scripts"
+                title="Standalone Design Canvas Preview"
+                class="hidden h-full w-full rounded-lg border border-white/[0.08] bg-[#141415]"
+              ></iframe>
+            </div>
+          </section>
+
+          <!-- 3i. Multi Orchestrator Panel (Parallel Agents & Git Worktrees) -->
+          <section id="panel-orchestrator" class="studio-panel hidden h-full flex-col">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#141415] px-3 py-2">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-medium text-[#ededed]">Multi Orchestrator</span>
+                <span id="orch-running-count" class="rounded-md border border-white/[0.08] bg-[#19191b] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[#a1a1a6]">0 running · 0 total</span>
+              </div>
+              <button id="orch-refresh-btn" type="button" class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                Refresh Worktrees
+              </button>
+            </div>
+
+            <div class="min-h-0 flex-1 overflow-y-auto bg-[#0f0f10] p-3">
+              <div class="mx-auto max-w-5xl space-y-4">
+                <!-- Parallel Worker Launcher -->
+                <form id="orch-worker-form" class="space-y-2 rounded-xl border border-white/[0.08] bg-[#19191b] p-3">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-medium text-[#ededed]">Launch Parallel AI Worker</span>
+                    <span class="text-[11px] text-[#85858b]">Runs concurrently using your active AI provider</span>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <input
+                      id="orch-worker-title"
+                      type="text"
+                      placeholder="Short label (e.g. Audit auth middleware)"
+                      class="h-8 w-56 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 text-xs text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
+                    />
+                    <input
+                      id="orch-worker-prompt"
+                      type="text"
+                      required
+                      placeholder="Task prompt for this parallel worker..."
+                      class="h-8 min-w-[240px] flex-1 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 text-xs text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
+                    />
+                    <button type="submit" class="btn-primary h-8 rounded-lg px-3.5 text-xs font-medium">
+                      Run Worker
+                    </button>
+                  </div>
+                </form>
+
+                <!-- Parallel Workers Output Grid -->
+                <div id="orch-workers-grid" class="grid grid-cols-1 gap-3 lg:grid-cols-2"></div>
+
+                <!-- Git Worktrees Section -->
+                <div class="space-y-2 rounded-xl border border-white/[0.08] bg-[#19191b] p-3">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                      <span class="text-xs font-medium text-[#ededed]">Isolated Git Worktrees</span>
+                      <span id="orch-worktree-count" class="rounded-md border border-white/[0.08] bg-[#141415] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[#85858b]">0 worktrees</span>
+                    </div>
+                    <form id="orch-worktree-form" class="flex items-center gap-1.5">
+                      <input
+                        id="orch-worktree-name"
+                        type="text"
+                        required
+                        placeholder="New worktree slug (e.g. feat-auth)"
+                        class="h-7 w-52 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 font-mono text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
+                      />
+                      <button type="submit" class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                        Create Worktree
+                      </button>
+                    </form>
+                  </div>
+                  <div id="orch-worktree-list" class="space-y-1.5"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 3j. In-app Browser Panel -->
+          <section id="panel-browser" class="studio-panel hidden h-full flex-col">
+            <div class="flex flex-wrap items-center gap-1.5 border-b border-white/[0.08] bg-[#141415] px-3 py-2">
+              <button id="browser-back-btn" type="button" disabled title="Back" aria-label="Back" class="btn-neutral inline-flex h-7 w-7 items-center justify-center rounded-lg">
+                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+              </button>
+              <button id="browser-forward-btn" type="button" disabled title="Forward" aria-label="Forward" class="btn-neutral inline-flex h-7 w-7 items-center justify-center rounded-lg">
+                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+              </button>
+              <button id="browser-reload-btn" type="button" title="Reload" aria-label="Reload" class="btn-neutral inline-flex h-7 w-7 items-center justify-center rounded-lg">
+                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+              </button>
+
+              <form id="browser-url-form" class="flex min-w-[200px] flex-1 items-center gap-1.5">
+                <input
+                  id="browser-url-input"
+                  type="text"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="http://localhost:5173 or https://..."
+                  class="h-7 w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 font-mono text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
+                />
+                <button type="submit" class="btn-primary h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                  Go
+                </button>
+              </form>
+
+              <button id="browser-ask-ai-btn" type="button" class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                Ask AI
+              </button>
+              <button id="browser-open-external-btn" type="button" class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium" title="Open in OS Browser">
+                External
+              </button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1.5 border-b border-white/[0.08] bg-[#141415] px-3 py-1.5">
+              <span class="text-[10px] text-[#85858b]">Quick dev servers:</span>
+              <button type="button" data-url="http://localhost:3000" class="browser-preset-btn rounded-md border border-white/[0.08] bg-[#19191b] px-2 py-0.5 font-mono text-[10px] text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]">localhost:3000</button>
+              <button type="button" data-url="http://localhost:5173" class="browser-preset-btn rounded-md border border-white/[0.08] bg-[#19191b] px-2 py-0.5 font-mono text-[10px] text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]">localhost:5173</button>
+              <button type="button" data-url="http://localhost:8080" class="browser-preset-btn rounded-md border border-white/[0.08] bg-[#19191b] px-2 py-0.5 font-mono text-[10px] text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]">localhost:8080</button>
+              <button type="button" data-url="http://localhost:1420" class="browser-preset-btn rounded-md border border-white/[0.08] bg-[#19191b] px-2 py-0.5 font-mono text-[10px] text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]">localhost:1420</button>
+            </div>
+
+            <div class="flex min-h-0 flex-1 flex-col bg-[#0f0f10]">
+              <div id="inapp-browser-empty" class="flex flex-1 flex-col items-center justify-center gap-1.5 p-6 text-center">
+                <p class="text-xs font-medium text-[#ededed]">In-app Browser</p>
+                <p class="max-w-md text-[11px] text-[#85858b]">Enter a URL or pick a localhost dev server above. If a site blocks embedding via X-Frame-Options, click External to open it in your system browser.</p>
+              </div>
+              <iframe
+                id="inapp-browser-frame"
+                title="In-app Browser"
+                class="hidden h-full w-full flex-1 border-0 bg-white"
+              ></iframe>
+            </div>
+          </section>
+
+          <!-- 3k. Database Manager Panel (SQLite, PostgreSQL, MySQL, Redis) -->
+          <section id="panel-database" class="studio-panel hidden h-full flex-col">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#141415] px-3 py-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs font-medium text-[#ededed]">Database Manager</span>
+                <select
+                  id="db-connection-select"
+                  aria-label="Database connection"
+                  class="h-7 max-w-[260px] rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 font-mono text-[11px] text-[#ededed] outline-none focus:border-white/25"
+                >
+                  <option value="">No database connections</option>
+                </select>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button id="db-refresh-tables-btn" type="button" class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                  Refresh
+                </button>
+                <button id="db-delete-conn-btn" type="button" class="btn-danger hidden h-7 rounded-lg px-2 text-[11px] font-medium">
+                  Delete
+                </button>
+                <button id="db-add-conn-btn" type="button" class="btn-primary h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                  Add Connection
+                </button>
+              </div>
+            </div>
+
+            <!-- Inline Add Connection Form -->
+            <div id="db-conn-form-wrap" class="hidden border-b border-white/[0.08] bg-[#141415] px-3 py-2.5">
+              <form id="db-conn-form" class="mx-auto flex max-w-4xl flex-wrap items-center gap-2">
+                <input
+                  id="db-conn-name"
+                  type="text"
+                  required
+                  placeholder="Label (e.g. Local App DB)"
+                  class="h-7 w-44 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 text-xs text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
+                />
+                <select
+                  id="db-conn-engine"
+                  aria-label="Database engine"
+                  class="h-7 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 text-xs text-[#ededed] outline-none focus:border-white/25"
+                >
+                  <option value="sqlite">SQLite</option>
+                  <option value="postgres">PostgreSQL</option>
+                  <option value="mysql">MySQL</option>
+                  <option value="redis">Redis</option>
+                </select>
+                <input
+                  id="db-conn-target"
+                  type="text"
+                  required
+                  placeholder="data/app.db or postgres://user:pass@localhost:5432/db"
+                  class="h-7 min-w-[240px] flex-1 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 font-mono text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
+                />
+                <button type="submit" class="btn-primary h-7 rounded-lg px-3 text-[11px] font-medium">
+                  Save
+                </button>
+                <button id="db-conn-cancel-btn" type="button" class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                  Cancel
+                </button>
+              </form>
+            </div>
+
+            <div class="flex min-h-0 flex-1 overflow-hidden bg-[#0f0f10]">
+              <!-- Left Schema / Tables Sidebar -->
+              <aside class="flex w-52 shrink-0 flex-col border-r border-white/[0.08] bg-[#141415]">
+                <div class="flex items-center justify-between border-b border-white/[0.08] px-2.5 py-1.5">
+                  <span id="db-schema-heading" class="text-[11px] font-medium text-[#a1a1a6]">Tables</span>
+                </div>
+                <div class="border-b border-white/[0.08] p-2">
+                  <input
+                    id="db-table-filter"
+                    type="text"
+                    autocomplete="off"
+                    placeholder="Filter tables"
+                    class="h-7 w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
+                  />
+                </div>
+                <div id="db-table-list" class="min-h-0 flex-1 overflow-y-auto p-1.5"></div>
+              </aside>
+
+              <!-- Right Query Editor + Tabular Results -->
+              <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
+                <div class="space-y-2 border-b border-white/[0.08] bg-[#141415] p-3">
+                  <textarea
+                    id="db-query-input"
+                    rows="3"
+                    spellcheck="false"
+                    placeholder="SELECT * FROM users LIMIT 50;  (or Redis command: KEYS *)"
+                    class="w-full resize-y rounded-lg border border-white/[0.08] bg-[#0f0f10] p-2.5 font-mono text-xs leading-relaxed text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
+                  ></textarea>
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <button id="db-run-btn" type="button" class="btn-primary h-7 rounded-lg px-3 text-[11px] font-medium">
+                        Run Query
+                      </button>
+                      <button id="db-ai-explain-btn" type="button" class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                        Explain Query
+                      </button>
+                      <button id="db-ai-generate-btn" type="button" class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                        Generate SQL
+                      </button>
+                    </div>
+                    <span id="db-result-meta" class="font-mono text-[10px] tabular-nums text-[#85858b]">Ready</span>
+                  </div>
+                </div>
+                <div id="db-result-host" class="min-h-0 flex-1 overflow-auto bg-[#0f0f10]"></div>
+              </div>
+            </div>
+          </section>
+
           <!-- 4. Macros & Custom Shortcuts Panel -->
           <section id="panel-macros" class="studio-panel hidden h-full overflow-y-auto p-3">
             <div class="mx-auto grid max-w-4xl grid-cols-1 gap-4 lg:grid-cols-2">
@@ -1428,21 +2170,76 @@
           <section id="panel-appearance" class="studio-panel hidden h-full overflow-y-auto p-4">
             <div class="mx-auto max-w-3xl space-y-4">
               <div class="space-y-3 rounded-xl border border-white/[0.08] bg-[#19191b] p-4">
-                <h2 class="text-xs font-medium text-[#ededed]">
-                  Studio Theme
-                </h2>
+                <div class="flex items-center justify-between gap-2">
+                  <h2 class="text-xs font-medium text-[#ededed]">
+                    Studio Theme
+                  </h2>
+                  <span class="text-[11px] text-[#85858b]">Applies live to editor, terminal, and chrome</span>
+                </div>
                 <div class="grid grid-cols-2 gap-2 md:grid-cols-4">
-                  <button type="button" data-theme-choice="cyber-cyan" class="theme-choice-btn btn-neutral rounded-lg px-3 py-2 text-xs font-medium">
-                    Cyber Cyan
+                  <button
+                    type="button"
+                    data-theme-choice="cyber-cyan"
+                    data-theme-label="Graphite"
+                    class="theme-choice-btn flex flex-col gap-2 rounded-lg border border-white/[0.08] bg-[#0f0f10] p-2.5 text-left transition-colors duration-150 hover:border-white/20"
+                  >
+                    <div class="flex items-center gap-1.5" aria-hidden="true">
+                      <span class="h-3 w-3 rounded-full border border-white/15" style="background:#0f0f10"></span>
+                      <span class="h-3 w-3 rounded-full border border-white/15" style="background:#19191b"></span>
+                      <span class="h-3 w-3 rounded-full" style="background:#5b9bd5"></span>
+                    </div>
+                    <div>
+                      <div class="text-xs font-medium text-[#ededed]">Graphite</div>
+                      <div class="text-[10px] text-[#85858b]">Neutral dark</div>
+                    </div>
                   </button>
-                  <button type="button" data-theme-choice="matrix-emerald" class="theme-choice-btn btn-neutral rounded-lg px-3 py-2 text-xs font-medium">
-                    Matrix Emerald
+                  <button
+                    type="button"
+                    data-theme-choice="matrix-emerald"
+                    data-theme-label="Evergreen"
+                    class="theme-choice-btn flex flex-col gap-2 rounded-lg border border-white/[0.08] bg-[#0f0f10] p-2.5 text-left transition-colors duration-150 hover:border-white/20"
+                  >
+                    <div class="flex items-center gap-1.5" aria-hidden="true">
+                      <span class="h-3 w-3 rounded-full border border-white/15" style="background:#0d1210"></span>
+                      <span class="h-3 w-3 rounded-full border border-white/15" style="background:#171f1c"></span>
+                      <span class="h-3 w-3 rounded-full" style="background:#4cc38a"></span>
+                    </div>
+                    <div>
+                      <div class="text-xs font-medium text-[#ededed]">Evergreen</div>
+                      <div class="text-[10px] text-[#85858b]">Pine charcoal</div>
+                    </div>
                   </button>
-                  <button type="button" data-theme-choice="synthwave-violet" class="theme-choice-btn btn-neutral rounded-lg px-3 py-2 text-xs font-medium">
-                    Synthwave Violet
+                  <button
+                    type="button"
+                    data-theme-choice="synthwave-violet"
+                    data-theme-label="Midnight Ink"
+                    class="theme-choice-btn flex flex-col gap-2 rounded-lg border border-white/[0.08] bg-[#0f0f10] p-2.5 text-left transition-colors duration-150 hover:border-white/20"
+                  >
+                    <div class="flex items-center gap-1.5" aria-hidden="true">
+                      <span class="h-3 w-3 rounded-full border border-white/15" style="background:#101016"></span>
+                      <span class="h-3 w-3 rounded-full border border-white/15" style="background:#1b1b25"></span>
+                      <span class="h-3 w-3 rounded-full" style="background:#8b7fd4"></span>
+                    </div>
+                    <div>
+                      <div class="text-xs font-medium text-[#ededed]">Midnight Ink</div>
+                      <div class="text-[10px] text-[#85858b]">Cool slate</div>
+                    </div>
                   </button>
-                  <button type="button" data-theme-choice="amber-forge" class="theme-choice-btn btn-neutral rounded-lg px-3 py-2 text-xs font-medium">
-                    Amber Forge
+                  <button
+                    type="button"
+                    data-theme-choice="amber-forge"
+                    data-theme-label="Warm Charcoal"
+                    class="theme-choice-btn flex flex-col gap-2 rounded-lg border border-white/[0.08] bg-[#0f0f10] p-2.5 text-left transition-colors duration-150 hover:border-white/20"
+                  >
+                    <div class="flex items-center gap-1.5" aria-hidden="true">
+                      <span class="h-3 w-3 rounded-full border border-white/15" style="background:#12100e"></span>
+                      <span class="h-3 w-3 rounded-full border border-white/15" style="background:#1e1b18"></span>
+                      <span class="h-3 w-3 rounded-full" style="background:#d49b54"></span>
+                    </div>
+                    <div>
+                      <div class="text-xs font-medium text-[#ededed]">Warm Charcoal</div>
+                      <div class="text-[10px] text-[#85858b]">Soft ochre</div>
+                    </div>
                   </button>
                 </div>
               </div>
@@ -1515,7 +2312,7 @@
                       System Update
                     </h2>
                     <p id="settings-updater-meta" class="font-mono text-[11px] tabular-nums text-[#85858b]">
-                      Installed version: v0.1.7
+                      Installed version: v0.1.8
                     </p>
                   </div>
                   <button
@@ -1540,6 +2337,24 @@
                     </span>
                   </span>
                 </label>
+              </div>
+
+              <!-- Sidebar Navigation Visibility Settings -->
+              <div class="space-y-3 rounded-xl border border-white/[0.08] bg-[#19191b] p-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 class="text-xs font-medium text-[#ededed]">Sidebar Navigation</h2>
+                    <p class="text-[11px] text-[#85858b]">Choose which tools appear in the left activity bar (Editor and Appearance stay pinned).</p>
+                  </div>
+                  <button
+                    id="sidebar-visibility-reset-btn"
+                    type="button"
+                    class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium"
+                  >
+                    Reset Defaults
+                  </button>
+                </div>
+                <div id="sidebar-visibility-grid" class="grid grid-cols-2 gap-2 md:grid-cols-3"></div>
               </div>
             </div>
           </section>
@@ -2929,6 +3744,17 @@
             class="hidden absolute bottom-full left-0 z-50 mb-1.5 w-72 rounded-xl border border-white/10 bg-[#141415] p-1.5 font-sans shadow-[0_12px_32px_rgba(0,0,0,0.6)]"
           ></div>
         </div>
+
+        <!-- Docker Engine Indicator (auto-shown when Dockerfile/compose or running containers exist) -->
+        <button
+          id="footer-docker-btn"
+          type="button"
+          title="Open Docker Engine"
+          class="hidden h-5 items-center gap-1.5 rounded px-1.5 text-[11px] text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
+        >
+          <span id="footer-docker-dot" class="h-1.5 w-1.5 shrink-0 rounded-full bg-[#85858b]" aria-hidden="true"></span>
+          <span id="footer-docker-label">Docker</span>
+        </button>
       </div>
 
       <div class="flex shrink-0 items-center gap-3">
@@ -3063,7 +3889,7 @@
         <div class="flex items-start justify-between gap-2 border-b border-white/[0.08] pb-3">
           <div class="space-y-0.5">
             <h3 id="updater-modal-title" class="text-sm font-medium text-[#ededed]">DarkDev Assistant Updates</h3>
-            <p id="updater-version-line" class="font-mono text-[11px] tabular-nums text-[#85858b]">v0.1.7</p>
+            <p id="updater-version-line" class="font-mono text-[11px] tabular-nums text-[#85858b]">v0.1.8</p>
           </div>
           <button
             id="updater-close-btn"

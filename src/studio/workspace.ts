@@ -19,6 +19,13 @@ import {
 import { refreshGitStatus } from "./git";
 import { STUDIO_ICONS } from "./icons";
 import { openConfirmModal, openPromptModal, restoreStudioViewportAfterModal } from "./modals";
+import { loadStandaloneCanvasFiles } from "./canvas";
+import { loadDatabaseConnections } from "./database";
+import { loadDockerStatus } from "./docker";
+import { loadKanbanBoard } from "./kanban";
+import { loadOrchestratorData } from "./orchestrator";
+import { loadSshProfiles } from "./ssh";
+import { loadWikiPages } from "./wiki";
 import { loadSquadData, stopFigcraftWatch } from "./squad";
 import { loadPostmanData, stopPostmanWatch } from "./postman";
 import { escapeHtml, normalizeWorkspacePath, showToast, studioState, switchTab } from "./state";
@@ -111,6 +118,13 @@ export async function applyWorkspaceSwitch(nextCfg: AiConfig, notify = true): Pr
       refreshWorkspace(),
       loadStudioChatHistory(),
       loadSquadData(),
+      loadKanbanBoard(),
+      loadWikiPages(),
+      loadSshProfiles(),
+      loadDockerStatus(),
+      loadStandaloneCanvasFiles(),
+      loadOrchestratorData(),
+      loadDatabaseConnections(),
       loadPostmanData(),
     ]);
 
@@ -540,17 +554,56 @@ async function pickFolderForCurrentWindow(): Promise<void> {
   }
 }
 
+const LS_PINNED_WORKSPACES = "darkdev.studio.pinnedWorkspaces";
+
+function loadPinnedWorkspaces(): string[] {
+  try {
+    const raw = localStorage.getItem(LS_PINNED_WORKSPACES);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function isWorkspacePinned(path: string): boolean {
+  const norm = normalizeWorkspacePath(path);
+  return loadPinnedWorkspaces().some((p) => normalizeWorkspacePath(p) === norm);
+}
+
+function togglePinWorkspace(path: string): boolean {
+  const norm = normalizeWorkspacePath(path);
+  if (!norm) return false;
+  const list = loadPinnedWorkspaces();
+  const exists = list.some((p) => normalizeWorkspacePath(p) === norm);
+  const next = exists
+    ? list.filter((p) => normalizeWorkspacePath(p) !== norm)
+    : [norm, ...list].slice(0, 20);
+  try {
+    localStorage.setItem(LS_PINNED_WORKSPACES, JSON.stringify(next));
+  } catch {
+    // ignore storage quota
+  }
+  return !exists;
+}
+
+function pinIconSvg(pinned: boolean): string {
+  return `<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="${pinned ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`;
+}
+
 async function renderProjectSwitcherPopover(): Promise<void> {
   const popover = document.getElementById("project-switcher-popover");
   if (!popover) return;
-  popover.innerHTML = `<div class="px-2 py-3 text-center text-[11px] text-slate-400">Memuat proyek...</div>`;
+  popover.innerHTML = `<div class="px-2 py-3 text-center text-[11px] text-[#85858b]">Loading projects...</div>`;
 
   let data: ProjectSwitcherData;
   try {
     data = await invoke<ProjectSwitcherData>("workspace_list_projects");
     studioState.currentWindowLabel = data.currentWindowLabel;
   } catch (err) {
-    popover.innerHTML = `<div class="px-2 py-2 text-[11px] text-rose-400">${escapeHtml(String(err))}</div>`;
+    popover.innerHTML = `<div class="px-2 py-2 text-[11px] text-[#e5484d]">${escapeHtml(String(err))}</div>`;
     return;
   }
 
@@ -560,26 +613,51 @@ async function renderProjectSwitcherPopover(): Promise<void> {
   // 1. Active Project
   const activeSec = document.createElement("div");
   activeSec.className = "mb-2";
-  activeSec.innerHTML = `
-    <div class="px-2 py-1 text-[11px] font-medium text-slate-400">Proyek aktif</div>
-    <div class="flex items-center justify-between gap-2 rounded-md bg-white/[0.06] px-2 py-1.5">
-      <div class="min-w-0">
-        <div class="truncate text-[12px] font-medium text-white">${escapeHtml(projectNameFromPath(currentNorm))}</div>
-        <div class="truncate font-mono text-[10px] text-[#85858b]" title="${escapeHtml(currentNorm)}">${escapeHtml(currentNorm || "(Not set)")}</div>
-      </div>
-      <span class="shrink-0 text-emerald-400">${STUDIO_ICONS.check}</span>
+  const activeHeader = document.createElement("div");
+  activeHeader.className = "px-2 py-1 text-[11px] font-medium text-[#85858b]";
+  activeHeader.textContent = "Active project";
+  activeSec.appendChild(activeHeader);
+
+  const activeRow = document.createElement("div");
+  activeRow.className = "flex items-center justify-between gap-2 rounded-lg bg-[#19191b] px-2 py-1.5";
+  activeRow.innerHTML = `
+    <div class="min-w-0 flex-1">
+      <div class="truncate text-[12px] font-medium text-[#ededed]">${escapeHtml(projectNameFromPath(currentNorm))}</div>
+      <div class="truncate font-mono text-[10px] text-[#85858b]" title="${escapeHtml(currentNorm)}">${escapeHtml(currentNorm || "(Not set)")}</div>
     </div>
   `;
+  if (currentNorm) {
+    const pinned = isWorkspacePinned(currentNorm);
+    const pinBtn = document.createElement("button");
+    pinBtn.type = "button";
+    pinBtn.title = pinned ? "Unpin workspace" : "Pin workspace";
+    pinBtn.setAttribute("aria-label", pinBtn.title);
+    pinBtn.className = `flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors duration-150 hover:bg-[#232325] ${
+      pinned ? "text-[#e5a93c]" : "text-[#85858b] hover:text-[#ededed]"
+    }`;
+    pinBtn.innerHTML = pinIconSvg(pinned);
+    pinBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      togglePinWorkspace(currentNorm);
+      void renderProjectSwitcherPopover();
+    });
+    activeRow.appendChild(pinBtn);
+  }
+  const checkSpan = document.createElement("span");
+  checkSpan.className = "shrink-0 text-[#4cc38a]";
+  checkSpan.innerHTML = STUDIO_ICONS.check;
+  activeRow.appendChild(checkSpan);
+  activeSec.appendChild(activeRow);
   popover.appendChild(activeSec);
 
   // 2. Other Open Windows (only shown when > 1 window is open)
   const otherWindows = data.openWindows.filter((w) => !w.isCurrent);
   if (otherWindows.length > 0) {
     const winSec = document.createElement("div");
-    winSec.className = "mb-2 border-t border-white/10 pt-2";
+    winSec.className = "mb-2 border-t border-white/[0.08] pt-2";
     const hdr = document.createElement("div");
-    hdr.className = "px-2 py-1 text-[11px] font-medium text-slate-400";
-    hdr.textContent = "Window terbuka lainnya";
+    hdr.className = "px-2 py-1 text-[11px] font-medium text-[#85858b]";
+    hdr.textContent = "Other open windows";
     winSec.appendChild(hdr);
 
     for (const win of otherWindows) {
@@ -587,13 +665,13 @@ async function renderProjectSwitcherPopover(): Promise<void> {
       btn.type = "button";
       btn.dataset.switcherItem = "true";
       btn.className =
-        "flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left hover:bg-white/[0.08] focus:bg-white/[0.08]";
+        "flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left transition-colors duration-150 hover:bg-[#232325] focus:bg-[#232325]";
       btn.innerHTML = `
         <div class="min-w-0">
-          <div class="truncate text-[12px] text-slate-100">${escapeHtml(win.projectName)}</div>
-          <div class="truncate font-mono text-[10px] text-slate-500">${escapeHtml(win.workspaceRoot)}</div>
+          <div class="truncate text-[12px] text-[#ededed]">${escapeHtml(win.projectName)}</div>
+          <div class="truncate font-mono text-[10px] text-[#85858b]">${escapeHtml(win.workspaceRoot)}</div>
         </div>
-        <span class="shrink-0 rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-slate-400">${escapeHtml(win.label)}</span>
+        <span class="shrink-0 rounded-md border border-white/[0.08] bg-[#19191b] px-1.5 py-0.5 font-mono text-[10px] text-[#a1a1a6]">${escapeHtml(win.label)}</span>
       `;
       btn.addEventListener("click", async () => {
         closeProjectSwitcher();
@@ -608,21 +686,36 @@ async function renderProjectSwitcherPopover(): Promise<void> {
     popover.appendChild(winSec);
   }
 
-  // 3. Recent Projects
-  const recentList = data.recentProjects.filter(
-    (p) => normalizeWorkspacePath(p.path) !== currentNorm
+  // 3. Pinned + Recent Projects (pinned sorted first)
+  const pinnedPaths = loadPinnedWorkspaces();
+  const knownByNorm = new Map(
+    data.recentProjects.map((p) => [normalizeWorkspacePath(p.path), p])
   );
+  for (const pinnedPath of pinnedPaths) {
+    const norm = normalizeWorkspacePath(pinnedPath);
+    if (norm && norm !== currentNorm && !knownByNorm.has(norm)) {
+      knownByNorm.set(norm, {
+        path: norm,
+        name: projectNameFromPath(norm),
+        exists: true,
+      });
+    }
+  }
+  const recentList = Array.from(knownByNorm.values())
+    .filter((p) => normalizeWorkspacePath(p.path) !== currentNorm)
+    .sort((a, b) => Number(isWorkspacePinned(b.path)) - Number(isWorkspacePinned(a.path)));
+
   if (recentList.length > 0) {
     const recSec = document.createElement("div");
-    recSec.className = "mb-2 border-t border-white/10 pt-2";
+    recSec.className = "mb-2 border-t border-white/[0.08] pt-2";
     const hdr = document.createElement("div");
-    hdr.className = "px-2 py-1 text-[11px] font-medium text-slate-400";
-    hdr.textContent = "Recent projects";
+    hdr.className = "px-2 py-1 text-[11px] font-medium text-[#85858b]";
+    hdr.textContent = "Workspaces";
     recSec.appendChild(hdr);
 
     for (const proj of recentList) {
       const row = document.createElement("div");
-      row.className = "flex items-center gap-1 rounded-md hover:bg-white/[0.06]";
+      row.className = "flex items-center gap-1 rounded-md transition-colors duration-150 hover:bg-[#232325]";
 
       if (proj.exists) {
         const mainBtn = document.createElement("button");
@@ -630,13 +723,28 @@ async function renderProjectSwitcherPopover(): Promise<void> {
         mainBtn.dataset.switcherItem = "true";
         mainBtn.dataset.projectPath = proj.path;
         mainBtn.title = `${proj.path} (Enter: this window · Shift+Enter: new window)`;
-        mainBtn.className = "min-w-0 flex-1 rounded-md px-2 py-1.5 text-left focus:bg-white/[0.08]";
+        mainBtn.className = "min-w-0 flex-1 rounded-md px-2 py-1.5 text-left focus:bg-[#232325]";
         mainBtn.innerHTML = `
-          <div class="truncate text-[12px] text-slate-100">${escapeHtml(proj.name)}</div>
-          <div class="truncate font-mono text-[10px] text-slate-500">${escapeHtml(proj.path)}</div>
+          <div class="truncate text-[12px] text-[#ededed]">${escapeHtml(proj.name)}</div>
+          <div class="truncate font-mono text-[10px] text-[#85858b]">${escapeHtml(proj.path)}</div>
         `;
         mainBtn.addEventListener("click", () => {
           void switchProjectInCurrentWindow(proj.path);
+        });
+
+        const pinned = isWorkspacePinned(proj.path);
+        const pinBtn = document.createElement("button");
+        pinBtn.type = "button";
+        pinBtn.title = pinned ? `Unpin ${proj.name}` : `Pin ${proj.name}`;
+        pinBtn.setAttribute("aria-label", pinBtn.title);
+        pinBtn.className = `flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors duration-150 hover:bg-[#19191b] ${
+          pinned ? "text-[#e5a93c]" : "text-[#85858b] hover:text-[#ededed]"
+        }`;
+        pinBtn.innerHTML = pinIconSvg(pinned);
+        pinBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          togglePinWorkspace(proj.path);
+          void renderProjectSwitcherPopover();
         });
 
         const newWinBtn = document.createElement("button");
@@ -644,24 +752,23 @@ async function renderProjectSwitcherPopover(): Promise<void> {
         newWinBtn.title = `Open ${proj.name} in new window`;
         newWinBtn.setAttribute("aria-label", `Open ${proj.name} in new window`);
         newWinBtn.className =
-          "mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-white/10 hover:text-white";
+          "mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#85858b] transition-colors duration-150 hover:bg-[#19191b] hover:text-[#ededed]";
         newWinBtn.innerHTML = STUDIO_ICONS.externalWindow;
         newWinBtn.addEventListener("click", (e) => {
           e.stopPropagation();
           void openProjectInNewWindow(proj.path);
         });
 
-        row.appendChild(mainBtn);
-        row.appendChild(newWinBtn);
+        row.append(mainBtn, pinBtn, newWinBtn);
       } else {
         const missingInfo = document.createElement("div");
         missingInfo.className = "min-w-0 flex-1 px-2 py-1.5 opacity-60";
         missingInfo.innerHTML = `
           <div class="flex items-center gap-1.5">
-            <span class="truncate text-[12px] text-slate-400 line-through">${escapeHtml(proj.name)}</span>
+            <span class="truncate text-[12px] text-[#85858b] line-through">${escapeHtml(proj.name)}</span>
             <span class="shrink-0 rounded-md border border-white/[0.08] bg-[#19191b] px-1.5 py-0.5 text-[10px] text-[#e5484d]">Not found</span>
           </div>
-          <div class="truncate font-mono text-[10px] text-slate-500">${escapeHtml(proj.path)}</div>
+          <div class="truncate font-mono text-[10px] text-[#85858b]">${escapeHtml(proj.path)}</div>
         `;
 
         const delBtn = document.createElement("button");
@@ -669,7 +776,7 @@ async function renderProjectSwitcherPopover(): Promise<void> {
         delBtn.title = "Remove from recent projects";
         delBtn.setAttribute("aria-label", `Remove ${proj.name} from recent projects`);
         delBtn.className =
-          "mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-rose-500/20 hover:text-rose-300";
+          "mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#85858b] transition-colors duration-150 hover:bg-[#e5484d]/20 hover:text-[#f2a2a5]";
         delBtn.innerHTML = STUDIO_ICONS.trash;
         delBtn.addEventListener("click", async (e) => {
           e.stopPropagation();

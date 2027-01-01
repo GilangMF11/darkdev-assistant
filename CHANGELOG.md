@@ -6,6 +6,34 @@ Format mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id-ID/1.1
 
 ---
 
+## [0.1.8] - 2027-01-01
+
+### Ditambahkan
+- **Kanban Board Terintegrasi AI & Senior Squad** (`src-tauri/src/kanban.rs`, `src/studio/kanban.ts`, `src/studio.html`):
+  - Papan tugas lokal per proyek (`.darkdev/kanban.json`) dengan 4 kolom (`Backlog`, `In Progress`, `Review`, `Done`), *HTML5 Drag & Drop* native, prioritas, tag, tautan file yang langsung membuka Editor, tombol **AI**, serta **Import Squad Issues** dengan deduplikasi otomatis.
+- **Docker Engine Native CLI & Indikator Footer** (`src-tauri/src/docker.rs`, `src/studio/docker.ts`, `src/studio.html`):
+  - Deteksi otomatis `Dockerfile` & `compose.yaml`/`docker-compose.yml`, daftar container (`docker ps -a`), aksi **Start / Stop / Restart / Remove**, bar **Compose Up / Restart / Down**, tombol **Logs** & **Shell (`docker exec -it`)** langsung di Terminal, dan indikator ringkas di footer status bar.
+- **Wiki Engine Lokal (`[[wikilink]]` + AI Docs)** (`src-tauri/src/wiki.rs`, `src/studio/wiki.ts`, `src/studio.html`):
+  - Browser & editor Markdown untuk `docs/`, `.darkdev/wiki/`, `README.md`, dan `CHANGELOG.md` dengan live preview, navigasi klik `[[wikilink]]`, serta tombol **Generate with AI**.
+- **Remote SSH Manager** (`src-tauri/src/ssh.rs`, `src/studio/ssh.ts`, `src/studio/terminal.ts`, `src/studio.html`):
+  - Membaca `~/.ssh/config` otomatis + profil host kustom (`.darkdev/ssh.json`) dengan validasi anti-injeksi dan tombol 1-klik **Connect** langsung di tab **Embedded PTY Terminal**.
+- **Multi Orchestrator (Parallel AI Workers & Git Worktrees)** (`src-tauri/src/orchestrator.rs`, `src/studio/orchestrator.ts`, `src/studio.html`):
+  - Menjalankan beberapa AI worker secara paralel dengan grid status & output Markdown live, plus manajemen **Isolated Git Worktrees** (`create`, `remove`, dan 1-klik **Open Window** khusus worktree).
+- **Database Manager (SQLite, PostgreSQL, MySQL, Redis)** (`src-tauri/src/database.rs`, `src/studio/database.ts`, `src/studio.html`):
+  - Auto-discovery file `.db`/`.sqlite`/`.sqlite3`, simpan profil koneksi (`.darkdev/databases.json`), browser tabel/key, editor query (`Cmd/Ctrl+Enter`), tabel hasil `tabular-nums` + durasi `ms`, serta aksi AI **Explain Query** & **Generate SQL**.
+- **Design Canvas Standalone, In-app Browser, Custom OpenAI-Compatible Endpoint, & Pinned Workspaces** (`src/studio/canvas.ts`, `src/studio/browserPanel.ts`, `src/studio/workspace.ts`, `src-tauri/src/platform.rs`, `src-tauri/src/ai.rs`, `src/studio/chat.ts`):
+  - Tab **Design Canvas** standalone (pratinjau `.html`/`.svg` + viewport Desktop/768px/390px + audit Anti-Slop), panel **In-app Browser** (preset `localhost`, Ask AI, External), konfigurasi **`OPENAI_BASE_URL`** untuk OpenRouter/DeepSeek/Groq/LM Studio/vLLM, serta **Pin/Favorite Workspaces** di Project Switcher.
+- **Pengaturan Tampilan Menu Sidebar Kiri** (`src/studio/appearance.ts`, `src/studio.html`):
+  - Menambahkan kartu **Sidebar Navigation** di tab Appearance/Settings untuk menyembunyikan/menampilkan ikon menu di Activity Bar kiri dengan tombol **Reset Defaults**.
+
+### Diperbaiki
+- **Tema Studio Unslop & Sinkron Penuh ke Editor** (`src/studio.html`, `src/styles.css`, `src/studio/appearance.ts`, `src/studio/terminalHelpers.ts`, `tests/terminalHelpers.test.mjs`):
+  - Merombak 4 tema Studio menjadi palet gelap tenang (**Graphite**, **Evergreen**, **Midnight Ink**, **Warm Charcoal**) tanpa warna neon, serta menghubungkan seluruh permukaan Editor, Gutter, Selection, Caret, Terminal, Header, Sidebar, dan Footer ke variabel tema aktif secara live.
+- **Pembaruan Dokumentasi** (`README.md`, `docs/IDE_FEATURES_ROADMAP.md`, `docs/LICENSE_SYSTEM.md`):
+  - Memperbarui `README.md` agar mencerminkan seluruh fitur DarkDev Studio terbaru.
+
+---
+
 ## [0.1.7] - 2027-01-01
 
 ### Diperbaiki

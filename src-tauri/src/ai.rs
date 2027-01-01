@@ -519,7 +519,7 @@ async fn ask_openai(
 
     let client = reqwest::Client::new();
     let res = client
-        .post("https://api.openai.com/v1/chat/completions")
+        .post(openai_chat_completions_url())
         .bearer_auth(&api_key)
         .json(&body)
         .send()
@@ -699,6 +699,24 @@ fn build_gemini_body(
         },
         "contents": contents
     })
+}
+
+fn build_openai_chat_completions_url(base_url: Option<&str>) -> String {
+    let trimmed = base_url
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("https://api.openai.com/v1")
+        .trim_end_matches('/');
+    if trimmed.ends_with("/chat/completions") {
+        trimmed.to_string()
+    } else {
+        format!("{trimmed}/chat/completions")
+    }
+}
+
+fn openai_chat_completions_url() -> String {
+    let env_url = std::env::var("OPENAI_BASE_URL").ok();
+    build_openai_chat_completions_url(env_url.as_deref())
 }
 
 fn build_openai_body(
@@ -1012,7 +1030,7 @@ where
     body["stream"] = serde_json::json!(true);
 
     let res = reqwest::Client::new()
-        .post("https://api.openai.com/v1/chat/completions")
+        .post(openai_chat_completions_url())
         .bearer_auth(&api_key)
         .json(&body)
         .send()
