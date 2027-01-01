@@ -1,7 +1,7 @@
 use crate::agent::{self, SharedApprovalHub};
 use crate::ai::{self, LlmProvider};
 use crate::figcraft::{self, FigcraftArtifactsMeta};
-use crate::state::{EVENT_SQUAD_STREAM, EVENT_SQUAD_UPDATE};
+use crate::state::{EVENT_SQUAD_AVATAR_STATUS, EVENT_SQUAD_STREAM, EVENT_SQUAD_UPDATE};
 use crate::workspace;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -129,6 +129,17 @@ impl SquadRole {
             Self::Engineer => "Senior Engineer",
             Self::Reviewer => "Senior Security & Code Reviewer",
             Self::Qa => "Senior QA Engineer",
+        }
+    }
+
+    pub fn short_display_name(&self) -> &'static str {
+        match self {
+            Self::Pm => "Senior PM",
+            Self::UiUx => "Senior UI/UX",
+            Self::Architect => "Senior Architect",
+            Self::Engineer => "Senior Engineer",
+            Self::Reviewer => "Senior Reviewer",
+            Self::Qa => "Senior QA",
         }
     }
 
@@ -522,6 +533,41 @@ pub struct SquadAskResult {
     pub loop_limit_reached: bool,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SquadAvatarStatusPayload {
+    pub active: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role: Option<SquadRole>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role_label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_title: Option<String>,
+}
+
+pub fn emit_avatar_status(app: &AppHandle, role: Option<SquadRole>, session_title: Option<&str>) {
+    let payload = SquadAvatarStatusPayload {
+        active: role.is_some(),
+        role,
+        role_label: role.map(|r| r.short_display_name().to_string()),
+        session_title: session_title
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
+    };
+    let _ = app.emit_to("main", EVENT_SQUAD_AVATAR_STATUS, payload);
+}
+
+struct AvatarStatusGuard<'a> {
+    app: &'a AppHandle,
+}
+
+impl Drop for AvatarStatusGuard<'_> {
+    fn drop(&mut self) {
+        emit_avatar_status(self.app, None, None);
+    }
+}
+
 // ponytail: single stream channel carries ask/stage/handoff events
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -852,13 +898,30 @@ pub fn approve_stage(
         stage.updated_at = Some(now.clone());
     }
 
-    // Advance active_stage to the next non-skipped, non-approved role if any.
-    if let Some(next_role) = board
+    // Advance active_stage to the next role after the approved one. Prefer a stage that
+    // still needs work; otherwise move to the next non-skipped role in order so Approve &
+    // Continue always switches when a next stage exists (even in re-run/legacy sessions).
+    let next_role = board
         .stages
         .iter()
-        .find(|s| !matches!(s.status, StageStatus::Approved | StageStatus::Skipped))
-        .map(|s| s.role)
-    {
+        .find(|s| {
+            s.role.order() > role.order()
+                && !matches!(s.status, StageStatus::Approved | StageStatus::Skipped)
+        })
+        .or_else(|| {
+            board
+                .stages
+                .iter()
+                .find(|s| s.role.order() > role.order() && s.status != StageStatus::Skipped)
+        })
+        .or_else(|| {
+            board
+                .stages
+                .iter()
+                .find(|s| !matches!(s.status, StageStatus::Approved | StageStatus::Skipped))
+        })
+        .map(|s| s.role);
+    if let Some(next_role) = next_role {
         board.active_stage = next_role;
     }
     board.updated_at = now;
@@ -1605,6 +1668,19 @@ pub fn build_role_context_pack(
     ctx.push_str(role_system_prompt(role));
     ctx.push_str("\n\n");
 
+    // Critical instructions (user question, auto-handoff / HANDOFF rules) go first so they
+    // survive CLI prompt truncation on long sessions (e.g. large decisions.md history).
+    if let Some(extra) = extra_instruction.map(str::trim).filter(|s| !s.is_empty()) {
+        ctx.push_str(&format!("=== INSTRUKSI TAMBAHAN USER ===\n{extra}\n\n"));
+    }
+    let mention_source = match extra_instruction.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(extra) => format!("{}\n{extra}", board.brief),
+        None => board.brief.clone(),
+    };
+    if let Some(mentioned_ctx) = crate::workspace::build_mentioned_context(workspace, &mention_source) {
+        ctx.push_str(&mentioned_ctx);
+    }
+
     let active_skills = board
         .role_skills
         .get(role.as_str())
@@ -1622,10 +1698,21 @@ pub fn build_role_context_pack(
         board.title, board.brief
     ));
 
+    const MAX_DECISIONS_CONTEXT_CHARS: usize = 16_000;
     if let Some(decisions) = read_opt("decisions.md") {
         if decisions.lines().count() > 2 {
             ctx.push_str("=== DECISIONS LOG ===\n");
-            ctx.push_str(&decisions);
+            let char_count = decisions.chars().count();
+            if char_count > MAX_DECISIONS_CONTEXT_CHARS {
+                ctx.push_str("...(dipotong; menampilkan keputusan terbaru)\n");
+                let tail: String = decisions
+                    .chars()
+                    .skip(char_count - MAX_DECISIONS_CONTEXT_CHARS)
+                    .collect();
+                ctx.push_str(&tail);
+            } else {
+                ctx.push_str(&decisions);
+            }
             ctx.push_str("\n\n");
         }
     }
@@ -1659,6 +1746,41 @@ pub fn build_role_context_pack(
                             ctx.push_str("\n\n");
                         }
                     }
+                }
+            }
+            // When revising an existing UI/UX design in this session, inject current artifacts
+            // so the agent updates the existing project in place instead of creating a new one.
+            let existing_fc_path = dir.join(figcraft::FIGCRAFT_DESIGN_FILE);
+            if existing_fc_path.is_file() {
+                let summary = figcraft::summarize_figcraft_file_sync(
+                    &existing_fc_path,
+                    None,
+                    figcraft::MAX_FIGCRAFT_HANDOFF_CHARS,
+                );
+                ctx.push_str(&format!(
+                    "=== EXISTING FIGCRAFT PROJECT (REVISE IN PLACE) ===\n\
+                     This session ALREADY has a FigCraft project at `.darkdev/squad/{}/02_design.figcraft`.\n\
+                     When revising, you MUST edit/update this existing project in place — do NOT create a new FigCraft project or a separate file.\n",
+                    board.slug
+                ));
+                if !summary.is_empty() {
+                    ctx.push_str(&summary);
+                    ctx.push('\n');
+                }
+                ctx.push('\n');
+            }
+            if let Some(existing_spec) = read_opt("02_design_spec.md") {
+                ctx.push_str("=== EXISTING 02_design_spec.md (REVISE IN PLACE) ===\n");
+                ctx.push_str(&existing_spec.chars().take(4000).collect::<String>());
+                ctx.push_str("\n\n");
+            }
+            if let Some(existing_preview) = read_opt(DESIGN_PREVIEW_FILE) {
+                let summary =
+                    summarize_design_preview_for_handoff(&existing_preview, MAX_PREVIEW_HANDOFF_CHARS);
+                if !summary.is_empty() {
+                    ctx.push_str("=== EXISTING 02_design_preview.html SUMMARY (REVISE IN PLACE) ===\n");
+                    ctx.push_str(&summary);
+                    ctx.push_str("\n\n");
                 }
             }
             if board.ui_ux_engine == UiUxEngine::Figcraft {
@@ -1778,18 +1900,6 @@ pub fn build_role_context_pack(
         }
     }
 
-    if let Some(extra) = extra_instruction.map(str::trim).filter(|s| !s.is_empty()) {
-        ctx.push_str(&format!("\n=== INSTRUKSI TAMBAHAN USER ===\n{extra}\n"));
-    }
-
-    let mention_source = match extra_instruction.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(extra) => format!("{}\n{extra}", board.brief),
-        None => board.brief.clone(),
-    };
-    if let Some(mentioned_ctx) = crate::workspace::build_mentioned_context(workspace, &mention_source) {
-        ctx.push_str(&mentioned_ctx);
-    }
-
     Ok(ctx)
 }
 
@@ -1854,7 +1964,7 @@ fn invalidate_for_backward_handoff(
     }
 }
 
-/// Invalidates all non-skipped downstream stages when an already-approved stage is re-run.
+/// Invalidates all non-skipped downstream stages when an earlier stage is revisited or re-run.
 fn invalidate_downstream_stages(board: &mut SquadBoard, from_role: SquadRole, now: &str) {
     for stage in &mut board.stages {
         if stage.status == StageStatus::Skipped {
@@ -1873,6 +1983,29 @@ fn invalidate_downstream_stages(board: &mut SquadBoard, from_role: SquadRole, no
             stage.updated_at = Some(now.to_string());
         }
     }
+}
+
+/// Resets downstream stages (e.g. Architect..QA) back to Pending when an earlier role (e.g. @ui_ux)
+/// is tagged/prompted after the pipeline has already moved past it.
+fn reset_downstream_for_revisit(board: &mut SquadBoard, role: SquadRole, now: &str) -> bool {
+    let has_downstream_progress = board.stages.iter().any(|stage| {
+        stage.status != StageStatus::Skipped
+            && stage.role.order() > role.order()
+            && matches!(
+                stage.status,
+                StageStatus::Approved
+                    | StageStatus::WaitingApproval
+                    | StageStatus::ChangesRequested
+            )
+    });
+    let active_was_ahead = board.active_stage.order() > role.order();
+    if !has_downstream_progress && !active_was_ahead {
+        return false;
+    }
+    invalidate_downstream_stages(board, role, now);
+    board.active_stage = role;
+    board.updated_at = now.to_string();
+    true
 }
 
 /// Marks open issues reported by `reporter` as `resolved` after verification passes.
@@ -2021,6 +2154,9 @@ async fn execute_single_stage(
     };
 
     let _active_guard = ActiveStageGuard::enter(&board.slug, role);
+    approval_hub.set_context_label(Some(role.short_display_name().to_string()));
+    emit_avatar_status(app, Some(role), Some(&board.title));
+    invalidate_downstream_stages(board, role, &now);
     if let Some(stage) = board.stages.iter_mut().find(|s| s.role == role) {
         stage.status = StageStatus::Running;
         stage.verdict = None;
@@ -2500,6 +2636,7 @@ pub async fn run_stage(
 ) -> Result<SquadStageResult, String> {
     clear_cancel();
     let _approval_session = approval_hub.begin_multi_step_session(target_window);
+    let _avatar_guard = AvatarStatusGuard { app };
     let dir = session_dir(workspace, slug)?;
     let mut board = load_board(&dir)?;
 
@@ -2724,6 +2861,7 @@ pub async fn ask_role(
 ) -> Result<SquadAskResult, String> {
     clear_cancel();
     let _approval_session = approval_hub.begin_multi_step_session(target_window);
+    let _avatar_guard = AvatarStatusGuard { app };
     let q = question.trim();
     if q.is_empty() {
         return Err("Pertanyaan ke peran tidak boleh kosong.".to_string());
@@ -2738,6 +2876,13 @@ pub async fn ask_role(
 
     let resolved_ai = resolve_role_ai(&board, role)?;
     preflight_role_ai(role, &resolved_ai)?;
+    let ask_started_at = Utc::now().to_rfc3339();
+    if reset_downstream_for_revisit(&mut board, role, &ask_started_at) {
+        save_board(&dir, &board)?;
+        let _ = app.emit_to(target_window, EVENT_SQUAD_UPDATE, board.clone());
+    }
+    approval_hub.set_context_label(Some(role.short_display_name().to_string()));
+    emit_avatar_status(app, Some(role), Some(&board.title));
 
     let ctx = build_role_context_pack(workspace, &board, role, Some(&extra))?;
     let slug_owned = board.slug.clone();
@@ -3265,6 +3410,81 @@ mod tests {
     }
 
     #[test]
+    fn approve_stage_advances_when_downstream_already_approved() {
+        let ws = temp_workspace("approve-next-approved");
+        let board = create_session(
+            &ws,
+            "Approve Next",
+            "Brief",
+            SquadPreset::Full,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        .expect("create session");
+        let dir = session_dir(&ws, &board.slug).unwrap();
+        let mut legacy = board.clone();
+        for stage in &mut legacy.stages {
+            if stage.role != SquadRole::Pm {
+                stage.status = StageStatus::Approved;
+            } else {
+                stage.status = StageStatus::WaitingApproval;
+            }
+        }
+        save_board(&dir, &legacy).unwrap();
+
+        let updated = approve_stage(None, None, &ws, &board.slug, SquadRole::Pm).unwrap();
+        assert_eq!(updated.active_stage, SquadRole::UiUx);
+        assert_eq!(
+            updated
+                .stages
+                .iter()
+                .find(|s| s.role == SquadRole::Pm)
+                .unwrap()
+                .status,
+            StageStatus::Approved
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn context_pack_prioritizes_extra_instruction_and_caps_decisions() {
+        let ws = temp_workspace("ctx-extra-order");
+        let board = create_session(
+            &ws,
+            "Extra Order",
+            "Brief",
+            SquadPreset::Full,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        .expect("create session");
+        let dir = session_dir(&ws, &board.slug).unwrap();
+        let big_decisions = format!("intro\n\n{}\n## Latest decision marker", "x".repeat(40_000));
+        std::fs::write(dir.join("decisions.md"), &big_decisions).unwrap();
+
+        let ctx = build_role_context_pack(
+            &ws,
+            &board,
+            SquadRole::Pm,
+            Some("HANDOFF: @architect\nQuestion marker"),
+        )
+        .unwrap();
+        let extra_pos = ctx.find("Question marker").expect("extra instruction");
+        let decisions_pos = ctx.find("=== DECISIONS LOG ===").expect("decisions log");
+        assert!(extra_pos < decisions_pos);
+        assert!(ctx.contains("HANDOFF: @architect"));
+        assert!(ctx.contains("Latest decision marker"));
+        assert!(ctx.contains("dipotong; menampilkan keputusan terbaru"));
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
     fn reviewer_verdict_parser_uses_verdict_lines_only() {
         // Mentions CHANGES_REQUESTED in body prose, but actual VERDICT line is APPROVED
         let report_ok = "Semua temuan selesai. Tidak ada CHANGES_REQUESTED lagi.\n**VERDICT: APPROVED**";
@@ -3593,6 +3813,58 @@ mod tests {
         let rev = board.stages.iter().find(|s| s.role == SquadRole::Reviewer).unwrap();
         assert_eq!(rev.status, StageStatus::Pending);
         assert!(rev.verdict.is_none());
+
+        // Tagging/revisiting @ui_ux after pipeline reached QA must reset Architect..QA to Pending
+        let mut full_board = create_session(
+            &ws,
+            "Full Revisit Test",
+            "Uji reset status di belakang saat tag @ui_ux setelah QA",
+            SquadPreset::Full,
+            None,
+            None,
+            Some(HandoffMode::Auto),
+            None,
+            None,
+        )
+        .expect("create full session");
+        for stage in &mut full_board.stages {
+            stage.status = StageStatus::Approved;
+            if matches!(stage.role, SquadRole::Reviewer | SquadRole::Qa) {
+                stage.verdict = Some("PASS".to_string());
+            }
+        }
+        full_board.active_stage = SquadRole::Qa;
+
+        assert!(reset_downstream_for_revisit(
+            &mut full_board,
+            SquadRole::UiUx,
+            "2026-12-08T08:10:00Z"
+        ));
+        assert_eq!(full_board.active_stage, SquadRole::UiUx);
+        assert_eq!(
+            full_board.stages.iter().find(|s| s.role == SquadRole::Pm).unwrap().status,
+            StageStatus::Approved
+        );
+        assert_eq!(
+            full_board.stages.iter().find(|s| s.role == SquadRole::UiUx).unwrap().status,
+            StageStatus::Approved
+        );
+        for downstream in [
+            SquadRole::Architect,
+            SquadRole::Engineer,
+            SquadRole::Reviewer,
+            SquadRole::Qa,
+        ] {
+            let st = full_board.stages.iter().find(|s| s.role == downstream).unwrap();
+            assert_eq!(st.status, StageStatus::Pending, "downstream {downstream:?} must reset");
+            assert!(st.verdict.is_none(), "downstream {downstream:?} verdict must clear");
+        }
+        // Prompting the last stage (QA) when nothing is ahead must be a no-op
+        assert!(!reset_downstream_for_revisit(
+            &mut full_board,
+            SquadRole::Qa,
+            "2026-12-08T08:11:00Z"
+        ));
 
         // Record issues from Reviewer & QA, then resolve only Reviewer issues
         record_handoff_issue(

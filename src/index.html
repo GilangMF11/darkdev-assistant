@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="id">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -8,45 +8,66 @@
   </head>
   <body>
     <div id="app" class="relative flex h-full w-full flex-col items-center justify-center">
+      <!-- Silent Hours Badge (Top-Left) -->
+      <div
+        id="focus-badge"
+        title="Silent Hours"
+        class="hidden pointer-events-none absolute left-2 top-2 z-20 flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#19191b]/95 px-2 py-1 text-[11px] font-normal text-[#a1a1a6] shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+      >
+        <svg class="h-3.5 w-3.5 shrink-0 text-[#85858b]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+        </svg>
+        <span id="focus-badge-text" class="max-w-[112px] truncate tabular-nums">Silent Hours</span>
+      </div>
+
+      <!-- Squad Running Role HUD (Top-Right, compact single-line, click-through) -->
+      <div
+        id="squad-status-badge"
+        role="status"
+        aria-live="polite"
+        class="hidden pointer-events-none absolute right-2 top-2 z-20 flex h-6 max-w-[136px] items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#19191b]/90 px-2 shadow-[0_4px_12px_rgba(0,0,0,0.4)]"
+      >
+        <span
+          id="squad-status-dot"
+          class="h-1.5 w-1.5 shrink-0 rounded-full bg-[#4cc38a]"
+        ></span>
+        <span
+          id="squad-status-role"
+          class="truncate text-[11px] font-medium leading-none text-[#ededed]"
+        >
+          Senior UI/UX
+        </span>
+      </div>
+
       <!-- Speech Bubble (Response / Notification) -->
       <div
         id="speech-bubble"
         role="status"
-        title="Klik untuk menutup"
-        class="hidden absolute top-2 z-20 max-w-[304px] cursor-pointer rounded-2xl border border-cyan-400/60 bg-slate-950/90 px-3.5 py-2 text-center text-xs leading-relaxed text-cyan-50 shadow-lg shadow-cyan-500/20 backdrop-blur-md transition-opacity"
+        title="Click to dismiss"
+        class="hidden absolute top-12 z-30 max-w-[304px] cursor-pointer rounded-xl border border-white/[0.10] bg-[#141415]/95 px-3 py-2 text-center text-xs leading-relaxed text-[#ededed] shadow-[0_8px_24px_rgba(0,0,0,0.5)] transition-opacity duration-150"
       >
         <p id="speech-bubble-text" class="break-words"></p>
         <div
           id="speech-bubble-arrow"
-          class="absolute -bottom-1.5 left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 border-r border-b border-cyan-400/60 bg-slate-950/95"
+          class="absolute -bottom-1.5 left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 border-r border-b border-white/[0.10] bg-[#141415]"
         ></div>
       </div>
 
-      <!-- Silent Hours Badge -->
-      <div
-        id="focus-badge"
-        title="Silent Hours"
-        class="hidden absolute left-2 top-2 z-10 flex items-center gap-1 rounded-full border border-cyan-400/40 bg-slate-950/80 px-2 py-0.5 text-[10px] text-cyan-200 shadow-md shadow-cyan-500/20 backdrop-blur-md"
-      >
-        <span>🌙</span>
-        <span id="focus-badge-text" class="max-w-[120px] truncate">Silent Hours</span>
-      </div>
-
       <!-- Darkdev Character Canvas -->
-      <canvas id="darkdev-canvas" width="260" height="260" class="mt-8"></canvas>
+      <canvas id="darkdev-canvas" width="260" height="260" class="mt-4"></canvas>
 
       <!-- Agent Activity Indicator (from Antigravity hooks / MCP / Native Agent) -->
       <div
         id="activity-pill"
-        class="hidden absolute bottom-3 z-20 flex max-w-[308px] items-center gap-1.5 rounded-full border border-cyan-400/50 bg-slate-950/85 px-3 py-1 text-[10px] text-cyan-100 shadow-md shadow-cyan-500/20 backdrop-blur-md"
+        class="hidden absolute bottom-2 z-20 flex max-w-[312px] items-center gap-2 rounded-lg border border-white/[0.08] bg-[#19191b]/95 px-2.5 py-1 text-[11px] text-[#ededed] shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
       >
-        <span class="inline-block h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-cyan-400"></span>
-        <span id="activity-text" class="truncate"></span>
+        <span class="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[#4cc38a]"></span>
+        <span id="activity-text" class="truncate font-mono text-[11px] text-[#a1a1a6]"></span>
         <button
           id="agent-stop-btn"
           type="button"
-          title="Hentikan agent"
-          class="ml-1 shrink-0 rounded-full border border-rose-500/50 bg-rose-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-rose-200 hover:bg-rose-500/40"
+          title="Stop agent"
+          class="ml-1 shrink-0 rounded-md border border-white/[0.08] bg-[#232325] px-2 py-0.5 text-[11px] font-medium text-[#e5484d] transition-colors duration-150 hover:bg-[#2c2c2f]"
         >
           Stop
         </button>
@@ -55,13 +76,13 @@
       <!-- Quick Prompt Floating Input (Double-click / Cmd+Shift+D) -->
       <form
         id="quick-prompt-form"
-        class="hidden absolute bottom-2 z-30 flex w-[312px] items-center gap-1.5 rounded-xl border border-cyan-400/60 bg-slate-950/95 p-1.5 shadow-xl shadow-cyan-500/20 backdrop-blur-md"
+        class="hidden absolute bottom-2 z-30 flex w-[312px] items-center gap-1 rounded-xl border border-white/[0.10] bg-[#141415]/95 p-1 shadow-[0_12px_32px_rgba(0,0,0,0.55)]"
       >
         <button
           id="ptt-voice-btn"
           type="button"
-          title="Tahan untuk bicara (Push-to-Talk)"
-          class="shrink-0 rounded-lg border border-cyan-400/30 bg-slate-900 px-2 py-1 text-[11px] font-semibold text-cyan-300 transition hover:bg-cyan-500/20"
+          title="Hold to talk (Push-to-Talk)"
+          class="shrink-0 rounded-lg border border-white/[0.08] bg-[#19191b] px-2.5 py-1.5 text-xs font-medium text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
         >
           Mic
         </button>
@@ -69,32 +90,32 @@
           id="quick-prompt-input"
           type="text"
           autocomplete="off"
-          placeholder="Tanya Darkdev... (Enter)"
-          class="w-full bg-transparent px-1.5 py-1 text-xs text-cyan-50 placeholder-slate-400 outline-none"
+          placeholder="Ask Darkdev"
+          class="w-full bg-transparent px-2 py-1.5 text-xs text-[#ededed] placeholder-[#85858b] outline-none"
         />
         <button
           type="submit"
-          class="shrink-0 rounded-lg bg-cyan-500/20 px-2.5 py-1 text-[11px] font-semibold text-cyan-300 transition hover:bg-cyan-500/35"
+          class="shrink-0 rounded-lg bg-[#ededed] px-3 py-1.5 text-xs font-medium text-[#0f0f10] transition-colors duration-150 hover:bg-white"
         >
-          Kirim
+          Send
         </button>
       </form>
 
       <!-- Right-Click Context Menu -->
       <div
         id="context-menu"
-        class="hidden absolute z-30 w-[160px] max-h-[344px] overflow-y-auto rounded-xl border border-cyan-400/40 bg-slate-950/92 p-1.5 text-[11px] text-slate-100 shadow-lg shadow-cyan-500/15 backdrop-blur-md"
+        class="hidden absolute z-30 w-[168px] max-h-[344px] overflow-y-auto rounded-xl border border-white/[0.10] bg-[#141415]/95 p-1.5 text-xs text-[#ededed] shadow-[0_12px_32px_rgba(0,0,0,0.55)]"
       >
-        <div class="mb-1 flex items-center justify-between gap-1.5 px-1.5 py-0.5">
+        <div class="mb-1 flex items-center justify-between gap-2 px-2 py-1">
           <label
             for="pet-mode-select"
-            class="text-[10px] font-semibold uppercase tracking-wider text-cyan-400"
+            class="text-[11px] font-medium text-[#85858b]"
           >
             Mode
           </label>
           <select
             id="pet-mode-select"
-            class="w-[90px] cursor-pointer rounded-md border border-cyan-400/35 bg-slate-900/95 px-1.5 py-0.5 text-[11px] font-medium text-cyan-200 outline-none focus:border-cyan-400"
+            class="w-[92px] cursor-pointer rounded-md border border-white/[0.08] bg-[#19191b] px-2 py-1 text-[11px] font-medium text-[#ededed] outline-none focus:border-white/25"
           >
             <option value="idle">Idle</option>
             <option value="working">Working</option>
@@ -102,58 +123,90 @@
             <option value="sleep">Sleep</option>
           </select>
         </div>
-        <div class="my-1 border-t border-slate-700/80"></div>
+        <div class="mb-1 flex items-center justify-between gap-2 px-2 py-1">
+          <span class="text-[11px] font-medium text-[#85858b]">Size</span>
+          <div class="inline-flex h-6 items-center rounded-md border border-white/[0.08] bg-[#19191b]">
+            <button
+              id="pet-scale-down-btn"
+              type="button"
+              title="Smaller"
+              aria-label="Decrease avatar size"
+              class="flex h-full w-6 items-center justify-center rounded-l-md text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed] disabled:opacity-40"
+            >
+              −
+            </button>
+            <button
+              id="pet-scale-reset-btn"
+              type="button"
+              title="Reset size to 100%"
+              class="h-full border-x border-white/[0.08] px-1.5 font-mono text-[11px] tabular-nums text-[#ededed] transition-colors duration-150 hover:bg-[#232325]"
+            >
+              100%
+            </button>
+            <button
+              id="pet-scale-up-btn"
+              type="button"
+              title="Larger"
+              aria-label="Increase avatar size"
+              class="flex h-full w-6 items-center justify-center rounded-r-md text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed] disabled:opacity-40"
+            >
+              +
+            </button>
+          </div>
+        </div>
+        <div class="my-1 border-t border-white/[0.08]"></div>
         <button
           id="open-prompt-btn"
-          class="w-full rounded-md px-2 py-1 text-left text-slate-200 hover:bg-cyan-500/20"
+          class="w-full rounded-lg px-2 py-1.5 text-left text-[#ededed] transition-colors duration-150 hover:bg-[#232325]"
         >
           Quick Prompt
         </button>
         <button
           id="open-studio-btn"
-          class="w-full rounded-md px-2 py-1 text-left font-medium text-cyan-300 hover:bg-cyan-500/20"
+          class="w-full rounded-lg px-2 py-1.5 text-left font-medium text-[#ededed] transition-colors duration-150 hover:bg-[#232325]"
         >
           Darkdev Studio
         </button>
         <button
           id="test-voice-btn"
-          class="w-full rounded-md px-2 py-1 text-left text-slate-200 hover:bg-cyan-500/20"
+          class="w-full rounded-lg px-2 py-1.5 text-left text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
         >
           Test Cat Voice
         </button>
         <button
           id="open-settings-btn"
-          class="w-full rounded-md px-2 py-1 text-left text-slate-200 hover:bg-cyan-500/20"
+          class="w-full rounded-lg px-2 py-1.5 text-left text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
         >
-          Settings (AI &amp; Key)
+          AI Settings
         </button>
         <button
           id="check-updates-btn"
-          class="w-full rounded-md px-2 py-1 text-left text-emerald-300 hover:bg-emerald-500/20"
+          class="w-full rounded-lg px-2 py-1.5 text-left text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
         >
-          Cek Pembaruan...
+          Check for Updates
         </button>
         <button
           id="open-focus-btn"
-          class="w-full rounded-md px-2 py-1 text-left text-slate-200 hover:bg-cyan-500/20"
+          class="w-full rounded-lg px-2 py-1.5 text-left text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
         >
-          Focus &amp; Schedule...
+          Focus &amp; Schedule
         </button>
         <button
           id="clear-memory-btn"
-          class="w-full rounded-md px-2 py-1 text-left text-slate-200 hover:bg-cyan-500/20"
+          class="w-full rounded-lg px-2 py-1.5 text-left text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
         >
           Clear Chat Memory
         </button>
+        <div class="my-1 border-t border-white/[0.08]"></div>
         <button
           id="toggle-autonomous-btn"
-          class="w-full rounded-md px-2 py-1 text-left text-cyan-300 hover:bg-cyan-500/20"
+          class="w-full rounded-lg px-2 py-1.5 text-left text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
         >
           Auto Walk: OFF
         </button>
         <button
           id="toggle-silent-btn"
-          class="w-full rounded-md px-2 py-1 text-left text-cyan-300 hover:bg-cyan-500/20"
+          class="w-full rounded-lg px-2 py-1.5 text-left text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
         >
           Silent Mode: OFF
         </button>
@@ -162,29 +215,33 @@
       <!-- AI & API Key Settings Modal -->
       <form
         id="settings-panel"
-        class="hidden absolute inset-x-3 top-4 z-40 max-h-[330px] overflow-y-auto rounded-2xl border border-cyan-400/60 bg-slate-950/95 p-3 text-xs text-slate-100 shadow-2xl shadow-cyan-500/25 backdrop-blur-md"
+        class="hidden absolute inset-x-2 top-3 z-40 max-h-[336px] overflow-y-auto rounded-xl border border-white/[0.10] bg-[#141415]/95 p-3 text-xs text-[#ededed] shadow-[0_12px_32px_rgba(0,0,0,0.55)]"
       >
-        <div class="mb-2 flex items-center justify-between">
-          <span class="text-[11px] font-semibold uppercase tracking-wider text-cyan-400">
+        <div class="mb-3 flex items-center justify-between">
+          <span class="text-xs font-medium text-[#ededed]">
             Darkdev AI Settings
           </span>
           <button
             id="settings-close-btn"
             type="button"
-            class="rounded px-1.5 py-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+            aria-label="Close"
+            class="rounded-md p-1 text-[#85858b] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
           >
-            ✕
+            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 6 6 18" />
+              <path d="m6 6 12 12" />
+            </svg>
           </button>
         </div>
 
         <label class="mb-2 block">
-          <span class="mb-1 block text-[10px] text-slate-300">Gemini Model</span>
+          <span class="mb-1 block text-[11px] text-[#a1a1a6]">Gemini Model</span>
           <input
             id="setting-gemini-model"
             type="text"
             list="gemini-model-presets"
             placeholder="gemini-3.8-flash"
-            class="w-full rounded-lg border border-slate-700 bg-slate-900/90 px-2 py-1.5 text-xs text-cyan-50 outline-none focus:border-cyan-400"
+            class="w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 py-1.5 text-xs text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
           />
           <datalist id="gemini-model-presets">
             <option value="gemini-3.8-flash"></option>
@@ -194,14 +251,14 @@
         </label>
 
         <label class="mb-2 block">
-          <span class="mb-1 flex items-center justify-between text-[10px] text-slate-300">
+          <span class="mb-1 flex items-center justify-between text-[11px] text-[#a1a1a6]">
             <span>Gemini API Key</span>
             <button
               id="toggle-key-visibility"
               type="button"
-              class="text-[10px] text-cyan-400 hover:underline"
+              class="text-[11px] text-[#a1a1a6] transition-colors duration-150 hover:text-[#ededed]"
             >
-              Lihat
+              Show
             </button>
           </span>
           <input
@@ -209,257 +266,279 @@
             type="password"
             autocomplete="off"
             placeholder="AIzaSy..."
-            class="w-full rounded-lg border border-slate-700 bg-slate-900/90 px-2 py-1.5 text-xs text-cyan-50 outline-none focus:border-cyan-400"
+            class="w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 py-1.5 text-xs text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
           />
         </label>
 
         <label class="mb-2 block">
-          <span class="mb-1 block text-[10px] text-slate-300">OpenAI API Key (Opsional STT)</span>
+          <span class="mb-1 block text-[11px] text-[#a1a1a6]">OpenAI API Key (optional STT)</span>
           <input
             id="setting-openai-key"
             type="password"
             autocomplete="off"
             placeholder="sk-..."
-            class="w-full rounded-lg border border-slate-700 bg-slate-900/90 px-2 py-1.5 text-xs text-cyan-50 outline-none focus:border-cyan-400"
+            class="w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 py-1.5 text-xs text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
           />
         </label>
 
         <label class="mb-2 block">
-          <span class="mb-1 block text-[10px] text-slate-300">Voice TTS (macOS)</span>
+          <span class="mb-1 block text-[11px] text-[#a1a1a6]">Voice TTS (macOS)</span>
           <input
             id="setting-tts-voice"
             type="text"
             placeholder="Damayanti"
-            class="w-full rounded-lg border border-slate-700 bg-slate-900/90 px-2 py-1.5 text-xs text-cyan-50 outline-none focus:border-cyan-400"
+            class="w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 py-1.5 text-xs text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
           />
         </label>
 
-        <div class="mb-3 rounded-lg border border-slate-800 bg-slate-900/60 p-2">
-          <label class="flex items-center gap-2 text-[11px] text-slate-200">
+        <div class="mb-3 rounded-lg border border-white/[0.08] bg-[#19191b] p-2">
+          <label class="flex items-center gap-2 text-xs text-[#ededed]">
             <input
               id="setting-window-title-context"
               type="checkbox"
-              class="accent-cyan-400"
+              class="accent-[#ededed]"
             />
-            <span>Baca judul window aktif (Level 2)</span>
+            <span>Read active window title (Level 2)</span>
           </label>
-          <div class="mt-1 flex items-center justify-between gap-2 text-[10px] text-slate-400">
-            <span id="accessibility-status-text">Izin Accessibility: mengecek...</span>
+          <div class="mt-1 flex items-center justify-between gap-2 text-[11px] text-[#85858b]">
+            <span id="accessibility-status-text">Accessibility: checking</span>
             <button
               id="open-accessibility-btn"
               type="button"
-              class="hidden text-cyan-400 hover:underline"
+              class="hidden text-[#ededed] hover:underline"
             >
-              Buka Settings
+              Open Settings
             </button>
           </div>
-          <label class="mt-2 flex items-center gap-2 border-t border-slate-800 pt-2 text-[11px] text-slate-200">
+          <label class="mt-2 flex items-center gap-2 border-t border-white/[0.08] pt-2 text-xs text-[#ededed]">
             <input
               id="setting-deep-app-context"
               type="checkbox"
-              class="accent-cyan-400"
+              class="accent-[#ededed]"
             />
-            <span>Baca URL tab &amp; lagu aktif (Level 3)</span>
+            <span>Read active tab URL &amp; media (Level 3)</span>
           </label>
-          <p class="mt-0.5 text-[10px] text-slate-400">
-            On-demand saat chat AI (butuh izin Automation per-app).
+          <p class="mt-1 text-[11px] text-[#85858b]">
+            On-demand during AI chat (requires per-app Automation permission)
           </p>
-          <label class="mt-2 flex items-center gap-2 border-t border-slate-800 pt-2 text-[11px] text-slate-200">
+          <label class="mt-2 flex items-center gap-2 border-t border-white/[0.08] pt-2 text-xs text-[#ededed]">
             <input
               id="setting-screen-vision"
               type="checkbox"
-              class="accent-cyan-400"
+              class="accent-[#ededed]"
             />
             <span>Screen Vision on-demand (Level 4)</span>
           </label>
-          <div class="mt-0.5 flex items-center justify-between gap-2 text-[10px] text-slate-400">
-            <span id="screen-recording-status-text">Izin Screen Recording: mengecek...</span>
+          <div class="mt-1 flex items-center justify-between gap-2 text-[11px] text-[#85858b]">
+            <span id="screen-recording-status-text">Screen Recording: checking</span>
             <button
               id="open-screen-recording-btn"
               type="button"
-              class="hidden text-cyan-400 hover:underline"
+              class="hidden text-[#ededed] hover:underline"
             >
-              Buka Settings
+              Open Settings
             </button>
           </div>
-          <p class="mt-0.5 text-[10px] text-slate-500">
-            Gunakan perintah "lihat layar ..." atau "cek error ini".
+          <p class="mt-1 text-[11px] text-[#85858b]">
+            Use commands like "look at screen" or "check this error"
           </p>
-          <label class="mt-2 flex items-center gap-2 border-t border-slate-800 pt-2 text-[11px] font-semibold text-cyan-300">
+          <label class="mt-2 flex items-center gap-2 border-t border-white/[0.08] pt-2 text-xs font-medium text-[#ededed]">
             <input
               id="setting-agent-mode"
               type="checkbox"
-              class="accent-cyan-400"
+              class="accent-[#ededed]"
             />
-            <span>Native Agent Mode (File &amp; Terminal)</span>
+            <span>Native Agent Mode (Files &amp; Terminal)</span>
           </label>
-          <label class="mt-1.5 block">
-            <span class="mb-0.5 block text-[10px] text-slate-400">Workspace Root</span>
+          <label class="mt-2 block">
+            <span class="mb-1 block text-[11px] text-[#a1a1a6]">Workspace Root</span>
             <input
               id="setting-workspace-root"
               type="text"
               placeholder="/path/to/project"
-              class="w-full rounded-lg border border-slate-700 bg-slate-900/90 px-2 py-1 text-[11px] text-cyan-50 outline-none focus:border-cyan-400"
+              class="w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 py-1.5 text-xs text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
             />
           </label>
         </div>
 
-        <div class="flex items-center justify-between gap-1.5">
+        <div class="flex items-center justify-between gap-2">
           <button
             id="settings-check-updates-btn"
             type="button"
-            class="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/30"
+            class="rounded-lg border border-white/[0.08] bg-[#19191b] px-2.5 py-1.5 text-xs font-medium text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
           >
-            Cek Update
+            Check updates
           </button>
-          <div class="flex items-center gap-1.5">
+          <div class="flex items-center gap-2">
             <button
               id="settings-cancel-btn"
               type="button"
-              class="rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-slate-800"
+              class="rounded-lg border border-white/[0.08] bg-[#19191b] px-2.5 py-1.5 text-xs text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
             >
-              Batal
+              Cancel
             </button>
             <button
               type="submit"
-              class="rounded-lg bg-cyan-500/25 px-3 py-1 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/40"
+              class="rounded-lg bg-[#ededed] px-3 py-1.5 text-xs font-medium text-[#0f0f10] transition-colors duration-150 hover:bg-white"
             >
-              Simpan
+              Save
             </button>
           </div>
         </div>
       </form>
 
-      <!-- Agent Tool Approval Modal -->
+      <!-- Agent & Squad Tool Approval Modal -->
       <div
         id="approval-panel"
-        class="hidden absolute inset-x-3 top-6 z-50 rounded-2xl border border-amber-400/70 bg-slate-950/95 p-3 text-xs text-slate-100 shadow-2xl shadow-amber-500/25 backdrop-blur-md"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="approval-title"
+        class="hidden absolute inset-x-2 top-12 z-50 rounded-xl border border-white/[0.10] bg-[#141415]/95 p-3 text-xs text-[#ededed] shadow-[0_12px_32px_rgba(0,0,0,0.6)]"
       >
-        <div class="mb-1.5 flex items-center justify-between">
-          <span class="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
-            Izin Eksekusi Agent
-          </span>
+        <div class="mb-2 flex items-center justify-between gap-2">
+          <div class="flex min-w-0 items-center gap-2">
+            <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-[#e5a93c]"></span>
+            <span
+              id="approval-title"
+              class="truncate text-xs font-medium text-[#ededed]"
+            >
+              Agent permission
+            </span>
+          </div>
           <span
             id="approval-tool-badge"
-            class="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] text-amber-200"
+            class="shrink-0 rounded-md border border-white/[0.08] bg-[#19191b] px-2 py-0.5 font-mono text-[11px] text-[#a1a1a6]"
           >
             run_command
           </span>
         </div>
-        <p id="approval-summary" class="mb-1.5 text-[11px] font-medium text-slate-200"></p>
+        <p id="approval-summary" class="mb-2 text-xs leading-snug text-[#a1a1a6]"></p>
         <pre
           id="approval-detail"
-          class="mb-3 max-h-28 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-slate-800 bg-slate-900/90 p-2 font-mono text-[10px] text-cyan-100"
+          class="mb-3 max-h-28 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-white/[0.08] bg-[#0f0f10] p-2 font-mono text-[11px] leading-relaxed text-[#ededed]"
         ></pre>
-        <div class="flex items-center justify-end gap-1.5">
+        <div class="flex items-center justify-between gap-2">
           <button
             id="approval-deny-btn"
             type="button"
-            class="rounded-lg border border-rose-500/50 bg-rose-500/15 px-3 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/30"
+            class="rounded-lg border border-white/[0.08] bg-[#19191b] px-3 py-1.5 text-xs font-medium text-[#e5484d] transition-colors duration-150 hover:bg-[#232325] active:scale-[0.98]"
           >
-            Tolak
+            Deny
           </button>
-          <button
-            id="approval-allow-btn"
-            type="button"
-            class="rounded-lg bg-emerald-500/25 px-3 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/40"
-          >
-            Izinkan
-          </button>
+          <div class="flex items-center gap-1.5">
+            <button
+              id="approval-allow-all-btn"
+              type="button"
+              class="rounded-lg border border-white/[0.08] bg-[#232325] px-2.5 py-1.5 text-xs font-medium text-[#ededed] transition-colors duration-150 hover:bg-[#2c2c2f] active:scale-[0.98]"
+            >
+              Allow session
+            </button>
+            <button
+              id="approval-allow-btn"
+              type="button"
+              class="rounded-lg bg-[#ededed] px-3 py-1.5 text-xs font-medium text-[#0f0f10] transition-colors duration-150 hover:bg-white active:scale-[0.98]"
+            >
+              Allow
+            </button>
+          </div>
         </div>
       </div>
 
       <!-- Focus & Schedule Modal -->
       <form
         id="focus-panel"
-        class="hidden absolute inset-x-3 top-6 z-40 rounded-2xl border border-cyan-400/60 bg-slate-950/95 p-3 text-xs text-slate-100 shadow-2xl shadow-cyan-500/25 backdrop-blur-md"
+        class="hidden absolute inset-x-2 top-6 z-40 rounded-xl border border-white/[0.10] bg-[#141415]/95 p-3 text-xs text-[#ededed] shadow-[0_12px_32px_rgba(0,0,0,0.55)]"
       >
-        <div class="mb-2 flex items-center justify-between">
-          <span class="text-[11px] font-semibold uppercase tracking-wider text-cyan-400">
+        <div class="mb-3 flex items-center justify-between">
+          <span class="text-xs font-medium text-[#ededed]">
             Focus &amp; Schedule
           </span>
           <button
             id="focus-close-btn"
             type="button"
-            class="rounded px-1.5 py-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+            aria-label="Close"
+            class="rounded-md p-1 text-[#85858b] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
           >
-            ✕
+            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 6 6 18" />
+              <path d="m6 6 12 12" />
+            </svg>
           </button>
         </div>
 
         <p
           id="focus-status-text"
-          class="mb-2 rounded-lg border border-slate-700 bg-slate-900/70 px-2 py-1 text-[10px] text-slate-300"
+          class="mb-2 rounded-lg border border-white/[0.08] bg-[#19191b] px-2.5 py-1.5 text-[11px] text-[#a1a1a6] tabular-nums"
         >
-          Silent Hours: nonaktif
+          Silent Hours: off
         </p>
 
-        <label class="mb-2 flex items-center gap-2">
-          <input id="focus-silent-enabled" type="checkbox" class="accent-cyan-400" />
-          <span>Silent Hours otomatis</span>
+        <label class="mb-2 flex items-center gap-2 text-xs text-[#ededed]">
+          <input id="focus-silent-enabled" type="checkbox" class="accent-[#ededed]" />
+          <span>Automatic Silent Hours</span>
         </label>
 
         <div class="mb-2 grid grid-cols-2 gap-2">
           <label class="block">
-            <span class="mb-1 block text-[10px] text-slate-300">Mulai</span>
+            <span class="mb-1 block text-[11px] text-[#a1a1a6]">Start</span>
             <input
               id="focus-start"
               type="time"
               value="22:00"
-              class="w-full rounded-lg border border-slate-700 bg-slate-900/90 px-2 py-1.5 text-xs text-cyan-50 outline-none focus:border-cyan-400"
+              class="w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 py-1.5 text-xs text-[#ededed] tabular-nums outline-none focus:border-white/25"
             />
           </label>
           <label class="block">
-            <span class="mb-1 block text-[10px] text-slate-300">Selesai</span>
+            <span class="mb-1 block text-[11px] text-[#a1a1a6]">End</span>
             <input
               id="focus-end"
               type="time"
               value="08:00"
-              class="w-full rounded-lg border border-slate-700 bg-slate-900/90 px-2 py-1.5 text-xs text-cyan-50 outline-none focus:border-cyan-400"
+              class="w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 py-1.5 text-xs text-[#ededed] tabular-nums outline-none focus:border-white/25"
             />
           </label>
         </div>
 
         <div class="mb-2">
-          <span class="mb-1 block text-[10px] text-slate-300">Hari aktif</span>
-          <div class="flex flex-wrap gap-x-2 gap-y-1 text-[10px] text-slate-200">
-            <label class="flex items-center gap-1"><input type="checkbox" name="focus-day" value="0" class="accent-cyan-400" />Sen</label>
-            <label class="flex items-center gap-1"><input type="checkbox" name="focus-day" value="1" class="accent-cyan-400" />Sel</label>
-            <label class="flex items-center gap-1"><input type="checkbox" name="focus-day" value="2" class="accent-cyan-400" />Rab</label>
-            <label class="flex items-center gap-1"><input type="checkbox" name="focus-day" value="3" class="accent-cyan-400" />Kam</label>
-            <label class="flex items-center gap-1"><input type="checkbox" name="focus-day" value="4" class="accent-cyan-400" />Jum</label>
-            <label class="flex items-center gap-1"><input type="checkbox" name="focus-day" value="5" class="accent-cyan-400" />Sab</label>
-            <label class="flex items-center gap-1"><input type="checkbox" name="focus-day" value="6" class="accent-cyan-400" />Min</label>
+          <span class="mb-1 block text-[11px] text-[#a1a1a6]">Active days</span>
+          <div class="flex flex-wrap gap-x-2 gap-y-1 text-[11px] text-[#ededed]">
+            <label class="flex items-center gap-1"><input type="checkbox" name="focus-day" value="0" class="accent-[#ededed]" />Mon</label>
+            <label class="flex items-center gap-1"><input type="checkbox" name="focus-day" value="1" class="accent-[#ededed]" />Tue</label>
+            <label class="flex items-center gap-1"><input type="checkbox" name="focus-day" value="2" class="accent-[#ededed]" />Wed</label>
+            <label class="flex items-center gap-1"><input type="checkbox" name="focus-day" value="3" class="accent-[#ededed]" />Thu</label>
+            <label class="flex items-center gap-1"><input type="checkbox" name="focus-day" value="4" class="accent-[#ededed]" />Fri</label>
+            <label class="flex items-center gap-1"><input type="checkbox" name="focus-day" value="5" class="accent-[#ededed]" />Sat</label>
+            <label class="flex items-center gap-1"><input type="checkbox" name="focus-day" value="6" class="accent-[#ededed]" />Sun</label>
           </div>
         </div>
 
-        <label class="mb-3 flex items-center gap-2">
-          <input id="focus-allow-finish" type="checkbox" class="accent-cyan-400" />
-          <span>Izinkan finish.wav saat Silent Hours</span>
+        <label class="mb-3 flex items-center gap-2 text-xs text-[#ededed]">
+          <input id="focus-allow-finish" type="checkbox" class="accent-[#ededed]" />
+          <span>Allow finish.wav during Silent Hours</span>
         </label>
 
-        <div class="flex items-center justify-between gap-1.5">
+        <div class="flex items-center justify-between gap-2">
           <div class="flex gap-1.5">
             <button
               id="focus-snooze-btn"
               type="button"
-              class="rounded-lg border border-slate-700 px-2 py-1 text-[10px] text-slate-300 hover:bg-slate-800"
+              class="rounded-lg border border-white/[0.08] bg-[#19191b] px-2 py-1 text-[11px] text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
             >
-              Snooze 1j
+              Snooze 1h
             </button>
             <button
               id="focus-skip-btn"
               type="button"
-              class="rounded-lg border border-slate-700 px-2 py-1 text-[10px] text-slate-300 hover:bg-slate-800"
+              class="rounded-lg border border-white/[0.08] bg-[#19191b] px-2 py-1 text-[11px] text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
             >
-              Skip malam ini
+              Skip tonight
             </button>
           </div>
           <button
             type="submit"
-            class="rounded-lg bg-cyan-500/25 px-3 py-1 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/40"
+            class="rounded-lg bg-[#ededed] px-3 py-1.5 text-xs font-medium text-[#0f0f10] transition-colors duration-150 hover:bg-white"
           >
-            Simpan
+            Save
           </button>
         </div>
       </form>

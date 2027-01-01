@@ -52,7 +52,7 @@ pub fn setup_tray(
     let open_studio = MenuItem::with_id(
         app,
         ID_OPEN_STUDIO,
-        "Open Darkdev Studio...",
+        "Open Darkdev Studio",
         true,
         None::<&str>,
     )?;
@@ -119,14 +119,14 @@ pub fn setup_tray(
     let open_settings = MenuItem::with_id(
         app,
         ID_OPEN_SETTINGS,
-        "Settings (AI & API Key)...",
+        "AI Settings",
         true,
         None::<&str>,
     )?;
     let check_updates = MenuItem::with_id(
         app,
         ID_CHECK_UPDATES,
-        "Cek Pembaruan...",
+        "Check for Updates",
         true,
         None::<&str>,
     )?;
@@ -247,7 +247,7 @@ pub fn setup_tray(
                     let _ = app.emit(
                         EVENT_CHAT_RESPONSE,
                         ChatResponsePayload {
-                            text: "Memori chat dibersihkan.".to_string(),
+                            text: "Chat memory cleared".to_string(),
                             duration_ms: 3000,
                         },
                     );
@@ -318,12 +318,12 @@ pub fn setup_tray(
         if let Ok(snap) = serde_json::from_str::<UpdaterStatusSnapshot>(event.payload()) {
             let label = match snap.state {
                 UpdaterState::Available => match snap.latest_version {
-                    Some(v) => format!("Update Tersedia (v{v})"),
-                    None => "Update Tersedia!".to_string(),
+                    Some(v) => format!("Update Available (v{v})"),
+                    None => "Update Available".to_string(),
                 },
-                UpdaterState::ReadyToRestart => "Restart untuk Update...".to_string(),
-                UpdaterState::Downloading => "Mengunduh Pembaruan...".to_string(),
-                _ => "Cek Pembaruan...".to_string(),
+                UpdaterState::ReadyToRestart => "Restart to Update".to_string(),
+                UpdaterState::Downloading => "Downloading Update".to_string(),
+                _ => "Check for Updates".to_string(),
             };
             let _ = check_updates_for_event.set_text(label);
         }

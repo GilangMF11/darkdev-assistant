@@ -7,19 +7,21 @@ import {
   AgyModelInfo,
   AiConfig,
   ApprovalRequestPayload,
+  ApprovalResolvedPayload,
   ChatStreamPayload,
   CommandCodeAuthStatus,
   CommandCodeModelInfo,
   CopilotAuthStatus,
   EVENT_ACTIVITY_CHANGED,
   EVENT_AGENT_APPROVAL,
+  EVENT_AGENT_APPROVAL_RESOLVED,
   EVENT_AGENT_LOG,
   EVENT_CHAT_STREAM,
   StudioChatMessage,
   WorkspaceEntry,
 } from "../types";
 import { reloadOpenTabsFromDisk } from "./editor";
-import { openApprovalModal, openConfirmModal, openPromptModal } from "./modals";
+import { dismissActiveModal, openApprovalModal, openConfirmModal, openPromptModal } from "./modals";
 import { escapeHtml, showToast, studioState } from "./state";
 import { applyWorkspaceSwitch, refreshWorkspace } from "./workspace";
 
@@ -937,19 +939,50 @@ export async function setupChatEvents(): Promise<void> {
   // Allow approving/denying Native Agent mutating tools directly inside Studio
   // ponytail: serial FIFO promise chain so concurrent approval events never auto-cancel each other
   let approvalQueue: Promise<void> = Promise.resolve();
+  let activeApprovalId: string | null = null;
+  let dismissedRemotelyId: string | null = null;
+  const resolvedApprovalIds = new Set<string>();
+
+  await listen<ApprovalResolvedPayload>(EVENT_AGENT_APPROVAL_RESOLVED, (event) => {
+    const resolvedId = event.payload.id;
+    if (resolvedId === "*") {
+      if (activeApprovalId) {
+        dismissedRemotelyId = activeApprovalId;
+        dismissActiveModal();
+      }
+      return;
+    }
+    resolvedApprovalIds.add(resolvedId);
+    if (activeApprovalId === resolvedId) {
+      dismissedRemotelyId = resolvedId;
+      dismissActiveModal();
+    }
+  });
+
   await listen<ApprovalRequestPayload>(EVENT_AGENT_APPROVAL, (event) => {
     const req = event.payload;
     if (req.targetWindow && req.targetWindow !== studioState.currentWindowLabel) {
       return;
     }
     approvalQueue = approvalQueue.then(async () => {
+      if (resolvedApprovalIds.delete(req.id)) {
+        return;
+      }
+      activeApprovalId = req.id;
       const isDiff = req.tool === "edit_file" || req.tool === "write_file";
       const isHighRisk = req.tool === "run_command" || req.tool === "browser_run_js";
+      const titlePrefix = req.contextLabel ? `${req.contextLabel} · ` : "";
       const { approved, allowAllSession } = await openApprovalModal(
-        `Izin Agent (${req.tool})`,
+        `${titlePrefix}Izin Agent (${req.tool})`,
         req.detail,
         { summary: req.summary, isDiff, isHighRisk }
       );
+      const wasRemote = dismissedRemotelyId === req.id;
+      if (activeApprovalId === req.id) activeApprovalId = null;
+      if (wasRemote) {
+        dismissedRemotelyId = null;
+        return;
+      }
       try {
         await invoke("agent_respond_approval", { id: req.id, approved, allowAllSession });
       } catch {

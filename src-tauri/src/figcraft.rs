@@ -4,7 +4,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 
@@ -508,8 +508,13 @@ pub async fn run_and_export_figcraft(
 
     let tmp_script = session_dir.join(".figcraft_script.tmp.json");
     let design_out = session_dir.join(FIGCRAFT_DESIGN_FILE);
+    let backup_path = session_dir.join(".figcraft_backup.tmp");
+    let had_existing = design_out.is_file();
+    if had_existing {
+        let _ = std::fs::copy(&design_out, &backup_path);
+    }
     std::fs::write(&tmp_script, script_json)
-        .map_err(|err| format!("Gagal menulis skrip sementara FigCraft: {err}"))?;
+        .map_err(|err| format!("Failed to write temporary FigCraft script: {err}"))?;
 
     let tmp_str = tmp_script.to_string_lossy().to_string();
     let out_str = design_out.to_string_lossy().to_string();
@@ -519,7 +524,13 @@ pub async fn run_and_export_figcraft(
     )
     .await;
     let _ = std::fs::remove_file(&tmp_script);
-    run_res?;
+    if let Err(err) = run_res {
+        if had_existing && backup_path.is_file() {
+            let _ = std::fs::rename(&backup_path, &design_out);
+        }
+        return Err(err);
+    }
+    let _ = std::fs::remove_file(&backup_path);
 
     let meta = std::fs::metadata(&design_out)
         .map_err(|_| "figcraft-cli tidak menghasilkan file 02_design.figcraft.".to_string())?;
@@ -698,19 +709,38 @@ pub fn load_figcraft_artifacts(
     )
 }
 
+static LAST_OPENED_FIGCRAFT: OnceLock<Mutex<Option<PathBuf>>> = OnceLock::new();
+
+fn last_opened_figcraft() -> &'static Mutex<Option<PathBuf>> {
+    LAST_OPENED_FIGCRAFT.get_or_init(|| Mutex::new(None))
+}
+
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn strip_windows_verbatim_prefix(path: &Path) -> PathBuf {
+    let raw = path.to_string_lossy();
+    if let Some(stripped) = raw.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{stripped}"));
+    }
+    if let Some(stripped) = raw.strip_prefix(r"\\?\") {
+        return PathBuf::from(stripped);
+    }
+    path.to_path_buf()
+}
+
 /// Validates that a `.figcraft` artifact resides inside `workspace` (no symlink escape)
-/// and opens it using the OS native handler without shell interpolation (AC-7).
+/// and opens it using the OS native handler without shell interpolation (AC-7),
+/// reusing any running FigCraft instance instead of spawning duplicate windows.
 pub fn open_figcraft_with_os(workspace: &Path, rel_path: &str) -> Result<(), String> {
     let resolved = crate::agent::resolve_workspace_path(workspace, rel_path)?;
     let canonical_ws = std::fs::canonicalize(workspace)
-        .map_err(|err| format!("Workspace tidak dapat diakses: {err}"))?;
+        .map_err(|err| format!("Workspace not accessible: {err}"))?;
     let canonical_target = std::fs::canonicalize(&resolved)
-        .map_err(|_| "File 02_design.figcraft tidak ditemukan di sesi ini.".to_string())?;
+        .map_err(|_| "File 02_design.figcraft not found in this session.".to_string())?;
     if !canonical_target.starts_with(&canonical_ws) {
-        return Err("Akses ditolak: file .figcraft mengarah ke luar workspace.".to_string());
+        return Err("Access denied: .figcraft file points outside workspace.".to_string());
     }
     if !canonical_target.is_file() {
-        return Err("File 02_design.figcraft tidak ditemukan di sesi ini.".to_string());
+        return Err("File 02_design.figcraft not found in this session.".to_string());
     }
     let is_figcraft = canonical_target
         .extension()
@@ -718,8 +748,14 @@ pub fn open_figcraft_with_os(workspace: &Path, rel_path: &str) -> Result<(), Str
         .map(|e| e.eq_ignore_ascii_case("figcraft"))
         .unwrap_or(false);
     if !is_figcraft {
-        return Err("Hanya file berekstensi .figcraft yang dapat dibuka.".to_string());
+        return Err("Only .figcraft files can be opened.".to_string());
     }
+
+    let same_as_last = last_opened_figcraft()
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .is_some_and(|prev| prev == canonical_target);
 
     #[cfg(target_os = "macos")]
     {
@@ -733,26 +769,46 @@ pub fn open_figcraft_with_os(workspace: &Path, rel_path: &str) -> Result<(), Str
             candidates.push(user_apps.join("FigCraft Nightly.app"));
         }
 
+        let target_str = canonical_target.to_string_lossy().to_string();
+        let figcraft_running = std::process::Command::new("pgrep")
+            .args(["-i", "-f", "FigCraft"])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        let already_open_with_target = figcraft_running
+            && (same_as_last
+                || std::process::Command::new("pgrep")
+                    .args(["-f", &target_str])
+                    .output()
+                    .map(|o| o.status.success())
+                    .unwrap_or(false));
+
         let mut cmd = std::process::Command::new("open");
         if let Some(app_bundle) = candidates.into_iter().find(|p| p.exists()) {
-            // FigCraft Nightly's Info.plist does not register .figcraft document types,
-            // so pass the file via --args (with -n so macOS forwards --args even if already running).
-            cmd.arg("-n")
-                .arg("-a")
-                .arg(app_bundle)
-                .arg("--args")
-                .arg(&canonical_target);
+            if already_open_with_target {
+                // Focus the existing FigCraft window instead of spawning a duplicate instance
+                cmd.arg("-a").arg(app_bundle);
+            } else if figcraft_running {
+                // Reuse the running FigCraft instance for the requested file (no `-n`)
+                cmd.arg("-a").arg(app_bundle).arg(&canonical_target);
+            } else {
+                // Cold launch: pass file via --args without `-n`
+                cmd.arg("-a")
+                    .arg(app_bundle)
+                    .arg("--args")
+                    .arg(&canonical_target);
+            }
         } else {
             cmd.arg(&canonical_target);
         }
 
         let output = cmd
             .output()
-            .map_err(|err| format!("Gagal membuka file .figcraft di macOS: {err}"))?;
+            .map_err(|err| format!("Failed to open .figcraft file on macOS: {err}"))?;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
             return Err(format!(
-                "Gagal membuka file .figcraft di macOS: {}",
+                "Failed to open .figcraft file on macOS: {}",
                 if stderr.is_empty() {
                     format!("exit status {}", output.status)
                 } else {
@@ -760,26 +816,39 @@ pub fn open_figcraft_with_os(workspace: &Path, rel_path: &str) -> Result<(), Str
                 }
             ));
         }
+        if let Ok(mut guard) = last_opened_figcraft().lock() {
+            *guard = Some(canonical_target);
+        }
         Ok(())
     }
 
     #[cfg(target_os = "windows")]
     {
-        // Avoid `cmd /C start` shell interpolation; invoke rundll32 FileProtocolHandler directly.
+        let _ = same_as_last;
+        let clean_target = strip_windows_verbatim_prefix(&canonical_target);
+        // Avoid `cmd /C start` shell interpolation; invoke rundll32 FileProtocolHandler directly
+        // with a standard drive path (without `\\?\` verbatim prefix).
         let mut cmd = std::process::Command::new("rundll32");
-        cmd.arg("url.dll,FileProtocolHandler").arg(&canonical_target);
+        cmd.arg("url.dll,FileProtocolHandler").arg(&clean_target);
         crate::platform::hide_console_window(&mut cmd)
             .spawn()
-            .map_err(|err| format!("Gagal membuka file .figcraft di Windows: {err}"))?;
+            .map_err(|err| format!("Failed to open .figcraft file on Windows: {err}"))?;
+        if let Ok(mut guard) = last_opened_figcraft().lock() {
+            *guard = Some(canonical_target);
+        }
         Ok(())
     }
 
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
+        let _ = same_as_last;
         std::process::Command::new("xdg-open")
             .arg(&canonical_target)
             .spawn()
-            .map_err(|err| format!("Gagal membuka file .figcraft di Linux: {err}"))?;
+            .map_err(|err| format!("Failed to open .figcraft file on Linux: {err}"))?;
+        if let Ok(mut guard) = last_opened_figcraft().lock() {
+            *guard = Some(canonical_target);
+        }
         Ok(())
     }
 }
@@ -1145,5 +1214,21 @@ mod tests {
         assert!(!content.is_empty());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn strip_windows_verbatim_prefix_handles_drive_and_unc_paths() {
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new(r"\\?\C:\Users\dev\02_design.figcraft")),
+            PathBuf::from(r"C:\Users\dev\02_design.figcraft")
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new(r"\\?\UNC\server\share\design.figcraft")),
+            PathBuf::from(r"\\server\share\design.figcraft")
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new("/Users/dev/02_design.figcraft")),
+            PathBuf::from("/Users/dev/02_design.figcraft")
+        );
     }
 }

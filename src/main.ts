@@ -5,6 +5,7 @@ import { LOGICAL_SIZE, SpriteAnimator } from "./spriteAnimator";
 import {
   EVENT_ACTIVITY_CHANGED,
   EVENT_AGENT_APPROVAL,
+  EVENT_AGENT_APPROVAL_RESOLVED,
   EVENT_AGENT_RESULT,
   EVENT_ATTENTION,
   EVENT_AUDIO_AMPLITUDE,
@@ -13,12 +14,14 @@ import {
   EVENT_FOCUS_STATUS,
   EVENT_OPEN_SETTINGS,
   EVENT_SETTINGS_CHANGED,
+  EVENT_SQUAD_AVATAR_STATUS,
   EVENT_STATE_CHANGED,
   EVENT_TOGGLE_PROMPT,
   type ActivityChangedPayload,
   type AgentResultPayload,
   type AiConfig,
   type ApprovalRequestPayload,
+  type ApprovalResolvedPayload,
   type AttentionPayload,
   type AudioAmplitudePayload,
   type ChatResponsePayload,
@@ -27,6 +30,7 @@ import {
   type FocusStatus,
   type PetSettings,
   type PetState,
+  type SquadAvatarStatusPayload,
   type StateChangedPayload,
 } from "./types";
 
@@ -42,6 +46,7 @@ let currentSettings: PetSettings = {
   studioTheme: "cyber-cyan",
   petSkin: "classic",
   petAccessory: "none",
+  petScale: 100,
 };
 let facing: FacingDirection = "right";
 let audioAmplitude = 0;
@@ -68,18 +73,30 @@ function syncUiInteractive(): void {
   void invoke("set_ui_interactive", { interactive });
 }
 
+const MIN_PET_SCALE = 60;
+const MAX_PET_SCALE = 150;
+const PET_SCALE_STEP = 15;
+
+function clampPetScale(scale: number | undefined): number {
+  const n = typeof scale === "number" && Number.isFinite(scale) ? Math.round(scale) : 100;
+  return Math.max(MIN_PET_SCALE, Math.min(MAX_PET_SCALE, n));
+}
+
 function setupCanvas(
   canvas: HTMLCanvasElement,
+  scalePct = 100,
 ): CanvasRenderingContext2D | null {
   const dpr = window.devicePixelRatio || 1;
-  canvas.width = LOGICAL_SIZE * dpr;
-  canvas.height = LOGICAL_SIZE * dpr;
-  canvas.style.width = `${LOGICAL_SIZE}px`;
-  canvas.style.height = `${LOGICAL_SIZE}px`;
+  const factor = clampPetScale(scalePct) / 100;
+  const cssSize = Math.round(LOGICAL_SIZE * factor);
+  canvas.width = Math.round(cssSize * dpr);
+  canvas.height = Math.round(cssSize * dpr);
+  canvas.style.width = `${cssSize}px`;
+  canvas.style.height = `${cssSize}px`;
 
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) return null;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.setTransform(dpr * factor, 0, 0, dpr * factor, 0, 0);
   return ctx;
 }
 
@@ -87,33 +104,28 @@ type BubbleTone = "info" | "success" | "warning" | "error";
 
 const BUBBLE_TONES: Record<
   BubbleTone,
-  { border: string; text: string; shadow: string }
+  { border: string; text: string }
 > = {
   info: {
-    border: "border-cyan-400/60",
-    text: "text-cyan-50",
-    shadow: "shadow-cyan-500/20",
+    border: "border-white/[0.10]",
+    text: "text-[#ededed]",
   },
   success: {
-    border: "border-emerald-400/60",
-    text: "text-emerald-50",
-    shadow: "shadow-emerald-500/25",
+    border: "border-[#4cc38a]/40",
+    text: "text-[#ededed]",
   },
   warning: {
-    border: "border-amber-400/70",
-    text: "text-amber-100",
-    shadow: "shadow-amber-500/25",
+    border: "border-[#e5a93c]/45",
+    text: "text-[#ededed]",
   },
   error: {
-    border: "border-rose-400/60",
-    text: "text-rose-50",
-    shadow: "shadow-rose-500/25",
+    border: "border-[#e5484d]/45",
+    text: "text-[#ededed]",
   },
 };
 
 const ALL_TONE_BORDERS = Object.values(BUBBLE_TONES).map((tone) => tone.border);
 const ALL_TONE_TEXT = Object.values(BUBBLE_TONES).map((tone) => tone.text);
-const ALL_TONE_SHADOWS = Object.values(BUBBLE_TONES).map((tone) => tone.shadow);
 
 function setupSpeechBubble(): {
   showBubble: (text: string, durationMs: number, tone?: BubbleTone) => void;
@@ -125,8 +137,8 @@ function setupSpeechBubble(): {
 
   const applyTone = (tone: BubbleTone) => {
     const styles = BUBBLE_TONES[tone];
-    bubble?.classList.remove(...ALL_TONE_BORDERS, ...ALL_TONE_SHADOWS);
-    bubble?.classList.add(styles.border, styles.shadow);
+    bubble?.classList.remove(...ALL_TONE_BORDERS);
+    bubble?.classList.add(styles.border);
     bubbleText?.classList.remove(...ALL_TONE_TEXT);
     bubbleText?.classList.add(styles.text);
     bubbleArrow?.classList.remove(...ALL_TONE_BORDERS);
@@ -222,10 +234,10 @@ function setupQuickPrompt(): {
   const setRecordingVisual = (recording: boolean) => {
     isRecording = recording;
     if (!pttBtn) return;
-    pttBtn.textContent = recording ? "Rec..." : "Mic";
-    pttBtn.classList.toggle("bg-rose-500/35", recording);
-    pttBtn.classList.toggle("text-rose-200", recording);
-    pttBtn.classList.toggle("border-rose-400/70", recording);
+    pttBtn.textContent = recording ? "Rec" : "Mic";
+    pttBtn.classList.toggle("bg-[#232325]", recording);
+    pttBtn.classList.toggle("text-[#e5484d]", recording);
+    pttBtn.classList.toggle("border-[#e5484d]/50", recording);
   };
 
   if (pttBtn) {
@@ -343,26 +355,26 @@ function setupSettingsPanel(): {
       ]);
       if (accessibilityStatusText) {
         accessibilityStatusText.textContent = axTrusted
-          ? "Izin Accessibility: Aktif"
-          : "Perlu izin Accessibility (fallback ke Level 1)";
+          ? "Accessibility: granted"
+          : "Accessibility required (Level 1 fallback)";
       }
       if (openAccessibilityBtn) {
         openAccessibilityBtn.classList.toggle("hidden", axTrusted);
       }
       if (screenRecordingStatusText) {
         screenRecordingStatusText.textContent = screenGranted
-          ? "Izin Screen Recording: Aktif"
-          : "Perlu izin Screen Recording";
+          ? "Screen Recording: granted"
+          : "Screen Recording required";
       }
       if (openScreenRecordingBtn) {
         openScreenRecordingBtn.classList.toggle("hidden", screenGranted);
       }
     } catch {
       if (accessibilityStatusText) {
-        accessibilityStatusText.textContent = "Izin Accessibility: tidak tersedia";
+        accessibilityStatusText.textContent = "Accessibility: unavailable";
       }
       if (screenRecordingStatusText) {
-        screenRecordingStatusText.textContent = "Izin Screen Recording: tidak tersedia";
+        screenRecordingStatusText.textContent = "Screen Recording: unavailable";
       }
     }
   };
@@ -394,7 +406,7 @@ function setupSettingsPanel(): {
       openaiKeyInput.type = "password";
     }
     if (toggleVisibilityBtn) {
-      toggleVisibilityBtn.textContent = "Lihat";
+      toggleVisibilityBtn.textContent = "Show";
     }
     syncUiInteractive();
   };
@@ -457,7 +469,7 @@ function setupSettingsPanel(): {
     if (openaiKeyInput instanceof HTMLInputElement) {
       openaiKeyInput.type = nextType;
     }
-    toggleVisibilityBtn.textContent = nextType === "text" ? "Sembunyikan" : "Lihat";
+    toggleVisibilityBtn.textContent = nextType === "text" ? "Hide" : "Show";
   });
 
   closeBtn?.addEventListener("click", closeSettings);
@@ -531,14 +543,63 @@ function setupSettingsPanel(): {
   return { openSettings, closeSettings };
 }
 
-function setupApprovalPanel(): {
+function setupSquadStatusHud(): {
+  updateSquadStatus: (status: SquadAvatarStatusPayload) => void;
+  setWaitingPermission: (waiting: boolean) => void;
+} {
+  const badge = document.getElementById("squad-status-badge");
+  const dot = document.getElementById("squad-status-dot");
+  const roleEl = document.getElementById("squad-status-role");
+  let currentStatus: SquadAvatarStatusPayload = { active: false };
+  let waitingPermission = false;
+
+  const render = () => {
+    if (!badge || !roleEl) return;
+    if (!currentStatus.active || !currentStatus.roleLabel) {
+      badge.classList.add("hidden");
+      return;
+    }
+    roleEl.textContent = currentStatus.roleLabel;
+    const statusNote = waitingPermission
+      ? "Awaiting permission"
+      : currentStatus.sessionTitle || "Squad active";
+    badge.title = `${currentStatus.roleLabel} — ${statusNote}`;
+    if (dot) {
+      dot.classList.toggle("bg-[#4cc38a]", !waitingPermission);
+      dot.classList.toggle("bg-[#e5a93c]", waitingPermission);
+    }
+    badge.classList.remove("hidden");
+  };
+
+  const updateSquadStatus = (status: SquadAvatarStatusPayload) => {
+    currentStatus = status;
+    if (!status.active) {
+      waitingPermission = false;
+    }
+    render();
+  };
+
+  const setWaitingPermission = (waiting: boolean) => {
+    waitingPermission = waiting;
+    render();
+  };
+
+  return { updateSquadStatus, setWaitingPermission };
+}
+
+function setupApprovalPanel(
+  onWaitingChange: (waiting: boolean) => void,
+): {
   showApproval: (req: ApprovalRequestPayload) => void;
+  resolveApproval: (id: string) => void;
 } {
   const panel = document.getElementById("approval-panel");
+  const titleEl = document.getElementById("approval-title");
   const toolBadge = document.getElementById("approval-tool-badge");
   const summaryEl = document.getElementById("approval-summary");
   const detailEl = document.getElementById("approval-detail");
   const allowBtn = document.getElementById("approval-allow-btn");
+  const allowAllBtn = document.getElementById("approval-allow-all-btn");
   const denyBtn = document.getElementById("approval-deny-btn");
   const stopBtn = document.getElementById("agent-stop-btn");
 
@@ -555,36 +616,90 @@ function setupApprovalPanel(): {
     }
   });
 
-  let activeRequestId: string | null = null;
+  let activeRequest: ApprovalRequestPayload | null = null;
+  const pendingQueue: ApprovalRequestPayload[] = [];
+  const resolvedIds = new Set<string>();
 
-  const respond = async (approved: boolean) => {
-    const id = activeRequestId;
-    activeRequestId = null;
+  const presentNext = () => {
+    while (pendingQueue.length > 0) {
+      const next = pendingQueue.shift()!;
+      if (resolvedIds.delete(next.id)) continue;
+      activeRequest = next;
+      if (titleEl) {
+        titleEl.textContent = next.contextLabel
+          ? `${next.contextLabel} permission`
+          : "Agent permission";
+      }
+      if (toolBadge) toolBadge.textContent = next.tool;
+      if (summaryEl) summaryEl.textContent = next.summary;
+      if (detailEl) detailEl.textContent = next.detail;
+      if (allowAllBtn) {
+        allowAllBtn.classList.toggle("hidden", next.tool === "copilot_agent");
+      }
+      isApprovalOpen = true;
+      panel?.classList.remove("hidden");
+      onWaitingChange(true);
+      syncUiInteractive();
+      return;
+    }
+
+    activeRequest = null;
     isApprovalOpen = false;
     panel?.classList.add("hidden");
+    onWaitingChange(false);
     syncUiInteractive();
-    if (!id) return;
+  };
+
+  const respond = async (approved: boolean, allowAllSession = false) => {
+    const req = activeRequest;
+    if (!req) return;
+    resolvedIds.add(req.id);
+    activeRequest = null;
+    presentNext();
     try {
-      await invoke("agent_respond_approval", { id, approved });
+      await invoke("agent_respond_approval", {
+        id: req.id,
+        approved,
+        allowAllSession,
+      });
     } catch (err) {
       console.error("Gagal mengirim respon approval agent:", err);
     }
   };
 
-  allowBtn?.addEventListener("click", () => void respond(true));
-  denyBtn?.addEventListener("click", () => void respond(false));
+  allowBtn?.addEventListener("click", () => void respond(true, false));
+  allowAllBtn?.addEventListener("click", () => void respond(true, true));
+  denyBtn?.addEventListener("click", () => void respond(false, false));
 
   const showApproval = (req: ApprovalRequestPayload) => {
-    activeRequestId = req.id;
-    if (toolBadge) toolBadge.textContent = req.tool;
-    if (summaryEl) summaryEl.textContent = req.summary;
-    if (detailEl) detailEl.textContent = req.detail;
-    isApprovalOpen = true;
-    panel?.classList.remove("hidden");
-    syncUiInteractive();
+    if (resolvedIds.delete(req.id)) return;
+    if (activeRequest?.id === req.id) return;
+    if (pendingQueue.some((item) => item.id === req.id)) return;
+    pendingQueue.push(req);
+    if (!activeRequest) {
+      presentNext();
+    }
   };
 
-  return { showApproval };
+  const resolveApproval = (id: string) => {
+    if (id === "*") {
+      pendingQueue.length = 0;
+      activeRequest = null;
+      presentNext();
+      return;
+    }
+    resolvedIds.add(id);
+    const queuedIdx = pendingQueue.findIndex((item) => item.id === id);
+    if (queuedIdx !== -1) {
+      pendingQueue.splice(queuedIdx, 1);
+    }
+    if (activeRequest?.id === id) {
+      activeRequest = null;
+      presentNext();
+    }
+  };
+
+  return { showApproval, resolveApproval };
 }
 
 function setupFocusPanel(): {
@@ -617,8 +732,8 @@ function setupFocusPanel(): {
             : "Silent Hours";
         }
         badge.title = status.until
-          ? `Silent Hours aktif sampai ${status.until}`
-          : "Silent Hours aktif";
+          ? `Silent Hours active until ${status.until}`
+          : "Silent Hours active";
       } else {
         badge.classList.add("hidden");
       }
@@ -626,19 +741,19 @@ function setupFocusPanel(): {
 
     if (!statusText) return;
     if (!status.silentHoursEnabled) {
-      statusText.textContent = "Silent Hours: nonaktif";
+      statusText.textContent = "Silent Hours: off";
     } else if (status.silentHoursActive) {
-      statusText.textContent = `Silent Hours: aktif${status.until ? ` sampai ${status.until}` : ""}`;
+      statusText.textContent = `Silent Hours: active${status.until ? ` until ${status.until}` : ""}`;
     } else if (status.snoozeUntil) {
-      statusText.textContent = `Silent Hours: di-snooze sampai ${status.snoozeUntil}`;
+      statusText.textContent = `Silent Hours: snoozed until ${status.snoozeUntil}`;
     } else {
-      statusText.textContent = "Silent Hours: menunggu jadwal";
+      statusText.textContent = "Silent Hours: scheduled";
     }
   };
 
   const notifyError = (error: unknown) => {
     if (statusText) {
-      statusText.textContent = `Gagal: ${String(error)}`;
+      statusText.textContent = `Error: ${String(error)}`;
     }
   };
 
@@ -739,10 +854,23 @@ function setupContextMenu(
 ): { updateMenuUI: () => void } {
   const menu = document.getElementById("context-menu");
   const modeSelect = document.getElementById("pet-mode-select") as HTMLSelectElement | null;
+  const scaleDownBtn = document.getElementById("pet-scale-down-btn") as HTMLButtonElement | null;
+  const scaleResetBtn = document.getElementById("pet-scale-reset-btn") as HTMLButtonElement | null;
+  const scaleUpBtn = document.getElementById("pet-scale-up-btn") as HTMLButtonElement | null;
   const toggleBtn = document.getElementById("toggle-autonomous-btn");
   const silentBtn = document.getElementById("toggle-silent-btn");
 
   const updateMenuUI = () => {
+    const scale = clampPetScale(currentSettings.petScale);
+    if (scaleResetBtn) {
+      scaleResetBtn.textContent = `${scale}%`;
+    }
+    if (scaleDownBtn) {
+      scaleDownBtn.disabled = scale <= MIN_PET_SCALE;
+    }
+    if (scaleUpBtn) {
+      scaleUpBtn.disabled = scale >= MAX_PET_SCALE;
+    }
     if (toggleBtn) {
       toggleBtn.textContent = `Auto Walk: ${currentSettings.autonomousMovement ? "ON" : "OFF"}`;
     }
@@ -774,8 +902,8 @@ function setupContextMenu(
     menu.classList.remove("hidden");
     const menuHeight = menu.offsetHeight || 240;
     const clampedY = Math.max(8, Math.min(clientY - 24, window.innerHeight - menuHeight - 8));
-    menu.style.left = placeLeft ? "6px" : "";
-    menu.style.right = placeLeft ? "" : "6px";
+    menu.style.left = placeLeft ? "8px" : "";
+    menu.style.right = placeLeft ? "" : "8px";
     menu.style.top = `${clampedY}px`;
 
     isContextMenuOpen = true;
@@ -804,6 +932,23 @@ function setupContextMenu(
     menu.addEventListener("click", (event) => {
       const target = event.target;
       if (!(target instanceof HTMLButtonElement)) return;
+
+      if (target.id === "pet-scale-down-btn") {
+        const next = clampPetScale(clampPetScale(currentSettings.petScale) - PET_SCALE_STEP);
+        void invoke("set_pet_scale", { scale: next });
+        return;
+      }
+
+      if (target.id === "pet-scale-reset-btn") {
+        void invoke("set_pet_scale", { scale: 100 });
+        return;
+      }
+
+      if (target.id === "pet-scale-up-btn") {
+        const next = clampPetScale(clampPetScale(currentSettings.petScale) + PET_SCALE_STEP);
+        void invoke("set_pet_scale", { scale: next });
+        return;
+      }
 
       if (target.id === "open-prompt-btn") {
         closeMenu();
@@ -890,11 +1035,22 @@ async function bootstrap(): Promise<void> {
     throw new Error("Element #darkdev-canvas tidak ditemukan.");
   }
 
-  const initialCtx = setupCanvas(canvas);
+  let appliedScale = clampPetScale(currentSettings.petScale);
+  const initialCtx = setupCanvas(canvas, appliedScale);
   if (!initialCtx) {
     throw new Error("Gagal membuat CanvasRenderingContext2D.");
   }
   let ctx: CanvasRenderingContext2D = initialCtx;
+
+  const syncCanvasScale = (force = false) => {
+    const nextScale = clampPetScale(currentSettings.petScale);
+    if (!force && nextScale === appliedScale) return;
+    appliedScale = nextScale;
+    const updated = setupCanvas(canvas, appliedScale);
+    if (updated) {
+      ctx = updated;
+    }
+  };
 
   // Re-sync Retina / multi-monitor DPI scaling when moving across displays
   let lastDpr = window.devicePixelRatio || 1;
@@ -902,10 +1058,7 @@ async function bootstrap(): Promise<void> {
     const nextDpr = window.devicePixelRatio || 1;
     if (nextDpr !== lastDpr) {
       lastDpr = nextDpr;
-      const updated = setupCanvas(canvas);
-      if (updated) {
-        ctx = updated;
-      }
+      syncCanvasScale(true);
     }
   });
 
@@ -916,7 +1069,8 @@ async function bootstrap(): Promise<void> {
   const { showActivity, hideActivity } = setupActivityIndicator();
   const { openPrompt, togglePrompt } = setupQuickPrompt();
   const { openSettings, closeSettings } = setupSettingsPanel();
-  const { showApproval } = setupApprovalPanel();
+  const { updateSquadStatus, setWaitingPermission } = setupSquadStatusHud();
+  const { showApproval, resolveApproval } = setupApprovalPanel(setWaitingPermission);
   const {
     openFocus,
     closeFocus,
@@ -940,6 +1094,7 @@ async function bootstrap(): Promise<void> {
   try {
     currentState = await invoke<PetState>("get_current_state");
     currentSettings = await invoke<PetSettings>("get_settings");
+    syncCanvasScale();
     updateMenuUI();
   } catch (err) {
     console.warn("Gagal sinkronisasi state awal:", err);
@@ -959,6 +1114,7 @@ async function bootstrap(): Promise<void> {
 
   await listen<PetSettings>(EVENT_SETTINGS_CHANGED, (event) => {
     currentSettings = event.payload;
+    syncCanvasScale();
     updateMenuUI();
   });
 
@@ -980,7 +1136,7 @@ async function bootstrap(): Promise<void> {
 
   await listen<AttentionPayload>(EVENT_ATTENTION, (event) => {
     const toolPrefix = event.payload.tool ? `${event.payload.tool}: ` : "";
-    showBubble(`⚠ ${toolPrefix}${event.payload.reason}`, 6000, "warning");
+    showBubble(`${toolPrefix}${event.payload.reason}`, 6000, "warning");
   });
 
   await listen<AgentResultPayload>(EVENT_AGENT_RESULT, (event) => {
@@ -992,11 +1148,19 @@ async function bootstrap(): Promise<void> {
     updateFocusStatus(event.payload);
   });
 
+  await listen<SquadAvatarStatusPayload>(EVENT_SQUAD_AVATAR_STATUS, (event) => {
+    updateSquadStatus(event.payload);
+  });
+
   await listen<ApprovalRequestPayload>(EVENT_AGENT_APPROVAL, (event) => {
     if (event.payload.targetWindow && event.payload.targetWindow !== "main") {
       return;
     }
     showApproval(event.payload);
+  });
+
+  await listen<ApprovalResolvedPayload>(EVENT_AGENT_APPROVAL_RESOLVED, (event) => {
+    resolveApproval(event.payload.id);
   });
 
   try {

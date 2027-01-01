@@ -18,6 +18,7 @@ pub const EVENT_AGENT_RESULT: &str = "darkdev://agent-result";
 pub const EVENT_FOCUS_STATUS: &str = "darkdev://focus-status";
 pub const EVENT_ACTIVE_APP_CHANGED: &str = "darkdev://active-app-changed";
 pub const EVENT_AGENT_APPROVAL: &str = "darkdev://agent-approval";
+pub const EVENT_AGENT_APPROVAL_RESOLVED: &str = "darkdev://agent-approval-resolved";
 pub const EVENT_AI_CONFIG_CHANGED: &str = "darkdev://ai-config-changed";
 pub const EVENT_CHAT_STREAM: &str = "darkdev://chat-stream";
 pub const EVENT_UPDATER_STATUS: &str = "darkdev://updater-status";
@@ -25,6 +26,7 @@ pub const EVENT_UPDATER_PROGRESS: &str = "darkdev://updater-progress";
 pub const EVENT_OPEN_UPDATER: &str = "darkdev://open-updater";
 pub const EVENT_SQUAD_UPDATE: &str = "darkdev://squad-update";
 pub const EVENT_SQUAD_STREAM: &str = "darkdev://squad-stream";
+pub const EVENT_SQUAD_AVATAR_STATUS: &str = "darkdev://squad-avatar-status";
 pub const EVENT_POSTMAN_UPDATED: &str = "darkdev://postman-updated";
 pub const EVENT_SQUAD_FIGCRAFT_UPDATED: &str = "darkdev://squad-figcraft-updated";
 
@@ -65,6 +67,18 @@ fn default_pet_accessory() -> String {
     "none".to_string()
 }
 
+pub const MIN_PET_SCALE: u16 = 60;
+pub const MAX_PET_SCALE: u16 = 150;
+pub const DEFAULT_PET_SCALE: u16 = 100;
+
+fn default_pet_scale() -> u16 {
+    DEFAULT_PET_SCALE
+}
+
+pub fn clamp_pet_scale(scale: u16) -> u16 {
+    scale.clamp(MIN_PET_SCALE, MAX_PET_SCALE)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct PetSettings {
@@ -88,6 +102,8 @@ pub struct PetSettings {
     pub pet_skin: String,
     #[serde(default = "default_pet_accessory")]
     pub pet_accessory: String,
+    #[serde(default = "default_pet_scale")]
+    pub pet_scale: u16,
     #[serde(default = "default_true")]
     pub auto_check_updates: bool,
     #[serde(default)]
@@ -112,6 +128,7 @@ pub struct AppState {
     studio_theme: String,
     pet_skin: String,
     pet_accessory: String,
+    pet_scale: u16,
     auto_check_updates: bool,
     skipped_version: Option<String>,
     last_update_check_at: Option<String>,
@@ -148,6 +165,7 @@ impl AppState {
             studio_theme: default_studio_theme(),
             pet_skin: default_pet_skin(),
             pet_accessory: default_pet_accessory(),
+            pet_scale: default_pet_scale(),
             auto_check_updates: true,
             skipped_version: None,
             last_update_check_at: None,
@@ -186,6 +204,7 @@ impl AppState {
             studio_theme: self.studio_theme.clone(),
             pet_skin: self.pet_skin.clone(),
             pet_accessory: self.pet_accessory.clone(),
+            pet_scale: self.pet_scale,
             auto_check_updates: self.auto_check_updates,
             skipped_version: self.skipped_version.clone(),
             last_update_check_at: self.last_update_check_at.clone(),
@@ -262,6 +281,19 @@ impl AppState {
         self.pet_skin = skin.to_string();
         self.pet_accessory = acc.to_string();
         changed
+    }
+
+    pub fn pet_scale(&self) -> u16 {
+        self.pet_scale
+    }
+
+    pub fn set_pet_scale(&mut self, scale: u16) -> bool {
+        let clamped = clamp_pet_scale(scale);
+        if self.pet_scale == clamped {
+            return false;
+        }
+        self.pet_scale = clamped;
+        true
     }
 
     pub fn set_autonomous_movement(&mut self, enabled: bool) -> bool {
@@ -630,6 +662,19 @@ mod tests {
         let parsed: PetSettings = serde_json::from_str("{}").expect("settings should deserialize");
         assert!(!parsed.autonomous_movement);
         assert!(!parsed.silent_mode);
+    }
+
+    #[test]
+    fn pet_scale_clamps_and_defaults_to_100() {
+        let mut state = AppState::new();
+        assert_eq!(state.pet_scale(), 100);
+        assert!(state.set_pet_scale(40));
+        assert_eq!(state.pet_scale(), MIN_PET_SCALE);
+        assert!(!state.set_pet_scale(MIN_PET_SCALE));
+        assert!(state.set_pet_scale(220));
+        assert_eq!(state.pet_scale(), MAX_PET_SCALE);
+        let parsed: PetSettings = serde_json::from_str("{}").expect("settings should deserialize");
+        assert_eq!(parsed.pet_scale, DEFAULT_PET_SCALE);
     }
 
     #[test]

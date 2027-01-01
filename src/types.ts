@@ -18,6 +18,7 @@ export interface PetSettings {
   studioTheme: "cyber-cyan" | "matrix-emerald" | "synthwave-violet" | "amber-forge" | string;
   petSkin: "classic" | "neon-pink" | "emerald-hacker" | "gold-dev" | string;
   petAccessory: "none" | "glasses" | "crown" | "headphones" | "halo" | string;
+  petScale?: number;
   autoCheckUpdates?: boolean;
   skippedVersion?: string | null;
   lastUpdateCheckAt?: string | null;
@@ -29,6 +30,18 @@ export interface ApprovalRequestPayload {
   summary: string;
   detail: string;
   targetWindow?: "main" | "studio" | string;
+  contextLabel?: string | null;
+}
+
+export interface ApprovalResolvedPayload {
+  id: string;
+}
+
+export interface SquadAvatarStatusPayload {
+  active: boolean;
+  role?: SquadRole | null;
+  roleLabel?: string | null;
+  sessionTitle?: string | null;
 }
 
 export type AppCategory =
@@ -298,6 +311,7 @@ export const EVENT_AGENT_RESULT = "darkdev://agent-result";
 export const EVENT_FOCUS_STATUS = "darkdev://focus-status";
 export const EVENT_ACTIVE_APP_CHANGED = "darkdev://active-app-changed";
 export const EVENT_AGENT_APPROVAL = "darkdev://agent-approval";
+export const EVENT_AGENT_APPROVAL_RESOLVED = "darkdev://agent-approval-resolved";
 export const EVENT_AI_CONFIG_CHANGED = "darkdev://ai-config-changed";
 export const EVENT_CHAT_STREAM = "darkdev://chat-stream";
 export const EVENT_AGENT_LOG = "darkdev://agent-log";
@@ -500,6 +514,7 @@ export const EVENT_UPDATER_PROGRESS = "darkdev://updater-progress";
 export const EVENT_OPEN_UPDATER = "darkdev://open-updater";
 export const EVENT_SQUAD_UPDATE = "darkdev://squad-update";
 export const EVENT_SQUAD_STREAM = "darkdev://squad-stream";
+export const EVENT_SQUAD_AVATAR_STATUS = "darkdev://squad-avatar-status";
 export const EVENT_POSTMAN_UPDATED = "darkdev://postman-updated";
 export const EVENT_SQUAD_FIGCRAFT_UPDATED = "darkdev://squad-figcraft-updated";
 

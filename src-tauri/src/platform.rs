@@ -806,6 +806,10 @@ fn configure_macos(app: &mut App, window: &WebviewWindow) {
 fn configure_windows(_app: &mut App, window: &WebviewWindow) {
     // Ensure Taskbar icon stays hidden on Windows (System Tray only)
     let _ = window.set_skip_taskbar(true);
+    // Explicitly set fully transparent backing color on WebView2 (fixes Win11 black-screen surface)
+    let _ = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
+    let _ = window.set_decorations(false);
+    let _ = window.show();
 }
 
 #[cfg(test)]

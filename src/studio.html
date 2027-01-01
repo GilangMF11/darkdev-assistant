@@ -1774,56 +1774,68 @@
               <!-- Collapsible Model-per-Role & Skills Drawer -->
               <div
                 id="squad-config-drawer"
-                class="hidden space-y-3 rounded-lg border border-slate-800 bg-slate-950/90 p-3 text-[11px]"
+                class="hidden space-y-4 rounded-xl border border-white/[0.08] bg-[#141415] p-3 text-xs text-[#ededed]"
               >
-                <section id="squad-ai-section" class="space-y-3 border-b border-slate-800 pb-3" aria-labelledby="squad-ai-heading">
+                <section id="squad-ai-section" class="space-y-3 border-b border-white/[0.08] pb-3" aria-labelledby="squad-ai-heading">
                   <div class="flex flex-wrap items-center justify-between gap-2">
                     <div class="flex flex-wrap items-center gap-2">
-                      <h3 id="squad-ai-heading" class="text-xs font-semibold text-slate-200">
-                        Konfigurasi AI per Peran
+                      <h3 id="squad-ai-heading" class="text-xs font-medium text-[#ededed]">
+                        Role Models &amp; Providers
                       </h3>
-                      <span id="squad-ai-global-summary" class="font-mono text-[11px] text-slate-400">
+                      <span id="squad-ai-global-summary" class="font-mono text-[11px] text-[#85858b]">
                         Global: —
                       </span>
                     </div>
                     <div id="squad-ai-bulk-bar" class="flex items-center gap-2">
                       <button
+                        id="squad-ai-refresh-providers"
+                        type="button"
+                        class="h-7 rounded-lg border border-white/[0.08] bg-[#19191b] px-2.5 text-[11px] font-medium text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
+                      >
+                        Refresh status
+                      </button>
+                      <button
                         id="squad-ai-reset-all"
                         type="button"
-                        class="btn-neutral h-7 rounded px-2 text-[11px] font-medium"
+                        class="h-7 rounded-lg border border-white/[0.08] bg-[#19191b] px-2.5 text-[11px] font-medium text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed] disabled:opacity-40"
                       >
-                        Reset semua
+                        Reset all
                       </button>
                       <div id="squad-ai-reset-confirm" class="hidden inline-flex items-center gap-1.5">
-                        <span class="text-[11px] text-slate-300">Reset semua peran ke global?</span>
+                        <span class="text-[11px] text-[#a1a1a6]">Reset all roles to global?</span>
                         <button
                           id="squad-ai-reset-confirm-yes"
                           type="button"
-                          class="btn-danger h-7 rounded px-2 text-[11px] font-medium"
+                          class="h-7 rounded-lg border border-white/[0.08] bg-[#232325] px-2.5 text-[11px] font-medium text-[#e5484d] transition-colors duration-150 hover:bg-[#2c2c2f]"
                         >
-                          Ya, reset
+                          Reset
                         </button>
                         <button
                           id="squad-ai-reset-confirm-no"
                           type="button"
-                          class="btn-neutral h-7 rounded px-2 text-[11px] font-medium"
+                          class="h-7 rounded-lg border border-white/[0.08] bg-[#19191b] px-2.5 text-[11px] font-medium text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
                         >
-                          Batal
+                          Cancel
                         </button>
                       </div>
                     </div>
                   </div>
                   <div
+                    id="squad-ai-provider-strip"
+                    class="flex flex-wrap items-center gap-1.5"
+                    aria-label="Provider authentication status"
+                  ></div>
+                  <div
                     id="squad-ai-lock-note"
-                    class="hidden rounded border border-slate-800 bg-slate-900/80 px-2.5 py-1.5 text-[11px] text-slate-400"
+                    class="hidden rounded-lg border border-white/[0.08] bg-[#19191b] px-3 py-2 text-[11px] text-[#a1a1a6]"
                   >
-                    Terkunci saat tahap sedang berjalan.
+                    Locked while a stage is running
                   </div>
                   <div
                     id="squad-ai-empty"
-                    class="hidden rounded border border-slate-800 bg-slate-900/60 px-3 py-2 text-[11px] text-slate-400"
+                    class="hidden rounded-lg border border-white/[0.08] bg-[#19191b] px-3 py-2 text-[11px] text-[#a1a1a6]"
                   >
-                    Pilih atau buat sesi Squad untuk mengatur model per peran.
+                    Select or create a Squad session to configure role models
                   </div>
                   <div id="squad-ai-role-list" class="space-y-2"></div>
                   <div id="squad-ai-status" class="sr-only" aria-live="polite"></div>
@@ -1919,56 +1931,56 @@
             <!-- 2-Column Workspace: Left Artifact/Decisions/Issues | Right Live Stream & Cross-Role Chat -->
             <div class="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-12">
               <!-- Left Column (7 cols): Artifact Viewer & Shared Board -->
-              <div class="flex min-h-0 flex-col border-r border-slate-800 bg-slate-950 lg:col-span-7">
-                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/60 px-3 py-2">
-                  <div class="flex items-center gap-2" role="tablist" aria-label="Tampilan Panel Squad">
-                    <button type="button" role="tab" aria-selected="true" data-squad-view="artifact" class="squad-view-btn btn-primary h-7 rounded px-2 text-[11px] font-medium">
-                      Artefak Peran
+              <div class="flex min-h-0 flex-col border-r border-white/[0.08] bg-[#0f0f10] lg:col-span-7">
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#141415] px-3 py-2">
+                  <div class="flex items-center gap-1.5" role="tablist" aria-label="Squad panel view">
+                    <button type="button" role="tab" aria-selected="true" data-squad-view="artifact" class="squad-view-btn btn-primary h-7 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150">
+                      Role Artifact
                     </button>
-                    <button type="button" role="tab" aria-selected="false" data-squad-view="canvas" class="squad-view-btn btn-neutral inline-flex h-7 items-center gap-1.5 rounded px-2 text-[11px] font-medium">
+                    <button type="button" role="tab" aria-selected="false" data-squad-view="canvas" class="squad-view-btn btn-neutral inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150">
                       <span>Canvas</span>
                       <span id="squad-canvas-tab-dot" class="hidden inline-flex items-center">
-                        <span class="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden="true"></span>
-                        <span class="sr-only">memiliki peringatan Anti-Slop</span>
+                        <span class="h-1.5 w-1.5 rounded-full bg-[#e5a93c]" aria-hidden="true"></span>
+                        <span class="sr-only">has Anti-Slop warnings</span>
                       </span>
                     </button>
-                    <button type="button" role="tab" aria-selected="false" data-squad-view="decisions" class="squad-view-btn btn-neutral h-7 rounded px-2 text-[11px] font-medium">
+                    <button type="button" role="tab" aria-selected="false" data-squad-view="decisions" class="squad-view-btn btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150">
                       Decisions
                     </button>
-                    <button type="button" role="tab" aria-selected="false" data-squad-view="issues" class="squad-view-btn btn-neutral h-7 rounded px-2 text-[11px] font-medium">
+                    <button type="button" role="tab" aria-selected="false" data-squad-view="issues" class="squad-view-btn btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150">
                       Issues
                     </button>
                   </div>
-                  <div class="flex flex-wrap items-center gap-2">
-                    <button id="squad-open-editor-btn" type="button" disabled class="btn-neutral h-7 rounded px-2 text-[11px] font-medium">
-                      Buka di Editor
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <button id="squad-open-editor-btn" type="button" disabled class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150 disabled:opacity-40">
+                      Open in Editor
                     </button>
-                    <button id="squad-run-stage-btn" type="button" disabled class="btn-primary h-7 rounded px-3 text-[11px] font-medium">
-                      Jalankan Peran
+                    <button id="squad-run-stage-btn" type="button" disabled class="btn-primary h-7 rounded-lg px-3 text-[11px] font-medium transition-colors duration-150 disabled:opacity-40">
+                      Run Role
                     </button>
-                    <button id="squad-approve-stage-btn" type="button" disabled class="btn-success h-7 rounded px-3 text-[11px] font-medium">
-                      Setujui &amp; Lanjut
+                    <button id="squad-approve-stage-btn" type="button" disabled class="btn-success h-7 rounded-lg px-3 text-[11px] font-medium transition-colors duration-150 disabled:opacity-40">
+                      Approve &amp; Continue
                     </button>
                   </div>
                 </div>
                 <!-- Canvas Toolbar (visible only when Canvas tab is active) -->
                 <div
                   id="squad-canvas-toolbar"
-                  class="hidden flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900/75 px-3 py-2"
+                  class="hidden flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#141415] px-3 py-2"
                 >
                   <div class="flex flex-wrap items-center gap-2">
                     <div
                       id="squad-canvas-source-group"
                       role="radiogroup"
-                      aria-label="Sumber Pratinjau Canvas"
-                      class="hidden h-7 items-center rounded border border-slate-700 bg-slate-950 p-0.5"
+                      aria-label="Canvas preview source"
+                      class="hidden h-7 items-center rounded-lg border border-white/[0.08] bg-[#0f0f10] p-0.5"
                     >
                       <button
                         type="button"
                         role="radio"
                         aria-checked="false"
                         data-source="figcraft"
-                        class="squad-canvas-source-btn h-6 rounded px-2 text-[11px] font-medium text-slate-400 hover:text-slate-100"
+                        class="squad-canvas-source-btn h-6 rounded-md px-2 text-[11px] font-medium text-[#85858b] transition-colors duration-150 hover:text-[#ededed]"
                       >
                         FigCraft
                       </button>
@@ -1977,7 +1989,7 @@
                         role="radio"
                         aria-checked="true"
                         data-source="html"
-                        class="squad-canvas-source-btn btn-primary h-6 rounded px-2 text-[11px] font-medium"
+                        class="squad-canvas-source-btn btn-primary h-6 rounded-md px-2 text-[11px] font-medium transition-colors duration-150"
                       >
                         HTML
                       </button>
@@ -1987,7 +1999,7 @@
                         role="radio"
                         aria-checked="false"
                         data-source="loopback"
-                        class="squad-canvas-source-btn hidden h-6 rounded px-2 text-[11px] font-medium text-slate-400 hover:text-slate-100"
+                        class="squad-canvas-source-btn hidden h-6 rounded-md px-2 text-[11px] font-medium text-[#85858b] transition-colors duration-150 hover:text-[#ededed]"
                       >
                         Loopback
                       </button>
@@ -1995,15 +2007,15 @@
                     <div
                       id="squad-canvas-viewport-group"
                       role="radiogroup"
-                      aria-label="Ukuran viewport pratinjau Canvas"
-                      class="inline-flex h-7 items-center rounded border border-slate-700 bg-slate-950 p-0.5"
+                      aria-label="Canvas preview viewport"
+                      class="inline-flex h-7 items-center rounded-lg border border-white/[0.08] bg-[#0f0f10] p-0.5"
                     >
                       <button
                         type="button"
                         role="radio"
                         aria-checked="true"
                         data-viewport="desktop"
-                        class="squad-canvas-viewport-btn btn-primary h-6 rounded px-2 text-[11px] font-medium"
+                        class="squad-canvas-viewport-btn btn-primary h-6 rounded-md px-2 text-[11px] font-medium transition-colors duration-150"
                       >
                         Desktop
                       </button>
@@ -2012,7 +2024,7 @@
                         role="radio"
                         aria-checked="false"
                         data-viewport="tablet"
-                        class="squad-canvas-viewport-btn h-6 rounded px-2 text-[11px] font-medium text-slate-400 hover:text-slate-100"
+                        class="squad-canvas-viewport-btn h-6 rounded-md px-2 text-[11px] font-medium text-[#85858b] transition-colors duration-150 hover:text-[#ededed]"
                       >
                         Tablet
                       </button>
@@ -2021,19 +2033,19 @@
                         role="radio"
                         aria-checked="false"
                         data-viewport="mobile"
-                        class="squad-canvas-viewport-btn h-6 rounded px-2 text-[11px] font-medium text-slate-400 hover:text-slate-100"
+                        class="squad-canvas-viewport-btn h-6 rounded-md px-2 text-[11px] font-medium text-[#85858b] transition-colors duration-150 hover:text-[#ededed]"
                       >
                         Mobile
                       </button>
                     </div>
-                    <span id="squad-canvas-width-readout" class="font-mono text-[11px] tabular-nums text-slate-400">
+                    <span id="squad-canvas-width-readout" class="font-mono text-[11px] tabular-nums text-[#85858b]">
                       100%
                     </span>
                   </div>
-                  <div class="flex flex-wrap items-center gap-2">
+                  <div class="flex flex-wrap items-center gap-1.5">
                     <span
                       id="squad-canvas-mode-badge"
-                      class="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[10px] text-slate-300"
+                      class="rounded-md border border-white/[0.08] bg-[#19191b] px-2 py-0.5 font-mono text-[10px] text-[#a1a1a6]"
                     >
                       Local Canvas
                     </span>
@@ -2042,41 +2054,41 @@
                       type="button"
                       aria-expanded="false"
                       aria-controls="squad-slop-drawer"
-                      class="hidden h-7 rounded border border-emerald-500/40 bg-emerald-950/30 px-2 text-[11px] font-medium text-emerald-200"
+                      class="hidden h-7 rounded-lg border border-white/[0.08] bg-[#19191b] px-2.5 text-[11px] font-medium text-[#4cc38a] transition-colors duration-150"
                     >
-                      Anti-Slop: Lolos
+                      Anti-Slop: Passed
                     </button>
                     <span
                       id="squad-figcraft-live-status"
-                      class="hidden rounded border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[10px] text-slate-300"
+                      class="hidden rounded-md border border-white/[0.08] bg-[#19191b] px-2 py-0.5 font-mono text-[10px] text-[#a1a1a6]"
                     >
                       Live Sync: Offline
                     </span>
                     <button
                       id="squad-figcraft-live-toggle"
                       type="button"
-                      class="btn-neutral hidden h-7 rounded px-2 text-[11px] font-medium"
+                      class="btn-neutral hidden h-7 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150"
                     >
-                      Jeda
+                      Pause
                     </button>
                     <button
                       id="squad-figcraft-reexport-btn"
                       type="button"
-                      class="btn-neutral hidden h-7 rounded px-2 text-[11px] font-medium"
+                      class="btn-neutral hidden h-7 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150"
                     >
-                      Ekspor Ulang
+                      Re-export
                     </button>
                     <button
                       id="squad-figcraft-open-btn"
                       type="button"
-                      class="btn-neutral hidden h-7 rounded px-2 text-[11px] font-medium"
+                      class="btn-neutral hidden h-7 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150"
                     >
-                      Buka di FigCraft
+                      Open in FigCraft
                     </button>
                     <button
                       id="squad-canvas-reload-btn"
                       type="button"
-                      class="btn-neutral h-7 rounded px-2 text-[11px] font-medium"
+                      class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150"
                     >
                       Reload
                     </button>
@@ -2085,16 +2097,16 @@
                 <!-- Optional FigCraft Loopback Live URL Bar (AC-8) -->
                 <div
                   id="squad-figcraft-loopback-bar"
-                  class="hidden flex-wrap items-center gap-2 border-b border-slate-800 bg-slate-900/50 px-3 py-1.5 text-[11px]"
+                  class="hidden flex-wrap items-center gap-2 border-b border-white/[0.08] bg-[#141415] px-3 py-1.5 text-[11px]"
                 >
-                  <span class="shrink-0 font-mono text-[10px] text-slate-400">Loopback URL</span>
+                  <span class="shrink-0 font-mono text-[10px] text-[#85858b]">Loopback URL</span>
                   <input
                     id="squad-figcraft-live-url-input"
                     type="text"
                     autocomplete="off"
-                    placeholder="http://127.0.0.1:4173 (opsional, khusus loopback lokal)"
-                    aria-label="URL loopback FigCraft lokal opsional"
-                    class="h-6 min-w-[200px] flex-1 rounded border border-slate-700 bg-slate-950 px-2 font-mono text-[11px] text-slate-100 placeholder-slate-500 outline-none focus:border-[var(--studio-primary-border)]"
+                    placeholder="http://127.0.0.1:4173 (optional, local loopback only)"
+                    aria-label="Optional local FigCraft loopback URL"
+                    class="h-7 min-w-[200px] flex-1 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 font-mono text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
                   />
                   <button
                     id="squad-figcraft-live-url-save"

@@ -141,3 +141,109 @@ export function formatIssuesAsMarkdown(title: string, issues: SquadIssue[]): str
 
   return `# Issues Log — ${title}\n\n${summary}\n\n---\n\n${sections.join("\n\n---\n\n")}\n`;
 }
+
+export type ProviderStatusKind = "ready" | "needs_auth" | "missing" | "checking";
+
+export interface ProviderStatusInfo {
+  state: ProviderStatusKind;
+  label: string;
+}
+
+export interface ProviderRuntimeStatusMap {
+  antigravity?: ProviderStatusInfo;
+  copilot?: ProviderStatusInfo;
+  commandcode?: ProviderStatusInfo;
+}
+
+export interface ProviderModelOption {
+  id: string;
+  label: string;
+}
+
+const PROVIDER_PRESET_MODELS: Record<string, ReadonlyArray<ProviderModelOption>> = {
+  gemini: [
+    { id: "gemini-3.8-flash", label: "gemini-3.8-flash" },
+    { id: "gemini-2.5-flash", label: "gemini-2.5-flash" },
+    { id: "gemini-2.5-pro", label: "gemini-2.5-pro" },
+    { id: "gemini-2.0-flash", label: "gemini-2.0-flash" },
+  ],
+  openai: [
+    { id: "gpt-5", label: "gpt-5" },
+    { id: "gpt-4o", label: "gpt-4o" },
+    { id: "gpt-4o-mini", label: "gpt-4o-mini" },
+    { id: "o3-mini", label: "o3-mini" },
+  ],
+  anthropic: [
+    { id: "claude-sonnet-4-5", label: "claude-sonnet-4-5" },
+    { id: "claude-3-7-sonnet-latest", label: "claude-3-7-sonnet-latest" },
+    { id: "claude-3-5-sonnet-latest", label: "claude-3-5-sonnet-latest" },
+    { id: "claude-3-5-haiku-latest", label: "claude-3-5-haiku-latest" },
+  ],
+  ollama: [
+    { id: "llama3.2", label: "llama3.2" },
+    { id: "qwen2.5-coder", label: "qwen2.5-coder" },
+    { id: "deepseek-r1", label: "deepseek-r1" },
+    { id: "mistral", label: "mistral" },
+  ],
+  copilot: [
+    { id: "claude-sonnet-4.5", label: "claude-sonnet-4.5" },
+    { id: "gpt-5", label: "gpt-5" },
+    { id: "gpt-4.1", label: "gpt-4.1" },
+    { id: "claude-3.7-sonnet", label: "claude-3.7-sonnet" },
+    { id: "o3-mini", label: "o3-mini" },
+  ],
+};
+
+export function getProviderModelOptions(
+  provider: string,
+  dynamicModels?: Partial<Record<string, ReadonlyArray<ProviderModelOption>>> | null
+): ProviderModelOption[] {
+  const key = provider.trim().toLowerCase();
+  const dynamic = dynamicModels?.[key];
+  const source = dynamic && dynamic.length > 0 ? dynamic : PROVIDER_PRESET_MODELS[key] ?? [];
+  const seen = new Set<string>();
+  const out: ProviderModelOption[] = [];
+  for (const item of source) {
+    const id = item.id.trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, label: item.label?.trim() || id });
+  }
+  return out;
+}
+
+export function resolveProviderConfigStatus(
+  provider: string,
+  aiConfig?: Partial<AiConfig> | null,
+  runtimeStatuses?: ProviderRuntimeStatusMap | null
+): ProviderStatusInfo {
+  const key = provider.trim().toLowerCase();
+  if (key === "gemini") {
+    return aiConfig?.geminiApiKey?.trim()
+      ? { state: "ready", label: "Configured" }
+      : { state: "needs_auth", label: "No API key" };
+  }
+  if (key === "openai") {
+    return aiConfig?.openaiApiKey?.trim()
+      ? { state: "ready", label: "Configured" }
+      : { state: "needs_auth", label: "No API key" };
+  }
+  if (key === "anthropic") {
+    return aiConfig?.anthropicApiKey?.trim()
+      ? { state: "ready", label: "Configured" }
+      : { state: "needs_auth", label: "No API key" };
+  }
+  if (key === "ollama") {
+    return { state: "ready", label: "Local" };
+  }
+  if (key === "antigravity") {
+    return runtimeStatuses?.antigravity ?? { state: "checking", label: "Checking" };
+  }
+  if (key === "copilot") {
+    return runtimeStatuses?.copilot ?? { state: "checking", label: "Checking" };
+  }
+  if (key === "commandcode") {
+    return runtimeStatuses?.commandcode ?? { state: "checking", label: "Checking" };
+  }
+  return { state: "missing", label: "Unknown" };
+}

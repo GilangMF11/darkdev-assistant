@@ -34,11 +34,9 @@
 
 #darkdev-canvas {
   display: block;
-  width: 260px;
-  height: 260px;
   background: transparent;
   cursor: grab;
-  transition: transform 150ms ease;
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 #darkdev-canvas.menu-shift-left {

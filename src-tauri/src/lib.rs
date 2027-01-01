@@ -154,17 +154,64 @@ fn set_agent_mode(
 
 #[tauri::command]
 fn agent_respond_approval(
+    app: AppHandle,
     approvals: State<'_, SharedApprovalHub>,
     id: String,
     approved: bool,
     allow_all_session: Option<bool>,
 ) -> bool {
-    approvals.respond_with_session(&id, approved, allow_all_session.unwrap_or(false))
+    let handled = approvals.respond_with_session(&id, approved, allow_all_session.unwrap_or(false));
+    let _ = app.emit(
+        state::EVENT_AGENT_APPROVAL_RESOLVED,
+        agent::ApprovalResolvedPayload { id },
+    );
+    handled
 }
 
 #[tauri::command]
-fn agent_cancel(approvals: State<'_, SharedApprovalHub>) {
+fn agent_cancel(app: AppHandle, approvals: State<'_, SharedApprovalHub>) {
     approvals.cancel_all();
+    let _ = app.emit(
+        state::EVENT_AGENT_APPROVAL_RESOLVED,
+        agent::ApprovalResolvedPayload {
+            id: "*".to_string(),
+        },
+    );
+}
+
+const BASE_AVATAR_WINDOW_W: f64 = 340.0;
+const BASE_AVATAR_WINDOW_H: f64 = 360.0;
+
+fn apply_avatar_window_scale(window: &WebviewWindow, scale_pct: u16) {
+    let factor = (f64::from(state::clamp_pet_scale(scale_pct)) / 100.0).max(1.0);
+    let target_w = (BASE_AVATAR_WINDOW_W * factor).round();
+    let target_h = (BASE_AVATAR_WINDOW_H * factor).round();
+    let _ = window.set_size(tauri::Size::Logical(tauri::LogicalSize::new(target_w, target_h)));
+}
+
+#[tauri::command]
+fn set_pet_scale(
+    app: AppHandle,
+    shared: State<'_, SharedAppState>,
+    scale: u16,
+) -> Result<PetSettings, String> {
+    let (changed, settings) = {
+        let mut guard = shared
+            .lock()
+            .map_err(|_| "State lock poisoned".to_string())?;
+        let changed = guard.set_pet_scale(scale);
+        (changed, guard.settings())
+    };
+
+    if let Some(win) = app.get_webview_window("main") {
+        apply_avatar_window_scale(&win, settings.pet_scale);
+    }
+    if changed {
+        platform::save_persisted_settings(&app, &settings)?;
+        app.emit(EVENT_SETTINGS_CHANGED, settings.clone())
+            .map_err(|err| format!("Failed to emit settings event: {err}"))?;
+    }
+    Ok(settings)
 }
 
 #[tauri::command]
@@ -940,10 +987,15 @@ fn spawn_click_through_monitor(window: WebviewWindow, shared_state: SharedAppSta
         loop {
             std::thread::sleep(Duration::from_millis(16));
 
-            let force_interactive = shared_state
+            let (force_interactive, pet_scale_pct) = shared_state
                 .lock()
-                .map(|guard| guard.current() == PetState::Dragging || guard.is_ui_interactive())
-                .unwrap_or(false);
+                .map(|guard| {
+                    (
+                        guard.current() == PetState::Dragging || guard.is_ui_interactive(),
+                        guard.pet_scale(),
+                    )
+                })
+                .unwrap_or((false, state::DEFAULT_PET_SCALE));
 
             let should_ignore = if force_interactive {
                 false
@@ -957,9 +1009,13 @@ fn spawn_click_through_monitor(window: WebviewWindow, shared_state: SharedAppSta
                         let nx = (cursor.x - f64::from(pos.x)) / f64::from(size.width);
                         let ny = (cursor.y - f64::from(pos.y)) / f64::from(size.height);
 
-                        // Generous elliptical hit region covering Darkdev's body, ears, and hoodie in 340x360 window
-                        let dx = (nx - 0.50) / 0.34;
-                        let dy = (ny - 0.56) / 0.36;
+                        // When shrunk (< 100%), window stays at base size so modals fit while canvas shrinks;
+                        // scale the hit ellipse down proportionally so desktop around the smaller pet stays click-through.
+                        let hit_scale = (f64::from(pet_scale_pct) / 100.0).min(1.0);
+                        let rx = 0.34 * hit_scale;
+                        let ry = 0.36 * hit_scale;
+                        let dx = (nx - 0.50) / rx;
+                        let dy = (ny - 0.54) / ry;
                         let inside_pet = (dx * dx + dy * dy) <= 1.0;
                         !inside_pet
                     }
@@ -1132,17 +1188,18 @@ fn spawn_studio_window(
         .resizable(true)
         .decorations(true)
         .transparent(false)
-        .background_color(tauri::window::Color(2, 6, 23, 255))
+        .background_color(tauri::window::Color(20, 20, 21, 255))
         .center()
         .build()
     {
         Ok(win) => win,
         Err(err) => {
             studio_windows.remove(&label);
-            return Err(format!("Gagal membuka window Darkdev Studio: {err}"));
+            return Err(format!("Failed to open Darkdev Studio window: {err}"));
         }
     };
 
+    let _ = win.show();
     let _ = win.set_focus();
     Ok(StudioWindowInfo {
         label,
@@ -2827,9 +2884,16 @@ async fn squad_ask_role(
 }
 
 #[tauri::command]
-fn squad_cancel(approval_hub: State<'_, SharedApprovalHub>) -> Result<(), String> {
+fn squad_cancel(app: AppHandle, approvals: State<'_, SharedApprovalHub>) -> Result<(), String> {
     squad::request_cancel();
-    approval_hub.cancel_all();
+    approvals.cancel_all();
+    squad::emit_avatar_status(&app, None, None);
+    let _ = app.emit(
+        state::EVENT_AGENT_APPROVAL_RESOLVED,
+        agent::ApprovalResolvedPayload {
+            id: "*".to_string(),
+        },
+    );
     Ok(())
 }
 
@@ -3043,6 +3107,7 @@ pub fn run() {
                     guard.set_agent_mode(saved.agent_mode);
                     guard.set_proactive_reactions(saved.proactive_reactions);
                     guard.set_appearance(&saved.studio_theme, &saved.pet_skin, &saved.pet_accessory);
+                    guard.set_pet_scale(saved.pet_scale);
                     guard.set_auto_check_updates(saved.auto_check_updates);
                     guard.set_skipped_version(saved.skipped_version);
                     guard.set_last_update_check_at(saved.last_update_check_at);
@@ -3076,6 +3141,11 @@ pub fn run() {
             }
 
             if let Some(window) = app.get_webview_window("main") {
+                let initial_scale = setup_state
+                    .lock()
+                    .map(|g| g.pet_scale())
+                    .unwrap_or(state::DEFAULT_PET_SCALE);
+                apply_avatar_window_scale(&window, initial_scale);
                 platform::configure_app_and_window(app, &window);
                 spawn_click_through_monitor(window.clone(), setup_state.clone());
                 spawn_autonomous_movement_loop(handle.clone(), window, setup_state.clone());
@@ -3108,6 +3178,7 @@ pub fn run() {
             set_pet_state,
             set_autonomous_movement,
             set_silent_mode,
+            set_pet_scale,
             set_window_title_context,
             set_deep_app_context,
             set_screen_vision_enabled,

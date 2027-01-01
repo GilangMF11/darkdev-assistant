@@ -6,6 +6,33 @@ Format mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id-ID/1.1
 
 ---
 
+## [0.1.5] - 2027-01-01
+
+### Ditambahkan
+- **Permission Squad via Avatar & Live Squad HUD** (`src-tauri/src/agent.rs`, `src-tauri/src/squad.rs`, `src-tauri/src/lib.rs`, `src-tauri/src/state.rs`, `src/index.html`, `src/main.ts`, `src/studio/chat.ts`, `src/types.ts`):
+  - Permintaan izin eksekusi agent Squad kini diteruskan ke **Studio dan Avatar (`main`)** sekaligus, dilengkapi event sinkronisasi `darkdev://agent-approval-resolved` sehingga klik **Deny / Allow session / Allow** di salah satu jendela otomatis menutup modal di jendela lainnya.
+  - Badge status ringkas (`#squad-status-badge`, 1 baris, `pointer-events-none`) di pojok kanan atas Avatar menampilkan peran Squad yang sedang berjalan (`Senior PM`, `Senior UI/UX`, `Senior Architect`, `Senior Engineer`, `Senior Reviewer`, `Senior QA`) tanpa mengganggu area klik pengguna.
+- **Kontrol Ukuran Avatar (Memperbesar & Memperkecil)** (`src-tauri/src/state.rs`, `src-tauri/src/lib.rs`, `src/index.html`, `src/main.ts`, `src/styles.css`):
+  - Menambahkan pengaturan persisten `petScale` (`60%–150%`, default `100%`) melalui kontrol **Size** (`−` / `100%` / `+`) pada menu klik kanan Avatar dengan penskalaan Retina DPI, ukuran jendela otomatis, serta area click-through elips yang menyesuaikan ukuran avatar.
+- **Pemilih Model per Provider & Status Login/Konfigurasi Squad** (`src/studio/squad.ts`, `src/studio/squadChatHelpers.ts`, `src/studio.html`, `tests/squadChatHelpers.test.mjs`):
+  - Tab **Model & Skill** Squad kini menampilkan **Provider Status Strip** (`Configured`, `Logged in`, `Local`, `No API key`, `Not logged in`, `CLI missing`) dan dropdown `<select>` model yang otomatis menyesuaikan provider yang dipilih (termasuk daftar dinamis CLI Antigravity & Command Code serta opsi `Custom model...`).
+- **Status Stage Squad Ikon Saja & Reset Downstream saat Revisi** (`src/studio/squad.ts`, `src-tauri/src/squad.rs`):
+  - Status stepper Squad diganti ke ikon SVG 16px (`stroke-width="1.5"`) dengan tooltip aksesibilitas lengkap.
+  - Menambahkan `reset_downstream_for_revisit`: ketika pipeline sudah sampai QA lalu user men-tag peran lebih awal (mis. `@ui_ux`), seluruh stage di belakangnya (`Architect`, `Engineer`, `Reviewer`, `QA`) otomatis di-reset ke `Pending` beserta penghapusan verdict.
+
+### Diperbaiki
+- **FigCraft Open Editor & Revisi In-Place** (`src-tauri/src/figcraft.rs`, `src-tauri/src/squad.rs`, `src/studio/squad.ts`):
+  - Menghapus flag `open -n` pada macOS dan menambahkan deteksi instance berjalan sehingga klik **Open in FigCraft** berulang kali memfokuskan jendela yang sudah ada (tidak membuka aplikasi/window duplikat), membersihkan prefix verbatim `\\?\` pada Windows, serta menambahkan guard klik ganda.
+  - Konteks revisi UI/UX menyuntikkan artefak proyek saat ini (`02_design.figcraft`, `02_design_spec.md`, `02_design_preview.html`) agar revisi memperbarui proyek yang sedang aktif (dengan backup otomatis sebelum ekspor) dan bukan membuat proyek baru.
+  - Penanganan error & validasi file pada tombol **Open in Editor** di tab Role Artifact, Canvas, Decisions, dan Issues.
+- **Windows 11 Blank Hitam & Tanpa Dependensi Visual Studio** (`.cargo/config.toml`, `src-tauri/tauri.conf.json`, `src-tauri/src/platform.rs`, `src-tauri/src/lib.rs`):
+  - Mengaktifkan static CRT (`+crt-static`) untuk target `windows-msvc` sehingga installer Windows tidak membutuhkan Visual Studio atau Visual C++ Redistributable (`vcruntime140.dll`).
+  - Mengubah `bundle.windows.webviewInstallMode` ke `embedBootstrapper` agar WebView2 dibundel langsung di paket installer `.exe`/`.msi`, serta menyetel `set_background_color(Color(0, 0, 0, 0))` dan `show()` pada `configure_windows` untuk mencegah layar blank hitam pada Windows 11.
+- **Konsistensi Unslop & Bahasa Inggris Standar** (`src/index.html`, `src/main.ts`, `src-tauri/src/tray.rs`, `src/studio.html`, `src/studio/squad.ts`):
+  - Menyelaraskan seluruh overlay Avatar, menu klik kanan Avatar, menu bar macOS (`tray.rs`), serta toolbar Squad ke bahasa Inggris standar dengan palet graphite tenang (`unslop`).
+
+---
+
 ## [0.1.4] - 2026-12-30
 
 ### Ditambahkan

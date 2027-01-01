@@ -3,7 +3,9 @@ use crate::ai::LlmProvider;
 use crate::browser;
 use crate::memory::{ChatRole, ChatTurn};
 use crate::server::ActivityChangedPayload;
-use crate::state::{PetState, EVENT_ACTIVITY_CHANGED, EVENT_AGENT_APPROVAL};
+use crate::state::{
+    PetState, EVENT_ACTIVITY_CHANGED, EVENT_AGENT_APPROVAL, EVENT_AGENT_APPROVAL_RESOLVED,
+};
 use chrono::Local;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -34,7 +36,7 @@ const COMMAND_TIMEOUT_SECS: u64 = 180;
 #[cfg(target_os = "windows")]
 const MAX_CLI_AGENT_PROMPT_BYTES: usize = 24_000;
 #[cfg(not(target_os = "windows"))]
-const MAX_CLI_AGENT_PROMPT_BYTES: usize = 64_000;
+const MAX_CLI_AGENT_PROMPT_BYTES: usize = 200_000;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -44,6 +46,14 @@ pub struct ApprovalRequestPayload {
     pub summary: String,
     pub detail: String,
     pub target_window: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_label: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalResolvedPayload {
+    pub id: String,
 }
 
 #[derive(Debug)]
@@ -153,6 +163,7 @@ pub struct AgentApprovalHub {
     auto_approve_session: AtomicBool,
     preserve_auto_approve: AtomicBool,
     preferred_window: Mutex<Option<String>>,
+    context_label: Mutex<Option<String>>,
     active_child_pid: Mutex<Option<u32>>,
     pending: Mutex<HashMap<String, oneshot::Sender<bool>>>,
 }
@@ -168,6 +179,9 @@ impl Drop for ApprovalSessionGuard<'_> {
         self.hub.preserve_auto_approve.store(false, Ordering::SeqCst);
         self.hub.auto_approve_session.store(false, Ordering::SeqCst);
         if let Ok(mut guard) = self.hub.preferred_window.lock() {
+            *guard = None;
+        }
+        if let Ok(mut guard) = self.hub.context_label.lock() {
             *guard = None;
         }
     }
@@ -204,6 +218,16 @@ impl AgentApprovalHub {
 
     pub fn preferred_window(&self) -> Option<String> {
         self.preferred_window.lock().ok().and_then(|g| g.clone())
+    }
+
+    pub fn set_context_label(&self, label: Option<String>) {
+        if let Ok(mut guard) = self.context_label.lock() {
+            *guard = label.filter(|s| !s.trim().is_empty());
+        }
+    }
+
+    pub fn context_label(&self) -> Option<String> {
+        self.context_label.lock().ok().and_then(|g| g.clone())
     }
 
     pub fn is_cancelled(&self) -> bool {
@@ -308,15 +332,23 @@ impl AgentApprovalHub {
             })
             .unwrap_or_else(|| "main".to_string());
 
+        let context_label = self.context_label();
         let payload = ApprovalRequestPayload {
             id: id.clone(),
             tool: tool.to_string(),
             summary,
             detail,
             target_window: target_label.clone(),
+            context_label,
         };
 
-        let _ = app.emit_to(&target_label, EVENT_AGENT_APPROVAL, payload);
+        let _ = app.emit_to(&target_label, EVENT_AGENT_APPROVAL, payload.clone());
+        // Mirror approval to the always-on-top avatar window so Squad/Studio permissions can be handled from Avatar too.
+        if target_label != "main" && app.get_webview_window("main").is_some() {
+            let mut avatar_payload = payload;
+            avatar_payload.target_window = "main".to_string();
+            let _ = app.emit_to("main", EVENT_AGENT_APPROVAL, avatar_payload);
+        }
 
         match tokio::time::timeout(Duration::from_secs(APPROVAL_TIMEOUT_SECS), rx).await {
             Ok(Ok(approved)) => approved,
@@ -324,6 +356,10 @@ impl AgentApprovalHub {
                 if let Ok(mut guard) = self.pending.lock() {
                     guard.remove(&id);
                 }
+                let _ = app.emit(
+                    EVENT_AGENT_APPROVAL_RESOLVED,
+                    ApprovalResolvedPayload { id },
+                );
                 false
             }
         }

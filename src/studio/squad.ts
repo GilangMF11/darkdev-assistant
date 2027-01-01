@@ -2,8 +2,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { renderMarkdownToHtml } from "../markdownPreview";
 import {
+  AgyModelInfo,
   AiConfig,
   ChatStreamPayload,
+  CommandCodeAuthStatus,
+  CommandCodeModelInfo,
+  CopilotAuthStatus,
   EVENT_AI_CONFIG_CHANGED,
   EVENT_CHAT_STREAM,
   EVENT_SQUAD_FIGCRAFT_UPDATED,
@@ -29,10 +33,14 @@ import { attachFileMentionAutocomplete } from "./chat";
 import { openFileInEditor, reloadOpenTabsFromDisk } from "./editor";
 import { dismissActiveModal } from "./modals";
 import {
+  ProviderModelOption,
+  ProviderRuntimeStatusMap,
   formatIssuesAsMarkdown,
+  getProviderModelOptions,
   parseAskMention,
   parseDecisionsHistory,
   resolveEffectiveProfile,
+  resolveProviderConfigStatus,
 } from "./squadChatHelpers";
 import {
   CANVAS_VIEWPORTS,
@@ -58,15 +66,99 @@ const SQUAD_ROLES: readonly SquadRole[] = [
 ];
 
 const ROLE_AI_PROVIDERS: ReadonlyArray<{ value: string; label: string }> = [
-  { value: "", label: "Ikuti Global" },
+  { value: "", label: "Follow Global" },
   { value: "gemini", label: "Gemini" },
   { value: "openai", label: "OpenAI" },
   { value: "anthropic", label: "Anthropic" },
   { value: "ollama", label: "Ollama" },
-  { value: "antigravity", label: "Antigravity (agy)" },
+  { value: "antigravity", label: "Antigravity" },
   { value: "copilot", label: "GitHub Copilot" },
   { value: "commandcode", label: "Command Code" },
 ];
+
+const SQUAD_CUSTOM_MODEL_VALUE = "__custom__";
+let providerRuntimeStatuses: ProviderRuntimeStatusMap = {};
+let dynamicProviderModels: Partial<Record<string, ProviderModelOption[]>> = {};
+let providerMetadataLoaded = false;
+let loadingProviderMetadata = false;
+const manualModelRoles = new Set<SquadRole>();
+
+function providerDotClass(state: "ready" | "needs_auth" | "missing" | "checking"): string {
+  if (state === "ready") return "bg-[#4cc38a]";
+  if (state === "needs_auth") return "bg-[#e5a93c]";
+  return "bg-[#85858b]";
+}
+
+async function refreshSquadProviderMetadata(force = false): Promise<void> {
+  if (loadingProviderMetadata) return;
+  if (providerMetadataLoaded && !force) return;
+  loadingProviderMetadata = true;
+  if (force) {
+    providerRuntimeStatuses = {};
+    renderRoleAiConfig();
+  }
+  try {
+    const [, copilotRes, ccAuthRes, agyModelsRes, ccModelsRes] = await Promise.allSettled([
+      ensureGlobalAiConfig(),
+      invoke<CopilotAuthStatus>("copilot_auth_status"),
+      invoke<CommandCodeAuthStatus>("commandcode_auth_status"),
+      invoke<AgyModelInfo[]>("agy_list_models"),
+      invoke<CommandCodeModelInfo[]>("commandcode_list_models"),
+    ]);
+
+    const nextStatuses: ProviderRuntimeStatusMap = {};
+
+    if (copilotRes.status === "fulfilled") {
+      const s = copilotRes.value;
+      nextStatuses.copilot = s.installed && s.authenticated
+        ? { state: "ready", label: s.account ? `Logged in (${s.account})` : "Logged in" }
+        : s.installed
+          ? { state: "needs_auth", label: "Not logged in" }
+          : { state: "missing", label: "CLI missing" };
+    } else {
+      nextStatuses.copilot = { state: "missing", label: "Unavailable" };
+    }
+
+    if (ccAuthRes.status === "fulfilled") {
+      const s = ccAuthRes.value;
+      nextStatuses.commandcode = s.installed && s.authenticated
+        ? { state: "ready", label: "Logged in" }
+        : s.installed
+          ? { state: "needs_auth", label: "Not logged in" }
+          : { state: "missing", label: "CLI missing" };
+    } else {
+      nextStatuses.commandcode = { state: "missing", label: "Unavailable" };
+    }
+
+    const nextModels: Partial<Record<string, ProviderModelOption[]>> = { ...dynamicProviderModels };
+    if (agyModelsRes.status === "fulfilled") {
+      const models = agyModelsRes.value.map((m) => ({
+        id: m.id,
+        label: m.label && m.label !== m.id ? `${m.label} (${m.id})` : m.id,
+      }));
+      nextModels.antigravity = models;
+      nextStatuses.antigravity = models.length > 0
+        ? { state: "ready", label: "Logged in" }
+        : { state: "needs_auth", label: "Not logged in" };
+    } else {
+      nextStatuses.antigravity = { state: "needs_auth", label: "Not logged in" };
+    }
+
+    if (ccModelsRes.status === "fulfilled") {
+      nextModels.commandcode = ccModelsRes.value.map((m) => ({
+        id: m.id,
+        label: m.label && m.label !== m.id ? `${m.label} (${m.id})` : m.id,
+      }));
+    }
+
+    providerRuntimeStatuses = nextStatuses;
+    dynamicProviderModels = nextModels;
+    providerMetadataLoaded = true;
+  } finally {
+    loadingProviderMetadata = false;
+    renderRoleAiConfig();
+  }
+}
 
 const ROLE_LABELS: Record<SquadRole, string> = {
   pm: "1. Senior PM",
@@ -84,25 +176,46 @@ const LOADING_SPINNER_HTML = `<svg class="h-3 w-3 shrink-0 animate-spin" viewBox
   <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" />
 </svg>`;
 
-const STATUS_BADGE: Record<StageStatus, { label: string; cls: string }> = {
-  pending: { label: "Pending", cls: "border-slate-700 bg-slate-800/80 text-slate-300" },
+const statusSvg = (cls: string, body: string): string =>
+  `<svg class="h-4 w-4 shrink-0 ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+
+const STATUS_BADGE: Record<StageStatus, { label: string; icon: string }> = {
+  pending: {
+    label: "Pending",
+    icon: statusSvg("text-[#85858b]", '<circle cx="12" cy="12" r="8"/>'),
+  },
   running: {
     label: "Running",
-    cls: "border-[var(--studio-primary-border)] bg-slate-900 text-slate-100",
+    icon: statusSvg(
+      "animate-spin text-[#ededed]",
+      '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>'
+    ),
   },
   waiting_approval: {
     label: "Awaiting Approval",
-    cls: "border-amber-500/45 bg-amber-950/35 text-amber-200",
+    icon: statusSvg(
+      "text-[#e5a93c]",
+      '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'
+    ),
   },
   changes_requested: {
     label: "Changes Requested",
-    cls: "border-rose-500/45 bg-rose-950/35 text-rose-200",
+    icon: statusSvg(
+      "text-[#e5484d]",
+      '<circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><path d="M12 16h.01"/>'
+    ),
   },
   approved: {
     label: "Approved",
-    cls: "border-emerald-500/40 bg-emerald-950/30 text-emerald-200",
+    icon: statusSvg(
+      "text-[#4cc38a]",
+      '<circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/>'
+    ),
   },
-  skipped: { label: "Skipped", cls: "border-slate-800 bg-slate-900/50 text-slate-500" },
+  skipped: {
+    label: "Skipped",
+    icon: statusSvg("text-[#85858b]/60", '<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>'),
+  },
 };
 
 function getMaxLoops(board: SquadBoard | null | undefined): number {
@@ -395,18 +508,42 @@ async function saveRoleAi(
 
 function renderRoleAiConfig(): void {
   const summaryEl = document.getElementById("squad-ai-global-summary");
+  const providerStripEl = document.getElementById("squad-ai-provider-strip");
   const lockNoteEl = document.getElementById("squad-ai-lock-note");
   const emptyEl = document.getElementById("squad-ai-empty");
   const bulkBarEl = document.getElementById("squad-ai-bulk-bar");
   const resetAllBtn = document.getElementById("squad-ai-reset-all") as HTMLButtonElement | null;
+  const refreshBtn = document.getElementById("squad-ai-refresh-providers") as HTMLButtonElement | null;
   const listEl = document.getElementById("squad-ai-role-list");
 
   const globalProvider = (globalAiConfig?.llmProvider ?? "").trim().toLowerCase() || "gemini";
   const globalModel =
     (globalProvider === "gemini" ? globalAiConfig?.geminiModel : globalAiConfig?.llmModel)?.trim() ||
-    "(default provider)";
+    "(provider default)";
   if (summaryEl) {
     summaryEl.textContent = `Global: ${globalProvider} · ${globalModel}`;
+  }
+  if (refreshBtn) {
+    refreshBtn.disabled = loadingProviderMetadata;
+    refreshBtn.textContent = loadingProviderMetadata ? "Checking" : "Refresh status";
+  }
+
+  if (providerStripEl) {
+    providerStripEl.innerHTML = "";
+    for (const def of ROLE_AI_PROVIDERS) {
+      if (!def.value) continue;
+      const st = resolveProviderConfigStatus(def.value, globalAiConfig, providerRuntimeStatuses);
+      const chip = document.createElement("span");
+      chip.className =
+        "inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#19191b] px-2 py-1 text-[11px] text-[#a1a1a6]";
+      chip.title = `${def.label}: ${st.label}`;
+      chip.innerHTML = `
+        <span class="h-1.5 w-1.5 shrink-0 rounded-full ${providerDotClass(st.state)}" aria-hidden="true"></span>
+        <span class="font-medium text-[#ededed]">${escapeHtml(def.label)}</span>
+        <span class="font-mono text-[10px] text-[#85858b]">${escapeHtml(st.label)}</span>
+      `;
+      providerStripEl.appendChild(chip);
+    }
   }
 
   if (!listEl) return;
@@ -444,100 +581,159 @@ function renderRoleAiConfig(): void {
     const explicitProvider = (entry.provider ?? "").trim().toLowerCase();
     const explicitModel = (entry.model ?? "").trim();
     const eff = resolveEffectiveProfile(role, roleAi, globalAiConfig);
+    const effProviderStatus = resolveProviderConfigStatus(
+      eff.provider,
+      globalAiConfig,
+      providerRuntimeStatuses
+    );
     const isCustom = !eff.providerInherited || !eff.modelInherited;
+    const providerModels = getProviderModelOptions(eff.provider, dynamicProviderModels);
+    const isManualMode = manualModelRoles.has(role);
 
     const row = document.createElement("div");
     row.className =
-      "space-y-1.5 rounded border border-slate-800 bg-slate-900/60 px-2.5 py-2";
+      "space-y-2 rounded-lg border border-white/[0.08] bg-[#19191b] px-3 py-2";
 
     const top = document.createElement("div");
     top.className = "flex flex-wrap items-center gap-2";
 
     const roleMeta = document.createElement("div");
-    roleMeta.className = "flex min-w-[118px] items-center gap-2";
+    roleMeta.className = "flex min-w-[120px] items-center gap-2";
     const dot = document.createElement("span");
     dot.setAttribute("aria-hidden", "true");
-    dot.className = isCustom
-      ? "inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--studio-primary-border)]"
-      : "inline-block h-1.5 w-1.5 shrink-0 rounded-full border border-slate-600";
+    dot.title = `${eff.provider}: ${effProviderStatus.label}`;
+    dot.className = `inline-block h-1.5 w-1.5 shrink-0 rounded-full ${providerDotClass(effProviderStatus.state)}`;
     const nameSpan = document.createElement("span");
-    nameSpan.className = "text-[11px] font-medium text-slate-200";
+    nameSpan.className = "text-xs font-medium text-[#ededed]";
     nameSpan.textContent = ROLE_LABELS[role];
     roleMeta.append(dot, nameSpan);
 
     const providerSel = document.createElement("select");
     providerSel.className =
-      "h-7 min-w-[132px] rounded border border-slate-700 bg-slate-950 px-2 text-[11px] text-slate-100 outline-none focus:border-[var(--studio-primary-border)] disabled:opacity-50";
-    providerSel.setAttribute("aria-label", `Provider AI untuk ${ROLE_LABELS[role]}`);
+      "h-8 min-w-[168px] rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 text-[11px] text-[#ededed] outline-none focus:border-white/25 disabled:opacity-50";
+    providerSel.setAttribute("aria-label", `AI provider for ${ROLE_LABELS[role]}`);
     providerSel.disabled = locked;
     for (const optDef of ROLE_AI_PROVIDERS) {
       const opt = document.createElement("option");
       opt.value = optDef.value;
-      opt.textContent = optDef.label;
+      if (!optDef.value) {
+        const gStatus = resolveProviderConfigStatus(globalProvider, globalAiConfig, providerRuntimeStatuses);
+        opt.textContent = `${optDef.label} (${globalProvider} · ${gStatus.label})`;
+      } else {
+        const st = resolveProviderConfigStatus(optDef.value, globalAiConfig, providerRuntimeStatuses);
+        opt.textContent = `${optDef.label} · ${st.label}`;
+      }
       providerSel.appendChild(opt);
     }
     providerSel.value = explicitProvider;
+
+    const modelWrap = document.createElement("div");
+    modelWrap.className = "flex min-w-[180px] flex-1 items-center gap-1.5";
+
+    const modelSel = document.createElement("select");
+    modelSel.className =
+      "h-8 w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 font-mono text-[11px] text-[#ededed] outline-none focus:border-white/25 disabled:opacity-50";
+    modelSel.setAttribute("aria-label", `Model for ${ROLE_LABELS[role]}`);
+    modelSel.disabled = locked;
+
+    const defaultModelOpt = document.createElement("option");
+    defaultModelOpt.value = "";
+    defaultModelOpt.textContent = eff.modelInherited
+      ? `Default (${eff.model || "provider default"})`
+      : "Provider default";
+    modelSel.appendChild(defaultModelOpt);
+
+    for (const m of providerModels) {
+      const opt = document.createElement("option");
+      opt.value = m.id;
+      opt.textContent = m.label;
+      modelSel.appendChild(opt);
+    }
+    if (explicitModel && !providerModels.some((m) => m.id === explicitModel)) {
+      const savedOpt = document.createElement("option");
+      savedOpt.value = explicitModel;
+      savedOpt.textContent = `${explicitModel} (custom)`;
+      modelSel.appendChild(savedOpt);
+    }
+    const customOpt = document.createElement("option");
+    customOpt.value = SQUAD_CUSTOM_MODEL_VALUE;
+    customOpt.textContent = "Custom model...";
+    modelSel.appendChild(customOpt);
+    modelSel.value = isManualMode ? SQUAD_CUSTOM_MODEL_VALUE : explicitModel;
 
     const modelInput = document.createElement("input");
     modelInput.type = "text";
     modelInput.maxLength = 120;
     modelInput.value = explicitModel;
-    modelInput.placeholder = `Ikuti global (${eff.model || "default"})`;
+    modelInput.placeholder = `Custom model for ${eff.provider}`;
     modelInput.disabled = locked;
-    modelInput.setAttribute("aria-label", `Model kustom untuk ${ROLE_LABELS[role]}`);
+    modelInput.setAttribute("aria-label", `Custom model for ${ROLE_LABELS[role]}`);
     modelInput.className =
-      "h-7 min-w-[160px] flex-1 rounded border border-slate-700 bg-slate-950 px-2 font-mono text-[11px] text-slate-100 placeholder:text-slate-500 outline-none focus:border-[var(--studio-primary-border)] disabled:opacity-50";
+      "h-8 w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 font-mono text-[11px] text-[#ededed] placeholder:text-[#85858b] outline-none focus:border-white/25 disabled:opacity-50";
+
+    if (isManualMode) {
+      modelSel.classList.add("hidden");
+    } else {
+      modelInput.classList.add("hidden");
+    }
+    modelWrap.append(modelSel, modelInput);
 
     const resetBtn = document.createElement("button");
     resetBtn.type = "button";
     resetBtn.textContent = "Reset";
     resetBtn.disabled = locked || !isCustom;
-    resetBtn.className = "btn-neutral h-7 rounded px-2 text-[11px] font-medium disabled:opacity-40";
+    resetBtn.className =
+      "h-8 rounded-lg border border-white/[0.08] bg-[#141415] px-2.5 text-[11px] font-medium text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed] disabled:opacity-40";
 
     const applyAllBtn = document.createElement("button");
     applyAllBtn.type = "button";
-    applyAllBtn.textContent = "Terapkan ke semua";
+    applyAllBtn.textContent = "Apply to all";
     applyAllBtn.disabled = locked;
     applyAllBtn.className =
-      "btn-neutral h-7 rounded px-2 text-[11px] font-medium disabled:opacity-40";
+      "h-8 rounded-lg border border-white/[0.08] bg-[#141415] px-2.5 text-[11px] font-medium text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed] disabled:opacity-40";
 
     const footer = document.createElement("div");
-    footer.className = "flex flex-wrap items-center justify-between gap-2 pl-3.5 text-[10px]";
+    footer.className = "flex flex-wrap items-center justify-between gap-2 pl-3.5 text-[11px]";
     const readout = document.createElement("span");
-    readout.className = "font-mono text-slate-400";
+    readout.className = "font-mono text-[#85858b]";
     const provTag = eff.providerInherited ? " (global)" : "";
     const modelTag = eff.modelInherited ? " (global)" : "";
-    readout.textContent = `Aktif: ${eff.provider}${provTag} / ${eff.model || "(default provider)"}${modelTag}`;
+    const authWarning =
+      effProviderStatus.state !== "ready" ? ` · ${effProviderStatus.label}` : "";
+    readout.textContent = `Active: ${eff.provider}${provTag} / ${eff.model || "(provider default)"}${modelTag}${authWarning}`;
+    if (effProviderStatus.state === "needs_auth") {
+      readout.className = "font-mono text-[#e5a93c]";
+    }
 
     const errorEl = document.createElement("span");
     errorEl.setAttribute("role", "alert");
-    errorEl.className = "hidden text-[10px] text-rose-300";
+    errorEl.className = "hidden text-[11px] text-[#e5484d]";
 
     providerSel.addEventListener("change", () => {
+      manualModelRoles.delete(role);
       const next = cloneRoleAiMap(activeDetail?.board.roleAi);
       const nextProv = providerSel.value.trim() || null;
-      const curModel = next[role]?.model?.trim() || null;
-      if (nextProv || curModel) {
-        next[role] = { provider: nextProv, model: curModel };
+      // Clear stale model from previous provider so the new provider's picker starts clean
+      if (nextProv) {
+        next[role] = { provider: nextProv, model: null };
       } else {
         delete next[role];
       }
-      void saveRoleAi(next, `Provider @${role} diperbarui.`);
+      void saveRoleAi(next, `Updated provider for @${role}`);
     });
 
-    const commitModel = () => {
-      const raw = modelInput.value;
-      if (raw.length > 0 && raw.trim().length === 0) {
-        modelInput.setAttribute("aria-invalid", "true");
-        errorEl.textContent = "Nama model tidak boleh hanya spasi.";
-        errorEl.classList.remove("hidden");
+    modelSel.addEventListener("change", () => {
+      const picked = modelSel.value;
+      if (picked === SQUAD_CUSTOM_MODEL_VALUE) {
+        manualModelRoles.add(role);
+        modelSel.classList.add("hidden");
+        modelInput.classList.remove("hidden");
+        modelInput.focus();
+        modelInput.select();
         return;
       }
-      modelInput.removeAttribute("aria-invalid");
-      errorEl.textContent = "";
-      errorEl.classList.add("hidden");
-
-      const trimmed = raw.trim();
+      manualModelRoles.delete(role);
+      const trimmed = picked.trim();
       if (trimmed === explicitModel) return;
       const next = cloneRoleAiMap(activeDetail?.board.roleAi);
       const curProv = next[role]?.provider?.trim() || null;
@@ -546,15 +742,42 @@ function renderRoleAiConfig(): void {
       } else {
         delete next[role];
       }
-      void saveRoleAi(next, `Model @${role} diperbarui.`);
+      void saveRoleAi(next, `Updated model for @${role}`);
+    });
+
+    const commitModelInput = () => {
+      const raw = modelInput.value;
+      if (raw.length > 0 && raw.trim().length === 0) {
+        modelInput.setAttribute("aria-invalid", "true");
+        errorEl.textContent = "Model name cannot be blank";
+        errorEl.classList.remove("hidden");
+        return;
+      }
+      modelInput.removeAttribute("aria-invalid");
+      errorEl.textContent = "";
+      errorEl.classList.add("hidden");
+      manualModelRoles.delete(role);
+
+      const trimmed = raw.trim();
+      if (trimmed === explicitModel) {
+        renderRoleAiConfig();
+        return;
+      }
+      const next = cloneRoleAiMap(activeDetail?.board.roleAi);
+      const curProv = next[role]?.provider?.trim() || null;
+      if (curProv || trimmed) {
+        next[role] = { provider: curProv, model: trimmed || null };
+      } else {
+        delete next[role];
+      }
+      void saveRoleAi(next, `Updated model for @${role}`);
     };
 
     modelInput.addEventListener("blur", (event) => {
-      // Do not destroy row DOM before click fires when moving focus directly to row action buttons.
       if (event.relatedTarget === applyAllBtn || event.relatedTarget === resetBtn) {
         return;
       }
-      commitModel();
+      commitModelInput();
     });
     modelInput.addEventListener("keydown", (event) => {
       if (event.key === "Enter") {
@@ -562,39 +785,48 @@ function renderRoleAiConfig(): void {
         modelInput.blur();
       } else if (event.key === "Escape") {
         event.preventDefault();
+        manualModelRoles.delete(role);
         modelInput.value = explicitModel;
         modelInput.removeAttribute("aria-invalid");
         errorEl.textContent = "";
         errorEl.classList.add("hidden");
+        renderRoleAiConfig();
       }
     });
 
     resetBtn.addEventListener("click", () => {
+      manualModelRoles.delete(role);
       const next = cloneRoleAiMap(activeDetail?.board.roleAi);
       delete next[role];
-      void saveRoleAi(next, `Konfigurasi @${role} di-reset ke global.`);
+      void saveRoleAi(next, `Reset @${role} to global`);
     });
 
     applyAllBtn.addEventListener("click", () => {
-      if (modelInput.value.length > 0 && !modelInput.value.trim()) {
+      const activeMod = manualModelRoles.has(role)
+        ? modelInput.value.trim()
+        : modelSel.value === SQUAD_CUSTOM_MODEL_VALUE
+          ? modelInput.value.trim()
+          : modelSel.value.trim();
+      if (manualModelRoles.has(role) && modelInput.value.length > 0 && !activeMod) {
         modelInput.setAttribute("aria-invalid", "true");
-        errorEl.textContent = "Nama model tidak boleh hanya spasi.";
+        errorEl.textContent = "Model name cannot be blank";
         errorEl.classList.remove("hidden");
         modelInput.focus();
         return;
       }
+      manualModelRoles.clear();
       const next: Record<string, RoleAiProfile> = {};
       const prov = providerSel.value.trim() || null;
-      const mod = modelInput.value.trim() || null;
+      const mod = activeMod || null;
       if (prov || mod) {
         for (const r of SQUAD_ROLES) {
           next[r] = { provider: prov, model: mod };
         }
       }
-      void saveRoleAi(next, `Konfigurasi @${role} diterapkan ke semua peran.`);
+      void saveRoleAi(next, `Applied @${role} configuration to all roles`);
     });
 
-    top.append(roleMeta, providerSel, modelInput, resetBtn, applyAllBtn);
+    top.append(roleMeta, providerSel, modelWrap, resetBtn, applyAllBtn);
     footer.append(readout, errorEl);
 
     const skillsWrap = document.createElement("div");
@@ -1105,33 +1337,29 @@ function renderStepper(): void {
     const badge = STATUS_BADGE[stage.status] ?? STATUS_BADGE.pending;
     const isSelected = stage.role === selectedRole;
     const isCurrent = stage.role === board.activeStage;
-    const isRunning = stage.status === "running";
+    const isSkipped = stage.status === "skipped";
     const btn = document.createElement("button");
     btn.type = "button";
     const effTag = formatEffectiveAiTag(stage.role);
-    btn.title = `${ROLE_LABELS[stage.role]} · ${effTag}`;
-    btn.setAttribute("aria-label", `${ROLE_LABELS[stage.role]}, ${badge.label}, ${effTag}`);
+    const verdictSuffix = stage.verdict ? ` · ${stage.verdict}` : "";
+    const statusText = `${badge.label}${verdictSuffix}`;
+    btn.title = `${ROLE_LABELS[stage.role]} · ${statusText} · ${effTag}`;
+    btn.setAttribute("aria-label", `${ROLE_LABELS[stage.role]}, ${statusText}, ${effTag}`);
     btn.setAttribute("aria-pressed", String(isSelected));
     if (isCurrent) {
       btn.setAttribute("aria-current", "step");
     }
-    btn.className = `flex flex-col items-start gap-1 rounded-lg border px-3 py-2 text-left transition ${
+    btn.className = `flex h-9 items-center justify-between gap-2 rounded-lg border px-3 text-left transition-colors duration-150 ${
       isSelected
-        ? "border-[var(--studio-primary-border)] bg-slate-900"
+        ? "border-[var(--studio-primary-border)] bg-[#232325]"
         : isCurrent
-          ? "border-slate-600 bg-slate-900/90 hover:border-slate-500"
-          : "border-slate-800 bg-slate-950/70 hover:border-slate-600"
+          ? "border-white/15 bg-[#19191b] hover:bg-[#232325]"
+          : "border-white/[0.08] bg-[#141415] hover:border-white/15 hover:bg-[#19191b]"
     }`;
-    const verdictSuffix = stage.verdict ? ` · ${stage.verdict}` : "";
-    const runningIndicator = isRunning
-      ? `<span class="inline-flex shrink-0 items-center text-[var(--studio-primary-border)]" aria-hidden="true">${LOADING_SPINNER_HTML}</span>`
-      : "";
+    const labelColor = isSkipped ? "text-[#85858b]" : "text-[#ededed]";
     btn.innerHTML = `
-      <span class="flex w-full items-center justify-between gap-1 truncate text-[11px] font-semibold text-slate-100">
-        <span class="truncate">${escapeHtml(ROLE_LABELS[stage.role])}</span>
-        ${runningIndicator}
-      </span>
-      <span class="rounded border px-1.5 py-0.5 text-[10px] font-medium ${badge.cls}">${escapeHtml(badge.label + verdictSuffix)}</span>
+      <span class="truncate text-xs font-medium ${labelColor}">${escapeHtml(ROLE_LABELS[stage.role])}</span>
+      <span class="inline-flex shrink-0 items-center justify-center" title="${escapeHtml(statusText)}">${badge.icon}</span>
     `;
     btn.addEventListener("click", () => {
       selectedRole = stage.role;
@@ -1195,8 +1423,8 @@ function renderSlopControls(warnings: SlopWarning[], hasPreview: boolean): void 
     badgeBtn.disabled = true;
     badgeBtn.setAttribute("aria-expanded", "false");
     badgeBtn.className =
-      "h-7 rounded border border-emerald-500/40 bg-emerald-950/30 px-2 text-[11px] font-medium text-emerald-200";
-    badgeBtn.textContent = "Anti-Slop: Lolos";
+      "h-7 rounded-lg border border-white/[0.08] bg-[#19191b] px-2.5 text-[11px] font-medium text-[#4cc38a]";
+    badgeBtn.textContent = "Anti-Slop: Passed";
     drawerEl.classList.add("hidden");
     drawerEl.innerHTML = "";
     return;
@@ -1205,22 +1433,22 @@ function renderSlopControls(warnings: SlopWarning[], hasPreview: boolean): void 
   badgeBtn.disabled = false;
   badgeBtn.setAttribute("aria-expanded", String(slopDrawerOpen));
   badgeBtn.className =
-    "h-7 rounded border border-amber-500/45 bg-amber-950/35 px-2 text-[11px] font-medium text-amber-200 hover:bg-amber-950/55";
-  badgeBtn.textContent = `Anti-Slop: ${warnings.length} Peringatan`;
+    "h-7 rounded-lg border border-white/[0.08] bg-[#19191b] px-2.5 text-[11px] font-medium text-[#e5a93c] transition-colors duration-150 hover:bg-[#232325]";
+  badgeBtn.textContent = `Anti-Slop: ${warnings.length} warning${warnings.length === 1 ? "" : "s"}`;
 
   drawerEl.classList.toggle("hidden", !slopDrawerOpen);
   drawerEl.innerHTML = `
-    <div class="flex items-center justify-between gap-2 text-slate-300">
-      <span class="font-semibold">Pemeriksaan Anti-AI-Slop (Advisory)</span>
-      <span class="text-[10px] text-slate-400">Tidak memblokir Approve jika disengaja</span>
+    <div class="flex items-center justify-between gap-2 text-[#a1a1a6]">
+      <span class="font-medium text-[#ededed]">Anti-AI-Slop Check (Advisory)</span>
+      <span class="text-[10px] text-[#85858b]">Does not block approval if intentional</span>
     </div>
     <ul class="space-y-1">
       ${warnings
         .map(
-          (w) => `<li class="flex flex-wrap items-center gap-2 rounded border border-slate-800 bg-slate-950/80 px-2 py-1">
-            <span class="font-mono text-[10px] text-amber-200">${escapeHtml(w.rule)}</span>
-            <span class="text-slate-200">${escapeHtml(w.label)}</span>
-            <span class="font-mono text-[10px] text-slate-400">${escapeHtml(w.snippet)}</span>
+          (w) => `<li class="flex flex-wrap items-center gap-2 rounded-lg border border-white/[0.08] bg-[#141415] px-2 py-1">
+            <span class="font-mono text-[10px] text-[#e5a93c]">${escapeHtml(w.rule)}</span>
+            <span class="text-[#ededed]">${escapeHtml(w.label)}</span>
+            <span class="font-mono text-[10px] text-[#85858b]">${escapeHtml(w.snippet)}</span>
           </li>`
         )
         .join("")}
@@ -1552,8 +1780,8 @@ function renderViewer(): void {
   if (instrEl) {
     instrEl.placeholder =
       selectedRole === "ui_ux"
-        ? "Instruksi tambahan atau referensi Figma/Stitch MCP sebelum 'Jalankan 2. UI/UX'..."
-        : "Instruksi tambahan opsional sebelum klik 'Jalankan Peran'...";
+        ? "Optional design notes or Figma/FigCraft instructions before running UI/UX"
+        : "Optional instructions before running this role";
   }
 
   body?.classList.toggle("hidden", activeView === "canvas");
@@ -1569,7 +1797,7 @@ function renderViewer(): void {
   if (!body) return;
   if (!activeDetail) {
     body.innerHTML =
-      '<p class="text-slate-400">Buat atau pilih sesi Senior Squad untuk memulai kolaborasi PM → UI/UX → Architect → Engineer → Reviewer → QA.</p>';
+      '<p class="text-[#85858b]">Create or select a Senior Squad session to start PM → UI/UX → Architect → Engineer → Reviewer → QA.</p>';
     if (openBtn) openBtn.disabled = true;
     if (runBtn) runBtn.disabled = true;
     if (approveBtn) approveBtn.disabled = true;
@@ -1594,10 +1822,10 @@ function renderViewer(): void {
     const isRerun = stage?.status === "approved";
     runBtn.disabled = isRunningStage || stage?.status === "skipped";
     runBtn.textContent = isRerun
-      ? `Jalankan Ulang ${ROLE_LABELS[selectedRole]}`
-      : `Jalankan ${ROLE_LABELS[selectedRole]}`;
+      ? `Re-run ${ROLE_LABELS[selectedRole]}`
+      : `Run ${ROLE_LABELS[selectedRole]}`;
     runBtn.title = isRerun
-      ? "Menjalankan ulang akan me-reset tahap sesudahnya ke Pending"
+      ? "Re-running resets downstream stages to Pending"
       : "";
   }
   if (approveBtn) {
@@ -1607,7 +1835,7 @@ function renderViewer(): void {
         s.status !== "skipped" &&
         s.status !== "approved"
     );
-    approveBtn.textContent = hasNextStage ? "Setujui & Lanjut" : "Setujui & Selesai";
+    approveBtn.textContent = hasNextStage ? "Approve & Continue" : "Approve & Finish";
     approveBtn.disabled =
       isRunningStage ||
       stage?.status === "skipped" ||
@@ -1624,7 +1852,7 @@ function renderViewer(): void {
     const raw = activeDetail.decisions.trim();
     body.innerHTML = raw
       ? renderMarkdownToHtml(raw)
-      : '<p class="text-slate-400">Belum ada catatan diskusi lintas peran di decisions.md.</p>';
+      : '<p class="text-[#85858b]">No cross-role discussion entries in decisions.md yet.</p>';
     return;
   }
 
@@ -1632,7 +1860,7 @@ function renderViewer(): void {
     if (openBtn) openBtn.disabled = false;
     if (activeDetail.issues.length === 0) {
       body.innerHTML =
-        '<p class="text-slate-400">Belum ada temuan review atau bug QA.</p>';
+        '<p class="text-[#85858b]">No review findings or QA issues recorded.</p>';
       return;
     }
     body.innerHTML = renderMarkdownToHtml(
@@ -1648,10 +1876,10 @@ function renderViewer(): void {
 
   if (!content) {
     body.innerHTML = `
-      <div class="space-y-2 rounded-lg border border-slate-800 bg-slate-900/50 p-3">
-        <p class="font-semibold text-slate-200">${escapeHtml(ROLE_LABELS[selectedRole])} (${escapeHtml(artifactFile)})</p>
-        <p class="text-slate-400">Artefak belum dibuat. Klik <b>Jalankan ${escapeHtml(ROLE_LABELS[selectedRole])}</b> untuk menghasilkan dokumen/implementasi dari peran ini.</p>
-        <p class="text-[11px] text-slate-400"><b>Brief:</b> ${escapeHtml(activeDetail.board.brief)}</p>
+      <div class="space-y-2 rounded-lg border border-white/[0.08] bg-[#19191b] p-3">
+        <p class="font-medium text-[#ededed]">${escapeHtml(ROLE_LABELS[selectedRole])} (${escapeHtml(artifactFile)})</p>
+        <p class="text-[#a1a1a6]">Artifact not created yet. Click <b>Run ${escapeHtml(ROLE_LABELS[selectedRole])}</b> to generate output for this role.</p>
+        <p class="text-[11px] text-[#85858b]"><b>Brief:</b> ${escapeHtml(activeDetail.board.brief)}</p>
       </div>`;
     return;
   }
@@ -1845,9 +2073,14 @@ export async function setupSquadEvents(): Promise<void> {
     btn?.setAttribute("aria-expanded", String(!isNowHidden));
     if (!isNowHidden) {
       void ensureGlobalAiConfig().then(() => renderRoleAiConfig());
+      void refreshSquadProviderMetadata(false);
       renderSessionFigcraftConfig();
       void checkFigcraftStatus("squad-session-figcraft-status", "squad-session-figcraft-bin");
     }
+  });
+
+  document.getElementById("squad-ai-refresh-providers")?.addEventListener("click", () => {
+    void refreshSquadProviderMetadata(true);
   });
 
   document.querySelectorAll<HTMLButtonElement>(".squad-session-engine-btn").forEach((btn) => {
@@ -1957,16 +2190,23 @@ export async function setupSquadEvents(): Promise<void> {
     });
   });
 
+  let isOpeningFigcraft = false;
   document.getElementById("squad-figcraft-open-btn")?.addEventListener("click", async () => {
-    if (!activeDetail) return;
+    if (!activeDetail || isOpeningFigcraft) return;
+    isOpeningFigcraft = true;
+    const openFcBtn = document.getElementById("squad-figcraft-open-btn") as HTMLButtonElement | null;
+    if (openFcBtn) openFcBtn.disabled = true;
     try {
       await invoke("squad_open_figcraft_file", { slug: activeDetail.board.slug });
       figcraftLivePaused = false;
       figcraftLiveError = "";
       void syncFigcraftWatcherState();
-      showToast("Membuka 02_design.figcraft di aplikasi lokal (Live Sync aktif)...");
+      showToast("Opened 02_design.figcraft in FigCraft (Live Sync active)");
     } catch (err) {
       showToast(String(err), true);
+    } finally {
+      isOpeningFigcraft = false;
+      if (openFcBtn) openFcBtn.disabled = false;
     }
   });
 
@@ -2198,16 +2438,30 @@ export async function setupSquadEvents(): Promise<void> {
     const slug = activeDetail.board.slug;
     const stage = activeDetail.board.stages.find((s) => s.role === selectedRole);
     const hasHtmlPreview = Boolean(activeDetail.artifacts["02_design_preview.html"]?.trim());
-    const relFile =
-      activeView === "canvas"
-        ? `.darkdev/squad/${slug}/${hasHtmlPreview ? "02_design_preview.html" : "02_design_spec.md"}`
-        : activeView === "decisions"
-          ? `.darkdev/squad/${slug}/decisions.md`
-          : activeView === "issues"
-            ? `.darkdev/squad/${slug}/issues.json`
-            : `.darkdev/squad/${slug}/${stage?.artifactFile ?? "01_prd.md"}`;
-    await openFileInEditor(relFile, true);
-    switchTab("editor");
+    const hasDesignSpec = Boolean(activeDetail.artifacts["02_design_spec.md"]?.trim());
+    let relFile: string;
+    if (activeView === "canvas") {
+      if (hasHtmlPreview) {
+        relFile = `.darkdev/squad/${slug}/02_design_preview.html`;
+      } else if (hasDesignSpec) {
+        relFile = `.darkdev/squad/${slug}/02_design_spec.md`;
+      } else {
+        showToast("No editable Canvas file available yet", true);
+        return;
+      }
+    } else if (activeView === "decisions") {
+      relFile = `.darkdev/squad/${slug}/decisions.md`;
+    } else if (activeView === "issues") {
+      relFile = `.darkdev/squad/${slug}/issues.json`;
+    } else {
+      relFile = `.darkdev/squad/${slug}/${stage?.artifactFile ?? "01_prd.md"}`;
+    }
+    try {
+      await openFileInEditor(relFile, true);
+      switchTab("editor");
+    } catch (err) {
+      showToast(`Failed to open file in editor: ${String(err)}`, true);
+    }
   });
 
   document.getElementById("squad-run-stage-btn")?.addEventListener("click", async () => {

@@ -2,9 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   formatIssuesAsMarkdown,
+  getProviderModelOptions,
   parseAskMention,
   parseDecisionsHistory,
   resolveEffectiveProfile,
+  resolveProviderConfigStatus,
 } from "../src/studio/squadChatHelpers.ts";
 
 test("parseAskMention routes explicit @role prefixes and aliases cleanly", () => {
@@ -193,4 +195,46 @@ test("resolveEffectiveProfile uses the non-gemini global model for other provide
     providerInherited: false,
     modelInherited: false,
   });
+});
+
+test("getProviderModelOptions returns preset models and prefers dynamic CLI models", () => {
+  const geminiModels = getProviderModelOptions("gemini");
+  assert.ok(geminiModels.some((m) => m.id === "gemini-2.5-flash"));
+
+  const agyModels = getProviderModelOptions("antigravity", {
+    antigravity: [
+      { id: "claude-sonnet", label: "Claude Sonnet" },
+      { id: "claude-sonnet", label: "Duplicate" },
+      { id: "gemini-neon", label: "Gemini Neon" },
+    ],
+  });
+  assert.deepEqual(agyModels, [
+    { id: "claude-sonnet", label: "Claude Sonnet" },
+    { id: "gemini-neon", label: "Gemini Neon" },
+  ]);
+});
+
+test("resolveProviderConfigStatus detects API key, local, and CLI login states", () => {
+  assert.deepEqual(
+    resolveProviderConfigStatus("gemini", { geminiApiKey: "AIza-test" }, {}),
+    { state: "ready", label: "Configured" }
+  );
+  assert.deepEqual(
+    resolveProviderConfigStatus("openai", { openaiApiKey: "" }, {}),
+    { state: "needs_auth", label: "No API key" }
+  );
+  assert.deepEqual(
+    resolveProviderConfigStatus("ollama", {}, {}),
+    { state: "ready", label: "Local" }
+  );
+  assert.deepEqual(
+    resolveProviderConfigStatus("copilot", {}, {
+      copilot: { state: "needs_auth", label: "Not logged in" },
+    }),
+    { state: "needs_auth", label: "Not logged in" }
+  );
+  assert.deepEqual(
+    resolveProviderConfigStatus("antigravity", {}, {}),
+    { state: "checking", label: "Checking" }
+  );
 });
