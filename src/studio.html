@@ -225,8 +225,8 @@
         <button
           id="toggle-sidebar-btn"
           type="button"
-          title="Sembunyikan / Tampilkan Sidebar (⌘B)"
-          aria-label="Sembunyikan / Tampilkan Sidebar"
+          title="Toggle Sidebar (Cmd/Ctrl+B)"
+          aria-label="Toggle Sidebar"
           aria-pressed="true"
           class="icon-btn shrink-0"
         >
@@ -259,27 +259,27 @@
           <div
             id="project-switcher-popover"
             role="dialog"
-            aria-label="Pilih atau kelola proyek"
-            class="hidden absolute left-0 top-full z-50 mt-1.5 max-h-96 w-80 overflow-y-auto rounded-lg border border-white/15 bg-[#0f172a] p-2 shadow-xl"
+            aria-label="Select or manage project"
+            class="hidden absolute left-0 top-full z-50 mt-1.5 max-h-96 w-80 overflow-y-auto rounded-lg border border-white/10 bg-[#141415] p-2 shadow-xl"
           ></div>
         </div>
 
         <span
           id="ws-branch-badge"
-          title="Branch Git aktif"
-          class="hidden max-w-[120px] shrink-0 items-center gap-1 truncate rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[11px] text-slate-300"
+          title="Active Git branch"
+          class="hidden max-w-[120px] shrink-0 items-center gap-1 truncate rounded-md border border-white/[0.08] bg-[#19191b] px-2 py-0.5 font-mono text-[11px] text-[#a1a1a6]"
         ></span>
       </div>
 
-      <!-- Right Zone: Quick Macros (lg+), New Window, Refresh, Toggle Terminal, Update -->
+      <!-- Right Zone: VS Code-style Quick Commands, New Window, Refresh, Toggle Terminal, Update -->
       <div class="flex shrink-0 items-center gap-1.5">
-        <div id="quick-macros-bar" class="hidden items-center gap-1 lg:flex"></div>
+        <div id="quick-macros-bar" class="relative hidden items-center md:flex"></div>
 
         <button
           id="new-window-btn"
           type="button"
-          title="Buka Window Studio Baru (⌘⇧N)"
-          aria-label="Buka Window Studio Baru"
+          title="New Studio Window (Cmd/Ctrl+Shift+N)"
+          aria-label="New Studio Window"
           class="icon-btn"
         >
           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -291,23 +291,10 @@
         </button>
 
         <button
-          id="refresh-ws-btn"
-          type="button"
-          title="Muat ulang workspace"
-          aria-label="Muat ulang workspace"
-          class="icon-btn"
-        >
-          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-            <path d="M21 3v6h-6" />
-          </svg>
-        </button>
-
-        <button
           id="toggle-terminal-btn"
           type="button"
-          title="Tampilkan / Sembunyikan Terminal (⌘J)"
-          aria-label="Tampilkan / Sembunyikan Terminal"
+          title="Toggle Terminal (Cmd/Ctrl+J)"
+          aria-label="Toggle Terminal"
           aria-pressed="true"
           class="icon-btn relative"
         >
@@ -317,7 +304,7 @@
           </svg>
           <span
             id="toggle-terminal-dot"
-            class="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-emerald-400"
+            class="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[#4cc38a]"
             aria-hidden="true"
           ></span>
         </button>
@@ -325,8 +312,8 @@
         <button
           id="updater-header-badge"
           type="button"
-          title="Cek pembaruan Darkdev Assistant"
-          aria-label="Cek pembaruan Darkdev Assistant"
+          title="Check for Darkdev Assistant updates"
+          aria-label="Check for Darkdev Assistant updates"
           class="icon-btn relative"
         >
           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -336,7 +323,7 @@
           </svg>
           <span
             id="updater-header-dot"
-            class="hidden absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-emerald-400"
+            class="hidden absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[#4cc38a]"
             aria-hidden="true"
           ></span>
         </button>
@@ -347,8 +334,8 @@
     <div class="flex min-h-0 flex-1 overflow-hidden">
       <!-- Vertical Activity Bar (44px) -->
       <nav
-        aria-label="Navigasi Studio"
-        class="flex w-11 shrink-0 flex-col items-center border-r border-white/10 bg-[#0b1120] py-2"
+        aria-label="Studio Navigation"
+        class="flex w-11 shrink-0 flex-col items-center border-r border-white/[0.08] bg-[#0f0f10] py-2"
       >
         <div role="tablist" aria-orientation="vertical" class="flex flex-1 flex-col items-center gap-1">
           <!-- Group 1: Core Workspace -->
@@ -376,8 +363,8 @@
             data-tab="search"
             aria-selected="false"
             aria-controls="panel-search"
-            title="Pencarian Global (⌘⇧F)"
-            aria-label="Pencarian Global"
+            title="Global Search (Cmd/Ctrl+Shift+F)"
+            aria-label="Global Search"
             class="studio-tab"
           >
             <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -497,7 +484,7 @@
             data-tab="postman"
             aria-selected="false"
             aria-controls="panel-postman"
-            title="Postman (Koleksi & Environment)"
+            title="Postman (Collections & Environments)"
             aria-label="Postman"
             class="studio-tab"
           >
@@ -517,8 +504,8 @@
               data-tab="appearance"
               aria-selected="false"
               aria-controls="panel-appearance"
-              title="Tema & Skin"
-              aria-label="Tema & Skin"
+              title="Theme & Skin"
+              aria-label="Theme & Skin"
               class="studio-tab"
             >
               <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -537,17 +524,17 @@
       <aside
         id="studio-sidebar"
         style="width: 240px;"
-        class="flex shrink-0 flex-col bg-[#0b1120]/70"
+        class="flex shrink-0 flex-col bg-[#141415]"
       >
-        <div class="flex h-9 shrink-0 items-center justify-between border-b border-white/10 px-2.5">
-          <span class="text-xs font-medium text-slate-200">Explorer</span>
+        <div class="flex h-9 shrink-0 items-center justify-between border-b border-white/[0.08] px-2.5">
+          <span class="text-xs font-medium text-[#ededed]">Explorer</span>
           <div class="flex items-center gap-1">
             <button
               id="new-file-btn"
               type="button"
-              title="Buat File Baru"
-              aria-label="Buat File Baru"
-              class="flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-white/[0.08] hover:text-slate-100"
+              title="New File"
+              aria-label="New File"
+              class="flex h-6 w-6 items-center justify-center rounded-md text-[#85858b] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
             >
               <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
@@ -559,9 +546,9 @@
             <button
               id="new-folder-btn"
               type="button"
-              title="Buat Folder Baru"
-              aria-label="Buat Folder Baru"
-              class="flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-white/[0.08] hover:text-slate-100"
+              title="New Folder"
+              aria-label="New Folder"
+              class="flex h-6 w-6 items-center justify-center rounded-md text-[#85858b] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
             >
               <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M12 10v6" />
@@ -572,28 +559,28 @@
           </div>
         </div>
 
-        <div class="border-b border-white/[0.06] px-2 py-1.5">
+        <div class="border-b border-white/[0.08] px-2 py-1.5">
           <input
             id="explorer-filter"
             type="text"
             autocomplete="off"
-            placeholder="Filter file..."
-            class="w-full rounded border border-white/10 bg-slate-950 px-2 py-1 text-[11px] text-slate-200 placeholder-slate-500 outline-none"
+            placeholder="Filter files"
+            class="h-7 w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
           />
         </div>
 
         <div id="file-tree" class="min-h-0 flex-1 overflow-y-auto p-1.5 font-mono text-[11px]"></div>
 
         <!-- Git Changed Files -->
-        <div class="border-t border-white/10">
+        <div class="border-t border-white/[0.08]">
           <div class="flex items-center justify-between px-2.5 py-1.5">
-            <span class="text-[11px] font-medium text-slate-300">Perubahan Git</span>
+            <span class="text-[11px] font-medium text-[#a1a1a6]">Git Changes</span>
             <button
               id="view-all-diff-btn"
               type="button"
-              class="text-[11px] text-slate-400 hover:text-slate-100 hover:underline"
+              class="text-[11px] text-[#85858b] transition-colors duration-150 hover:text-[#ededed] hover:underline"
             >
-              Semua Diff
+              All Diffs
             </button>
           </div>
           <div id="git-status-list" class="max-h-36 overflow-y-auto px-1.5 pb-2 font-mono text-[11px]"></div>
@@ -606,11 +593,11 @@
         role="separator"
         aria-orientation="vertical"
         tabindex="0"
-        aria-label="Ubah lebar sidebar"
+        aria-label="Resize sidebar"
         aria-valuemin="180"
         aria-valuemax="420"
         aria-valuenow="240"
-        title="Seret untuk mengubah lebar sidebar (klik ganda untuk reset)"
+        title="Drag to resize sidebar (double-click to reset)"
       ></div>
 
       <!-- Center & Bottom Stack -->
@@ -622,28 +609,28 @@
             <!-- Open File Tabs -->
             <div
               id="editor-tabs"
-              class="flex h-8 shrink-0 items-center gap-1 overflow-x-auto border-b border-slate-800 bg-slate-950/90 px-2"
+              class="flex h-8 shrink-0 items-center gap-1 overflow-x-auto border-b border-white/[0.08] bg-[#141415] px-2"
             >
-              <span class="text-[10px] text-slate-500">Belum ada file terbuka</span>
+              <span class="text-[11px] text-[#85858b]">No open files</span>
             </div>
 
-            <!-- Editor Action Toolbar (ponytail: inline SVG minimal tanpa library ikon eksternal) -->
-            <div class="flex min-h-[36px] shrink-0 flex-nowrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/60 px-3 py-1">
+            <!-- Editor Action Toolbar -->
+            <div class="flex min-h-[36px] shrink-0 flex-nowrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#141415] px-3 py-1">
               <div class="flex min-w-0 flex-1 items-center gap-2">
-                <span id="editor-file-path" class="truncate font-mono text-[11px] font-medium text-slate-100">
-                  Pilih file dari sidebar untuk mulai mengedit
+                <span id="editor-file-path" class="truncate font-mono text-[11px] font-medium text-[#ededed]">
+                  Select a file from Explorer to start editing
                 </span>
-                <span id="editor-dirty-dot" class="hidden h-2 w-2 shrink-0 rounded-full bg-amber-400" title="Belum disimpan"></span>
+                <span id="editor-dirty-dot" class="hidden h-1.5 w-1.5 shrink-0 rounded-full bg-[#e5a93c]" title="Unsaved changes"></span>
               </div>
               <div class="flex shrink-0 items-center gap-1">
-                <!-- Grup 1: View -->
+                <!-- Group 1: View -->
                 <button
                   id="editor-find-btn"
                   type="button"
-                  aria-label="Cari & Ganti (⌘F)"
+                  aria-label="Find & Replace (Cmd/Ctrl+F)"
                   aria-pressed="false"
-                  title="Cari & Ganti (⌘F)"
-                  class="btn-neutral inline-flex h-7 w-7 items-center justify-center rounded"
+                  title="Find & Replace (Cmd/Ctrl+F)"
+                  class="btn-neutral inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors duration-150"
                 >
                   <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
                 </button>
@@ -652,8 +639,8 @@
                   type="button"
                   aria-label="Toggle Word Wrap"
                   aria-pressed="false"
-                  title="Word Wrap: Nonaktif"
-                  class="btn-neutral inline-flex h-7 w-7 items-center justify-center rounded"
+                  title="Word Wrap: Off"
+                  class="btn-neutral inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors duration-150"
                 >
                   <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M3 12h15a3 3 0 1 1 0 6h-4"/><path d="m16 16-2 2 2 2"/><path d="M3 18h7"/></svg>
                 </button>
@@ -672,77 +659,68 @@
                   type="button"
                   aria-label="Split Editor"
                   aria-pressed="false"
-                  title="Split View (Pin Panel Kanan)"
-                  class="btn-neutral inline-flex h-7 w-7 items-center justify-center rounded"
+                  title="Split View (Pin Right Pane)"
+                  class="btn-neutral inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors duration-150"
                 >
                   <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg>
                 </button>
-                <span class="mx-1 h-4 w-px bg-slate-800" aria-hidden="true"></span>
-                <!-- Grup 2: File -->
-                <button
-                  id="editor-reload-btn"
-                  type="button"
-                  aria-label="Muat ulang dari disk"
-                  title="Muat ulang dari disk"
-                  class="btn-neutral inline-flex h-7 w-7 items-center justify-center rounded"
-                >
-                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
-                </button>
+                <span class="mx-1 h-4 w-px bg-white/[0.08]" aria-hidden="true"></span>
+                <!-- Group 2: File -->
                 <button
                   id="editor-rename-btn"
                   type="button"
-                  aria-label="Ubah nama file"
-                  title="Ubah nama / pindah file"
-                  class="btn-neutral inline-flex h-7 w-7 items-center justify-center rounded"
+                  aria-label="Rename file"
+                  title="Rename / move file"
+                  class="btn-neutral inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors duration-150"
                 >
                   <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
                 </button>
                 <button
                   id="editor-diff-btn"
                   type="button"
-                  aria-label="Lihat perubahan (Git Diff)"
-                  title="Lihat perubahan (Git Diff)"
-                  class="btn-neutral inline-flex h-7 w-7 items-center justify-center rounded"
+                  aria-label="View changes (Git Diff)"
+                  title="View changes (Git Diff)"
+                  class="btn-neutral inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors duration-150"
                 >
                   <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5V18a2 2 0 0 0 2 2h4"/><path d="M13 6h3a2 2 0 0 1 2 2v7.5"/></svg>
                 </button>
-                <span class="mx-1 h-4 w-px bg-slate-800" aria-hidden="true"></span>
-                <!-- Grup 3: AI -->
+                <span class="mx-1 h-4 w-px bg-white/[0.08]" aria-hidden="true"></span>
+                <!-- Group 3: AI -->
                 <button
                   id="editor-ask-ai-btn"
                   type="button"
-                  title="Tanya AI tentang file ini"
-                  class="btn-neutral inline-flex h-7 items-center gap-1 rounded px-2 text-[11px]"
+                  title="Ask AI about this file"
+                  class="btn-neutral inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150"
                 >
                   <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></svg>
-                  <span>Tanya AI</span>
+                  <span>Ask AI</span>
                 </button>
                 <button
                   id="editor-refactor-btn"
                   type="button"
-                  title="AI Inline Refactor (seleksi atau seluruh file)"
-                  class="btn-neutral inline-flex h-7 items-center gap-1 rounded px-2 text-[11px]"
+                  title="AI Inline Refactor (selection or full file)"
+                  class="btn-neutral inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150"
                 >
                   <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg>
                   <span>Refactor</span>
                 </button>
-                <span class="mx-1 h-4 w-px bg-slate-800" aria-hidden="true"></span>
-                <!-- Grup 4: Commit -->
+                <span class="mx-1 h-4 w-px bg-white/[0.08]" aria-hidden="true"></span>
+                <!-- Group 4: Commit -->
                 <button
                   id="editor-save-btn"
                   type="button"
-                  title="Simpan file (⌘S)"
-                  class="btn-primary inline-flex h-7 items-center gap-1 rounded px-2.5 text-[11px]"
+                  title="Save file (Cmd/Ctrl+S)"
+                  class="btn-primary inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150"
                 >
                   <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></svg>
-                  <span>Simpan</span>
+                  <span>Save</span>
                 </button>
                 <button
                   id="editor-delete-btn"
                   type="button"
-                  aria-label="Hapus file"
-                  title="Hapus file"
-                  class="btn-neutral inline-flex h-7 w-7 items-center justify-center rounded hover:!border-rose-500/70 hover:!bg-rose-950/70 hover:!text-rose-200"
+                  aria-label="Delete file"
+                  title="Delete file"
+                  class="btn-neutral inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors duration-150 hover:!border-[#e5484d]/50 hover:!text-[#e5484d]"
                 >
                   <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
                 </button>
@@ -752,77 +730,77 @@
             <!-- Inline Find & Replace Bar -->
             <div
               id="editor-find-bar"
-              class="hidden flex-wrap items-center gap-1.5 border-b border-cyan-500/40 bg-slate-900 px-3 py-1.5"
+              class="hidden flex-wrap items-center gap-1.5 border-b border-white/[0.08] bg-[#141415] px-3 py-1.5"
             >
               <input
                 id="find-input"
                 type="text"
-                placeholder="Cari teks..."
-                class="w-44 rounded border border-slate-600 bg-slate-950 px-2 py-0.5 font-mono text-[11px] text-white outline-none focus:border-cyan-400"
+                placeholder="Find"
+                class="h-7 w-44 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 font-mono text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
               />
-              <span id="find-count" class="min-w-[44px] text-center font-mono text-[11px] text-cyan-200">0/0</span>
+              <span id="find-count" class="min-w-[44px] text-center font-mono text-[11px] tabular-nums text-[#a1a1a6]">0/0</span>
               <button
                 id="find-prev-btn"
                 type="button"
-                class="btn-neutral rounded px-2 py-0.5 text-[10px]"
+                class="btn-neutral h-7 rounded-lg px-2 text-[11px] font-medium transition-colors duration-150"
               >
                 Prev
               </button>
               <button
                 id="find-next-btn"
                 type="button"
-                class="btn-neutral rounded px-2 py-0.5 text-[10px]"
+                class="btn-neutral h-7 rounded-lg px-2 text-[11px] font-medium transition-colors duration-150"
               >
                 Next
               </button>
               <input
                 id="replace-input"
                 type="text"
-                placeholder="Ganti dengan..."
-                class="w-40 rounded border border-slate-600 bg-slate-950 px-2 py-0.5 font-mono text-[11px] text-white outline-none focus:border-cyan-400"
+                placeholder="Replace with"
+                class="h-7 w-40 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 font-mono text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
               />
               <button
                 id="replace-one-btn"
                 type="button"
-                class="btn-primary rounded px-2 py-0.5 text-[10px]"
+                class="btn-primary h-7 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150"
               >
-                Ganti
+                Replace
               </button>
               <button
                 id="replace-all-btn"
                 type="button"
-                class="btn-primary rounded px-2 py-0.5 text-[10px]"
+                class="btn-primary h-7 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150"
               >
-                Ganti Semua
+                Replace All
               </button>
               <button
                 id="find-close-btn"
                 type="button"
-                class="btn-neutral ml-auto rounded px-2 py-0.5 text-[10px]"
+                class="btn-neutral ml-auto h-7 rounded-lg px-2 text-[11px] font-medium transition-colors duration-150"
               >
-                Tutup
+                Close
               </button>
             </div>
 
             <!-- Editor Workspace: Single Atomic Scroll Container + Optional Split/Markdown Side Pane -->
-            <div class="flex min-h-0 flex-1 overflow-hidden bg-slate-950">
-              <div id="editor-scroll" class="min-h-0 min-w-0 flex-1 overflow-auto bg-slate-950">
+            <div class="flex min-h-0 flex-1 overflow-hidden bg-[#0f0f10]">
+              <div id="editor-scroll" class="min-h-0 min-w-0 flex-1 overflow-auto bg-[#0f0f10]">
                 <div id="editor-stage" class="flex min-h-full min-w-full">
                   <pre
                     id="editor-gutter"
-                    class="code-layer sticky left-0 z-10 w-12 shrink-0 select-none border-r border-slate-800 bg-slate-900 text-right text-slate-500"
+                    class="code-layer sticky left-0 z-10 w-12 shrink-0 select-none border-r border-white/[0.08] bg-[#141415] text-right tabular-nums text-[#85858b]"
                   >1</pre>
                   <div id="editor-code-wrap" class="relative min-h-full flex-1">
                     <pre
                       id="editor-highlight"
                       aria-hidden="true"
-                      class="code-layer pointer-events-none min-h-full whitespace-pre text-slate-100"
+                      class="code-layer pointer-events-none min-h-full whitespace-pre text-[#ededed]"
                     ></pre>
                     <textarea
                       id="editor-textarea"
                       spellcheck="false"
                       disabled
-                      placeholder="Pilih file di Workspace Explorer untuk mulai mengedit..."
+                      placeholder="Select a file in Workspace Explorer to start editing"
                       class="code-layer absolute inset-0 h-full w-full resize-none overflow-hidden whitespace-pre outline-none"
                     ></textarea>
                   </div>
@@ -832,34 +810,21 @@
               <!-- Side Pane: Markdown Live Preview OR Split Reference File -->
               <div
                 id="editor-side-pane"
-                class="hidden min-h-0 w-1/2 shrink-0 flex-col border-l border-slate-800 bg-slate-950"
+                class="hidden min-h-0 w-1/2 shrink-0 flex-col border-l border-white/[0.08] bg-[#0f0f10]"
               >
-                <div class="flex items-center justify-between border-b border-slate-800 bg-slate-900/80 px-3 py-1">
-                  <span id="editor-side-title" class="truncate font-mono text-[10px] font-semibold text-cyan-300">
+                <div class="flex items-center justify-between border-b border-white/[0.08] bg-[#141415] px-3 py-1.5">
+                  <span id="editor-side-title" class="truncate font-mono text-[11px] font-medium text-[#ededed]">
                     Preview
                   </span>
                   <button
                     id="editor-side-close-btn"
                     type="button"
-                    class="btn-neutral rounded px-1.5 py-0.5 text-[10px]"
+                    class="btn-neutral rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors duration-150"
                   >
-                    Tutup
+                    Close
                   </button>
                 </div>
-                <div id="editor-side-body" class="min-h-0 flex-1 overflow-auto p-3 text-xs text-slate-200"></div>
-              </div>
-            </div>
-
-            <!-- Editor Status Bar -->
-            <div class="flex h-6 shrink-0 items-center justify-between border-t border-slate-800 bg-slate-900/80 px-3 font-mono text-[10px] text-slate-400">
-              <div class="flex items-center gap-3">
-                <span id="status-cursor">Ln 1, Col 1</span>
-                <span id="status-lines">0 baris</span>
-              </div>
-              <div class="flex items-center gap-3">
-                <span id="status-lang" class="text-cyan-300">Plain Text</span>
-                <span>Spaces: 2</span>
-                <span>UTF-8</span>
+                <div id="editor-side-body" class="min-h-0 flex-1 overflow-auto p-3 text-xs text-[#ededed]"></div>
               </div>
             </div>
           </section>
@@ -868,45 +833,45 @@
           <section id="panel-search" class="studio-panel hidden h-full flex-col">
             <form
               id="global-search-form"
-              class="flex flex-wrap items-center gap-2 border-b border-slate-800 bg-slate-900/70 px-3 py-2"
+              class="flex flex-wrap items-center gap-2 border-b border-white/[0.08] bg-[#141415] px-3 py-2"
             >
               <input
                 id="global-search-input"
                 type="text"
                 autocomplete="off"
-                placeholder="Cari teks atau simbol di seluruh workspace... (Enter)"
-                class="min-w-[260px] flex-1 rounded-md border border-slate-600 bg-slate-950 px-2.5 py-1 font-mono text-xs text-white outline-none focus:border-cyan-400"
+                placeholder="Search text or symbols across workspace"
+                class="h-8 min-w-[260px] flex-1 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 font-mono text-xs text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
               />
-              <button type="submit" class="btn-primary rounded-md px-3 py-1 text-[11px]">
-                Cari Global
+              <button type="submit" class="btn-primary h-8 rounded-lg px-3 text-[11px] font-medium transition-colors duration-150">
+                Search
               </button>
-              <span id="global-search-count" class="font-mono text-[11px] text-cyan-300"></span>
+              <span id="global-search-count" class="font-mono text-[11px] tabular-nums text-[#a1a1a6]"></span>
             </form>
-            <div id="global-search-results" class="min-h-0 flex-1 space-y-1 overflow-y-auto bg-slate-950 p-2.5 font-mono text-[11px]">
-              <div class="text-slate-400">Ketik kata kunci lalu tekan Enter (atau gunakan Cmd/Ctrl+Shift+F) untuk mencari ke seluruh proyek.</div>
+            <div id="global-search-results" class="min-h-0 flex-1 space-y-1 overflow-y-auto bg-[#0f0f10] p-3 font-mono text-[11px]">
+              <div class="text-[#85858b]">Type a query and press Enter (or Cmd/Ctrl+Shift+F) to search the project.</div>
             </div>
           </section>
 
           <!-- 2. Git Workflow & Diff Panel -->
           <section id="panel-diff" class="studio-panel hidden h-full flex-col">
-            <div class="space-y-2 border-b border-slate-800 bg-slate-900/70 px-3 py-2">
+            <div class="space-y-2 border-b border-white/[0.08] bg-[#141415] px-3 py-2">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex flex-wrap items-center gap-2">
-                  <span id="diff-title" class="font-mono text-[11px] font-semibold text-cyan-300">Git Workflow &amp; Diff</span>
+                  <span id="diff-title" class="font-mono text-[11px] font-medium text-[#ededed]">Git Workflow &amp; Diff</span>
                   <select
                     id="git-branch-select"
-                    title="Pindah branch Git"
-                    class="rounded border border-slate-600 bg-slate-950 px-2 py-0.5 font-mono text-[11px] text-emerald-300 outline-none focus:border-cyan-400"
+                    title="Switch Git branch"
+                    class="h-7 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 font-mono text-[11px] text-[#4cc38a] outline-none focus:border-white/25"
                   ></select>
                 </div>
                 <div class="flex flex-wrap items-center gap-1.5">
-                  <button id="git-stage-all-btn" type="button" class="btn-success rounded px-2 py-0.5 text-[10px]">
+                  <button id="git-stage-all-btn" type="button" class="btn-success h-7 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150">
                     Stage All
                   </button>
-                  <button id="git-unstage-all-btn" type="button" class="btn-neutral rounded px-2 py-0.5 text-[10px]">
+                  <button id="git-unstage-all-btn" type="button" class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150">
                     Unstage All
                   </button>
-                  <button id="diff-refresh-btn" type="button" class="btn-neutral rounded px-2 py-0.5 text-[10px]">
+                  <button id="diff-refresh-btn" type="button" class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150">
                     Refresh
                   </button>
                 </div>
@@ -917,61 +882,61 @@
                   id="git-commit-input"
                   type="text"
                   autocomplete="off"
-                  placeholder="Pesan commit (contoh: feat: tambah global search)..."
-                  class="min-w-[240px] flex-1 rounded border border-slate-600 bg-slate-950 px-2.5 py-1 text-xs text-white outline-none focus:border-cyan-400"
+                  placeholder="Commit message (e.g. feat: add global search)"
+                  class="h-8 min-w-[240px] flex-1 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 text-xs text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
                 />
-                <button id="git-ai-review-btn" type="button" class="btn-neutral rounded px-2.5 py-1 text-[11px]">
+                <button id="git-ai-review-btn" type="button" class="btn-neutral h-8 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150">
                   AI Review Diff
                 </button>
-                <button id="git-ai-msg-btn" type="button" class="btn-neutral rounded px-2.5 py-1 text-[11px]">
+                <button id="git-ai-msg-btn" type="button" class="btn-neutral h-8 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150">
                   AI Commit Msg
                 </button>
-                <button id="git-commit-btn" type="submit" class="btn-primary rounded px-3 py-1 text-[11px]">
+                <button id="git-commit-btn" type="submit" class="btn-primary h-8 rounded-lg px-3 text-[11px] font-medium transition-colors duration-150">
                   Commit
                 </button>
               </form>
 
               <div
                 id="git-review-box"
-                class="hidden space-y-1.5 rounded-lg border border-fuchsia-500/40 bg-slate-950/90 p-2.5"
+                class="hidden space-y-2 rounded-lg border border-white/[0.08] bg-[#19191b] p-3"
               >
                 <div class="flex items-center justify-between gap-2">
-                  <span class="text-[11px] font-semibold text-fuchsia-300">AI Pre-Push Code Review</span>
+                  <span class="text-xs font-medium text-[#ededed]">AI Pre-Push Code Review</span>
                   <div class="flex items-center gap-1.5">
                     <button
                       id="git-review-fix-agent-btn"
                       type="button"
                       disabled
-                      class="btn-success rounded px-2.5 py-0.5 text-[10px]"
+                      class="btn-success h-7 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150 disabled:opacity-40"
                     >
-                      Perbaiki dengan AI Agent
+                      Fix with AI Agent
                     </button>
-                    <button id="git-review-close-btn" type="button" class="btn-neutral rounded px-1.5 py-0.5 text-[10px]">
-                      Tutup
+                    <button id="git-review-close-btn" type="button" class="btn-neutral h-7 rounded-lg px-2 text-[11px] font-medium transition-colors duration-150">
+                      Close
                     </button>
                   </div>
                 </div>
                 <div
                   id="git-review-content"
-                  class="max-h-48 overflow-y-auto text-[11px] leading-relaxed text-slate-200"
+                  class="max-h-48 overflow-y-auto text-[11px] leading-relaxed text-[#a1a1a6]"
                 ></div>
               </div>
 
-              <div id="git-panel-files" class="max-h-28 space-y-1 overflow-y-auto rounded border border-slate-800 bg-slate-950/70 p-1.5 font-mono text-[11px]"></div>
+              <div id="git-panel-files" class="max-h-28 space-y-1 overflow-y-auto rounded-lg border border-white/[0.08] bg-[#0f0f10] p-1.5 font-mono text-[11px]"></div>
             </div>
-            <div id="diff-viewer" class="min-h-0 flex-1 overflow-auto bg-slate-950 p-3 font-mono text-[11px] leading-5"></div>
+            <div id="diff-viewer" class="min-h-0 flex-1 overflow-auto bg-[#0f0f10] p-3 font-mono text-[11px] leading-5"></div>
           </section>
 
           <!-- 3. AI Workspace Chat Panel -->
           <section id="panel-chat" class="studio-panel hidden h-full flex-col">
-            <div class="space-y-2 border-b border-slate-800 bg-slate-900/60 px-3 py-2">
+            <div class="space-y-2 border-b border-white/[0.08] bg-[#141415] px-3 py-2">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex flex-wrap items-center gap-2">
-                  <label for="llm-provider-select" class="text-[11px] font-medium text-slate-300">Provider:</label>
+                  <label for="llm-provider-select" class="text-[11px] font-medium text-[#85858b]">Provider</label>
                   <select
                     id="llm-provider-select"
-                    aria-label="Pilih provider AI"
-                    class="rounded border border-slate-600 bg-slate-900 px-2 py-1 text-[11px] text-white outline-none focus:border-cyan-400"
+                    aria-label="Select AI provider"
+                    class="h-7 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 text-[11px] text-[#ededed] outline-none focus:border-white/25"
                   >
                     <option value="gemini">Gemini</option>
                     <option value="antigravity">Antigravity (agy)</option>
@@ -984,25 +949,25 @@
                   <input
                     id="llm-model-input"
                     type="text"
-                    aria-label="Model AI"
-                    placeholder="Model (opsional, mis. gpt-4o-mini / llama3.2)"
-                    class="w-52 rounded border border-slate-600 bg-slate-900 px-2 py-1 text-[11px] text-white outline-none focus:border-cyan-400"
+                    aria-label="AI model"
+                    placeholder="Model (optional, e.g. gpt-4o-mini)"
+                    class="h-7 w-52 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 font-mono text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
                   />
                   <div id="agy-model-wrap" class="hidden items-center gap-1">
                     <select
                       id="agy-model-select"
-                      title="Pilih model Antigravity (agy)"
-                      aria-label="Pilih model Antigravity (agy)"
-                      class="w-56 rounded border border-slate-600 bg-slate-900 px-2 py-1 text-[11px] text-white outline-none focus:border-cyan-400"
+                      title="Select Antigravity (agy) model"
+                      aria-label="Select Antigravity (agy) model"
+                      class="h-7 w-56 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 font-mono text-[11px] text-[#ededed] outline-none focus:border-white/25"
                     >
-                      <option value="">Default Antigravity (otomatis)</option>
+                      <option value="">Antigravity default (auto)</option>
                     </select>
                     <button
                       id="agy-models-refresh-btn"
                       type="button"
-                      title="Muat ulang daftar model dari agy models"
-                      aria-label="Muat ulang daftar model Antigravity"
-                      class="btn-neutral rounded px-1.5 py-1 text-[11px]"
+                      title="Reload Antigravity models"
+                      aria-label="Reload Antigravity models"
+                      class="btn-neutral h-7 rounded-lg px-2 text-[11px] transition-colors duration-150"
                     >
                       ↻
                     </button>
@@ -1010,18 +975,18 @@
                   <div id="commandcode-model-wrap" class="hidden items-center gap-1">
                     <select
                       id="commandcode-model-select"
-                      title="Pilih model Command Code CLI"
-                      aria-label="Pilih model Command Code CLI"
-                      class="w-56 rounded border border-slate-600 bg-slate-900 px-2 py-1 text-[11px] text-white outline-none focus:border-cyan-400"
+                      title="Select Command Code CLI model"
+                      aria-label="Select Command Code CLI model"
+                      class="h-7 w-56 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 font-mono text-[11px] text-[#ededed] outline-none focus:border-white/25"
                     >
-                      <option value="">Default Command Code (otomatis)</option>
+                      <option value="">Command Code default (auto)</option>
                     </select>
                     <button
                       id="commandcode-models-refresh-btn"
                       type="button"
-                      title="Muat ulang daftar model Command Code"
-                      aria-label="Muat ulang daftar model Command Code"
-                      class="btn-neutral rounded px-1.5 py-1 text-[11px]"
+                      title="Reload Command Code models"
+                      aria-label="Reload Command Code models"
+                      class="btn-neutral h-7 rounded-lg px-2 text-[11px] transition-colors duration-150"
                     >
                       ↻
                     </button>
@@ -1031,64 +996,64 @@
                     type="button"
                     aria-expanded="false"
                     aria-controls="llm-keys-drawer"
-                    title="Tampilkan atau sembunyikan pengaturan API Keys dan path CLI"
-                    class="btn-neutral rounded px-2.5 py-1 text-[11px]"
+                    title="Show or hide API keys and CLI paths"
+                    class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150"
                   >
                     API Keys
                   </button>
                   <button
                     id="save-llm-btn"
                     type="button"
-                    title="Simpan konfigurasi provider dan model AI"
-                    class="btn-primary rounded px-2.5 py-1 text-[11px]"
+                    title="Save provider and model configuration"
+                    class="btn-primary h-7 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150"
                   >
-                    Simpan
+                    Save
                   </button>
                   <span
                     id="llm-unsaved-badge"
                     role="status"
                     aria-live="polite"
-                    class="hidden items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200"
+                    class="hidden items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#19191b] px-2 py-0.5 text-[10px] font-medium text-[#e5a93c]"
                   >
-                    <span class="h-1.5 w-1.5 rounded-full bg-amber-400"></span>
-                    <span>Belum disimpan</span>
+                    <span class="h-1.5 w-1.5 rounded-full bg-[#e5a93c]"></span>
+                    <span>Unsaved</span>
                   </span>
                 </div>
                 <div class="flex flex-wrap items-center gap-3">
-                  <label class="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-200">
+                  <label class="flex cursor-pointer items-center gap-1.5 text-[11px] text-[#a1a1a6]">
                     <input
                       id="include-ws-ctx"
                       type="checkbox"
                       checked
-                      class="h-3.5 w-3.5 rounded border-slate-600 bg-slate-900 accent-cyan-400"
+                      class="h-3.5 w-3.5 rounded accent-[#ededed]"
                     />
-                    <span>Konteks Workspace</span>
+                    <span>Workspace Context</span>
                   </label>
                   <label
-                    title="Aktifkan Native Agent Tool Calling (Gemini/OpenAI/Anthropic/Ollama)"
-                    class="flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-fuchsia-300"
+                    title="Enable Native Agent Tool Calling (Gemini/OpenAI/Anthropic/Ollama)"
+                    class="flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-[#ededed]"
                   >
                     <input
                       id="use-agent-mode"
                       type="checkbox"
-                      class="h-3.5 w-3.5 rounded border-slate-600 bg-slate-900 accent-fuchsia-400"
+                      class="h-3.5 w-3.5 rounded accent-[#ededed]"
                     />
-                    <span>Agent Mode (Tools)</span>
+                    <span>Agent Mode</span>
                   </label>
                   <button
                     id="studio-agent-stop-btn"
                     type="button"
-                    class="btn-danger hidden rounded px-2 py-0.5 text-[10px]"
+                    class="btn-danger hidden h-7 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150"
                   >
                     Stop Agent
                   </button>
                   <button
                     id="clear-chat-btn"
                     type="button"
-                    title="Bersihkan riwayat chat workspace ini"
-                    class="btn-neutral rounded px-2 py-0.5 text-[10px]"
+                    title="Clear chat history for this workspace"
+                    class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150"
                   >
-                    Hapus Chat
+                    Clear Chat
                   </button>
                 </div>
               </div>
@@ -1096,35 +1061,40 @@
               <!-- GitHub Copilot CLI Auth Bar (shown when provider === copilot) -->
               <div
                 id="copilot-auth-bar"
-                class="hidden flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-700/80 bg-slate-950/75 px-2.5 py-1.5"
+                class="hidden flex-col gap-1.5 rounded-lg border border-white/[0.08] bg-[#19191b] px-3 py-2"
               >
-                <div class="flex min-w-0 items-center gap-2">
-                  <span
-                    id="copilot-auth-badge"
-                    class="shrink-0 rounded-full border border-slate-600 bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-300"
-                  >
-                    Memeriksa...
-                  </span>
-                  <span id="copilot-auth-detail" class="truncate text-[11px] text-slate-300">
-                    Memeriksa GitHub Copilot CLI...
-                  </span>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex min-w-0 items-center gap-2">
+                    <span
+                      id="copilot-auth-badge"
+                      class="shrink-0 rounded-md border border-white/[0.08] bg-[#141415] px-2 py-0.5 text-[10px] font-medium text-[#a1a1a6]"
+                    >
+                      Checking
+                    </span>
+                    <span id="copilot-auth-detail" class="truncate text-[11px] text-[#a1a1a6]">
+                      Checking GitHub Copilot CLI
+                    </span>
+                  </div>
+                  <div class="flex shrink-0 items-center gap-1.5">
+                    <button
+                      id="copilot-check-auth-btn"
+                      type="button"
+                      class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150"
+                    >
+                      Check Auth
+                    </button>
+                    <button
+                      id="copilot-login-btn"
+                      type="button"
+                      class="btn-primary h-7 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150"
+                    >
+                      CLI Login
+                    </button>
+                  </div>
                 </div>
-                <div class="flex shrink-0 items-center gap-1.5">
-                  <button
-                    id="copilot-check-auth-btn"
-                    type="button"
-                    class="btn-neutral rounded px-2 py-0.5 text-[10px]"
-                  >
-                    Cek Status Auth
-                  </button>
-                  <button
-                    id="copilot-login-btn"
-                    type="button"
-                    class="btn-success rounded px-2.5 py-0.5 text-[10px]"
-                  >
-                    Login Copilot
-                  </button>
-                </div>
+                <p class="text-[11px] text-[#85858b]">
+                  Sign in via Terminal &amp; browser device code using CLI Login, then click Check Auth.
+                </p>
               </div>
 
               <!-- Command Code CLI Auth Bar (shown when provider === commandcode) -->
@@ -1132,37 +1102,58 @@
                 id="commandcode-auth-bar"
                 role="status"
                 aria-live="polite"
-                class="hidden flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-700/80 bg-slate-950/75 px-3 py-1.5"
+                class="hidden flex-col gap-2 rounded-lg border border-white/[0.08] bg-[#19191b] px-3 py-2"
               >
-                <div class="flex min-w-0 flex-1 items-center gap-2">
-                  <span
-                    id="commandcode-auth-badge"
-                    class="shrink-0 rounded-full border border-slate-600 bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-300"
-                  >
-                    Memeriksa...
-                  </span>
-                  <span id="commandcode-auth-detail" class="truncate text-[11px] text-slate-300">
-                    Memeriksa Command Code CLI...
-                  </span>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex min-w-0 flex-1 items-center gap-2">
+                    <span
+                      id="commandcode-auth-badge"
+                      class="shrink-0 rounded-md border border-white/[0.08] bg-[#141415] px-2 py-0.5 text-[10px] font-medium text-[#a1a1a6]"
+                    >
+                      Checking
+                    </span>
+                    <span id="commandcode-auth-detail" class="truncate text-[11px] text-[#a1a1a6]">
+                      Checking Command Code CLI
+                    </span>
+                  </div>
+                  <div class="flex shrink-0 items-center gap-1.5">
+                    <button
+                      id="commandcode-check-auth-btn"
+                      type="button"
+                      title="Re-check Command Code CLI installation and authentication"
+                      aria-label="Check Command Code CLI authentication"
+                      class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150"
+                    >
+                      Check Auth
+                    </button>
+                    <button
+                      id="commandcode-login-btn"
+                      type="button"
+                      title="Open Terminal for Command Code CLI browser login"
+                      aria-label="Command Code CLI Login"
+                      class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150"
+                    >
+                      CLI Login
+                    </button>
+                  </div>
                 </div>
-                <div class="flex shrink-0 items-center gap-1.5">
+                <div class="flex flex-wrap items-center gap-1.5 border-t border-white/[0.08] pt-2">
+                  <label for="commandcode-inline-token-input" class="shrink-0 text-[11px] text-[#85858b]">
+                    Web Token
+                  </label>
+                  <input
+                    id="commandcode-inline-token-input"
+                    type="password"
+                    autocomplete="off"
+                    placeholder="Paste token from web login or API key"
+                    class="h-7 min-w-[200px] flex-1 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 font-mono text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
+                  />
                   <button
-                    id="commandcode-check-auth-btn"
+                    id="commandcode-inline-token-save"
                     type="button"
-                    title="Periksa ulang status instalasi dan autentikasi Command Code CLI"
-                    aria-label="Cek status autentikasi Command Code CLI"
-                    class="btn-neutral rounded px-2 py-0.5 text-[10px]"
+                    class="btn-primary h-7 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150"
                   >
-                    Cek Status Auth
-                  </button>
-                  <button
-                    id="commandcode-login-btn"
-                    type="button"
-                    title="Buka terminal sistem untuk login Command Code CLI"
-                    aria-label="Login Command Code CLI"
-                    class="btn-success rounded px-2.5 py-0.5 text-[10px]"
-                  >
-                    Login Command Code
+                    Save Token
                   </button>
                 </div>
               </div>
@@ -1241,60 +1232,61 @@
             </div>
 
             <div id="chat-messages" aria-live="polite" aria-relevant="additions" class="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
-              <div class="rounded-lg border border-slate-700/80 border-l-2 bg-slate-900/80 p-3 text-xs leading-5 text-slate-200" style="border-left-color: var(--studio-primary-border)">
-                Siap membantu analisis proyek, simbol kode, dan file aktifmu. Pilih provider (Gemini, Antigravity, GitHub Copilot, Command Code CLI, OpenAI, Anthropic, atau Ollama) lalu ketik pertanyaan, <code class="rounded bg-slate-800 px-1 py-0.5 font-mono text-[11px]">@file</code>, atau <code class="rounded bg-slate-800 px-1 py-0.5 font-mono text-[11px]">/review</code>.
+              <div class="rounded-xl border border-white/[0.08] bg-[#19191b] p-4 text-xs leading-relaxed text-[#a1a1a6]">
+                <p class="mb-1.5 text-xs font-medium text-[#ededed]">AI Workspace Chat</p>
+                <p>Ready to analyze your project, code symbols, and active files. Select a provider (Gemini, Antigravity, GitHub Copilot, Command Code CLI, OpenAI, Anthropic, or Ollama) and enter a prompt, <code class="rounded-md border border-white/[0.08] bg-[#0f0f10] px-1.5 py-0.5 font-mono text-[11px] text-[#ededed]">@file</code>, or <code class="rounded-md border border-white/[0.08] bg-[#0f0f10] px-1.5 py-0.5 font-mono text-[11px] text-[#ededed]">/review</code>.</p>
               </div>
             </div>
 
             <!-- Live Agent Step Progress Banner -->
             <div
               id="chat-live-status"
-              class="hidden items-center gap-2 border-t border-fuchsia-500/30 bg-fuchsia-950/30 px-3 py-1 font-mono text-[11px] text-fuchsia-200"
+              class="hidden items-center gap-2 border-t border-white/[0.08] bg-[#19191b] px-3 py-1 font-mono text-[11px] text-[#ededed]"
             >
-              <span class="inline-block h-2 w-2 animate-pulse rounded-full bg-fuchsia-400"></span>
-              <span id="chat-live-status-text" class="truncate">Agent sedang bekerja...</span>
+              <span class="inline-block h-1.5 w-1.5 rounded-full bg-[#4cc38a]"></span>
+              <span id="chat-live-status-text" class="truncate">Agent running</span>
             </div>
 
             <!-- Active Workspace Context Strip -->
             <div
               id="chat-context-strip"
-              class="flex items-center gap-2 border-t border-slate-800/80 bg-slate-950/60 px-3 py-1 text-[11px] text-slate-400"
+              class="flex items-center gap-2 border-t border-white/[0.08] bg-[#141415] px-3 py-1 text-[11px] text-[#85858b]"
             >
               <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background: var(--studio-primary-border)"></span>
-              <span class="truncate">Konteks: Struktur workspace (belum ada file aktif)</span>
+              <span class="truncate">Context: Workspace structure (no active file)</span>
             </div>
 
             <!-- Slash Commands & Prompt Library Bar -->
             <div
               id="chat-slash-bar"
-              class="flex flex-wrap items-center gap-1.5 border-t border-slate-800/80 bg-slate-900/40 px-2.5 py-1.5"
+              class="flex flex-wrap items-center gap-1.5 border-t border-white/[0.08] bg-[#141415] px-2.5 py-1.5"
             ></div>
 
-            <form id="chat-form" class="relative flex items-end gap-2 border-t border-slate-800 bg-slate-900/60 p-2.5">
+            <form id="chat-form" class="relative flex items-end gap-2 border-t border-white/[0.08] bg-[#141415] p-2.5">
               <div
                 id="chat-mention-menu"
-                class="hidden absolute bottom-full left-2.5 right-2.5 z-30 mb-1 max-h-56 overflow-y-auto rounded-lg border border-cyan-500/40 bg-slate-950/95 p-1 font-mono text-[11px] shadow-xl"
+                class="hidden absolute bottom-full left-2.5 right-2.5 z-30 mb-1 max-h-56 overflow-y-auto rounded-lg border border-white/10 bg-[#141415] p-1 font-mono text-[11px] shadow-xl"
               ></div>
               <textarea
                 id="chat-input"
                 rows="1"
                 autocomplete="off"
-                placeholder="Ketik pesan, @file/folder, atau slash command (/review, /test)... (Enter kirim, Shift+Enter baris baru)"
-                class="max-h-32 w-full resize-none rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs leading-5 text-slate-100 outline-none focus:border-cyan-400"
+                placeholder="Ask anything, @file/folder, or slash command (/review, /test)"
+                class="max-h-32 w-full resize-none rounded-lg border border-white/[0.08] bg-[#0f0f10] px-3 py-1.5 text-xs leading-5 text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
               ></textarea>
               <button
                 id="chat-send-btn"
                 type="submit"
-                class="btn-primary h-8 shrink-0 rounded-lg px-4 text-xs"
+                class="btn-primary h-8 shrink-0 rounded-lg px-4 text-xs font-medium"
               >
-                Kirim
+                Send
               </button>
               <button
                 id="chat-stop-btn"
                 type="button"
-                title="Hentikan respon AI yang sedang berjalan"
-                aria-label="Hentikan respon AI"
-                class="btn-danger hidden h-8 shrink-0 rounded-lg px-4 text-xs"
+                title="Stop active AI response"
+                aria-label="Stop active AI response"
+                class="btn-danger hidden h-8 shrink-0 rounded-lg px-4 text-xs font-medium"
               >
                 Stop
               </button>
@@ -1303,44 +1295,44 @@
 
           <!-- 3b. Agent Activity Log Panel -->
           <section id="panel-agentlog" class="studio-panel hidden h-full flex-col">
-            <div class="flex items-center justify-between border-b border-slate-800 bg-slate-900/70 px-3 py-2">
+            <div class="flex items-center justify-between border-b border-white/[0.08] bg-[#141415] px-3 py-2">
               <div class="flex items-center gap-2">
-                <span class="text-xs font-semibold text-fuchsia-300">Riwayat Aksi Native Agent</span>
-                <span id="agent-log-count" class="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-cyan-300">0 aksi</span>
+                <span class="text-xs font-medium text-[#ededed]">Native Agent Activity Log</span>
+                <span id="agent-log-count" class="rounded-md border border-white/[0.08] bg-[#19191b] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[#a1a1a6]">0 actions</span>
               </div>
               <div class="flex items-center gap-1.5">
-                <button id="agent-log-refresh-btn" type="button" class="btn-neutral rounded px-2.5 py-0.5 text-[10px]">
+                <button id="agent-log-refresh-btn" type="button" class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium">
                   Refresh
                 </button>
-                <button id="agent-log-clear-btn" type="button" class="btn-danger rounded px-2.5 py-0.5 text-[10px]">
-                  Bersihkan Log
+                <button id="agent-log-clear-btn" type="button" class="btn-danger h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                  Clear Log
                 </button>
               </div>
             </div>
-            <div id="agent-log-list" class="min-h-0 flex-1 space-y-2 overflow-y-auto bg-slate-950 p-3 font-mono text-[11px]">
-              <div class="text-slate-400">Belum ada aksi tool agent yang tercatat. Aktifkan "Agent Mode (Tools)" di tab AI Workspace Chat atau dari Darkdev Settings.</div>
+            <div id="agent-log-list" class="min-h-0 flex-1 space-y-2 overflow-y-auto bg-[#0f0f10] p-3 font-mono text-[11px]">
+              <div class="text-[#85858b]">No agent tool actions recorded yet. Enable "Agent Mode" in AI Workspace Chat or AI Settings.</div>
             </div>
           </section>
 
           <!-- 3c. Clipboard History & AI Quick Actions Panel -->
           <section id="panel-clipboard" class="studio-panel hidden h-full flex-col">
-            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/70 px-3 py-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#141415] px-3 py-2">
               <div class="flex flex-wrap items-center gap-2">
-                <span class="text-xs font-semibold text-cyan-300">Clipboard History &amp; AI Quick Action</span>
-                <span id="clipboard-count" class="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-cyan-200">0 item</span>
-                <span class="text-[10px] text-emerald-300">Privasi: Password, OTP &amp; API Key otomatis disaring</span>
+                <span class="text-xs font-medium text-[#ededed]">Clipboard History &amp; AI Quick Actions</span>
+                <span id="clipboard-count" class="rounded-md border border-white/[0.08] bg-[#19191b] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[#a1a1a6]">0 items</span>
+                <span class="text-[11px] text-[#4cc38a]">Privacy: passwords, OTPs &amp; API keys are filtered automatically</span>
               </div>
               <div class="flex items-center gap-1.5">
-                <button id="clipboard-refresh-btn" type="button" class="btn-neutral rounded px-2.5 py-0.5 text-[10px]">
+                <button id="clipboard-refresh-btn" type="button" class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium">
                   Refresh
                 </button>
-                <button id="clipboard-clear-btn" type="button" class="btn-danger rounded px-2.5 py-0.5 text-[10px]">
-                  Bersihkan
+                <button id="clipboard-clear-btn" type="button" class="btn-danger h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                  Clear
                 </button>
               </div>
             </div>
-            <div id="clipboard-list" class="min-h-0 flex-1 space-y-2 overflow-y-auto bg-slate-950 p-3 font-mono text-[11px]">
-              <div class="text-slate-400">Salin teks, potongan kode, atau pesan error di komputer Anda — riwayat akan muncul di sini dengan tombol 1-klik "Jelaskan Error" dan "Perbaiki".</div>
+            <div id="clipboard-list" class="min-h-0 flex-1 space-y-2 overflow-y-auto bg-[#0f0f10] p-3 font-mono text-[11px]">
+              <div class="text-[#85858b]">Copy text, code snippets, or error messages — history will appear here with 1-click "Explain Error" and "Fix" actions.</div>
             </div>
           </section>
 
@@ -1349,84 +1341,84 @@
             <div class="mx-auto grid max-w-4xl grid-cols-1 gap-4 lg:grid-cols-2">
               <div class="space-y-2">
                 <div class="flex items-center justify-between">
-                  <h2 class="text-xs font-semibold uppercase tracking-wider text-cyan-400">
-                    Daftar Command &amp; Macro Kustom
+                  <h2 class="text-xs font-medium text-[#ededed]">
+                    Custom Commands &amp; Macros
                   </h2>
-                  <span class="text-[10px] text-slate-400">Shortcut aktif di dalam Studio</span>
+                  <span class="text-[11px] text-[#85858b]">Active shortcuts in Studio</span>
                 </div>
                 <div id="macros-list" class="space-y-2"></div>
               </div>
 
               <form
                 id="macro-form"
-                class="space-y-2.5 self-start rounded-xl border border-slate-800 bg-slate-900/70 p-3.5"
+                class="space-y-2.5 self-start rounded-xl border border-white/[0.08] bg-[#19191b] p-4"
               >
-                <h3 class="text-xs font-semibold text-cyan-300">Tambah / Edit Macro</h3>
+                <h3 class="text-xs font-medium text-[#ededed]">Add / Edit Macro</h3>
                 <input id="macro-id" type="hidden" />
                 <div>
-                  <label class="mb-1 block text-[11px] text-slate-400">Nama Macro</label>
+                  <label class="mb-1 block text-[11px] text-[#a1a1a6]">Macro Name</label>
                   <input
                     id="macro-name"
                     type="text"
                     required
-                    placeholder="Contoh: Rust Clippy"
-                    class="w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-cyan-400"
+                    placeholder="e.g. Run Tests"
+                    class="w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 py-1.5 text-xs text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
                   />
                 </div>
                 <div>
-                  <label class="mb-1 block text-[11px] text-slate-400">Perintah Shell</label>
+                  <label class="mb-1 block text-[11px] text-[#a1a1a6]">Shell Command</label>
                   <input
                     id="macro-command"
                     type="text"
                     required
-                    placeholder="Contoh: cargo clippy --manifest-path src-tauri/Cargo.toml"
-                    class="w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-slate-100 outline-none focus:border-cyan-400"
+                    placeholder="e.g. npm test"
+                    class="w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 py-1.5 font-mono text-xs text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
                   />
                 </div>
                 <div class="grid grid-cols-2 gap-2">
                   <div>
-                    <label class="mb-1 block text-[11px] text-slate-400">Shortcut (opsional)</label>
+                    <label class="mb-1 block text-[11px] text-[#a1a1a6]">Shortcut (optional)</label>
                     <input
                       id="macro-shortcut"
                       type="text"
-                      placeholder="Cmd+Shift+5"
-                      class="w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-slate-100 outline-none focus:border-cyan-400"
+                      placeholder="Cmd+Shift+2"
+                      class="w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 py-1.5 font-mono text-xs text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
                     />
                   </div>
                   <div class="flex items-end pb-1">
-                    <label class="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-300">
+                    <label class="flex cursor-pointer items-center gap-1.5 text-[11px] text-[#ededed]">
                       <input
                         id="macro-in-terminal"
                         type="checkbox"
                         checked
-                        class="h-3.5 w-3.5 accent-cyan-400"
+                        class="h-3.5 w-3.5 accent-[#ededed]"
                       />
-                      <span>Jalankan di Terminal</span>
+                      <span>Run in Terminal</span>
                     </label>
                   </div>
                 </div>
                 <div>
-                  <label class="mb-1 block text-[11px] text-slate-400">Deskripsi</label>
+                  <label class="mb-1 block text-[11px] text-[#a1a1a6]">Description</label>
                   <input
                     id="macro-description"
                     type="text"
-                    placeholder="Penjelasan singkat macro..."
-                    class="w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-cyan-400"
+                    placeholder="Short description of this command"
+                    class="w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 py-1.5 text-xs text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
                   />
                 </div>
                 <div class="flex items-center justify-end gap-2 pt-1">
                   <button
                     id="macro-reset-btn"
                     type="button"
-                    class="btn-neutral rounded px-3 py-1 text-[11px]"
+                    class="btn-neutral rounded-lg px-3 py-1 text-[11px] font-medium"
                   >
                     Reset
                   </button>
                   <button
                     type="submit"
-                    class="btn-primary rounded px-3 py-1 text-[11px]"
+                    class="btn-primary rounded-lg px-3 py-1 text-[11px] font-medium"
                   >
-                    Simpan Macro
+                    Save Macro
                   </button>
                 </div>
               </form>
@@ -1435,50 +1427,58 @@
           <!-- 5. Appearance (Studio Theme, Pet Skin, Accessories & Proactive Reactions) -->
           <section id="panel-appearance" class="studio-panel hidden h-full overflow-y-auto p-4">
             <div class="mx-auto max-w-3xl space-y-4">
-              <div class="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3">
-                <h2 class="text-xs font-semibold uppercase tracking-wider text-cyan-300">
-                  Tema Warna Studio
+              <div class="space-y-3 rounded-xl border border-white/[0.08] bg-[#19191b] p-4">
+                <h2 class="text-xs font-medium text-[#ededed]">
+                  Studio Theme
                 </h2>
                 <div class="grid grid-cols-2 gap-2 md:grid-cols-4">
-                  <button type="button" data-theme-choice="cyber-cyan" class="theme-choice-btn btn-neutral rounded-lg px-3 py-2 text-xs">
+                  <button type="button" data-theme-choice="cyber-cyan" class="theme-choice-btn btn-neutral rounded-lg px-3 py-2 text-xs font-medium">
                     Cyber Cyan
                   </button>
-                  <button type="button" data-theme-choice="matrix-emerald" class="theme-choice-btn btn-neutral rounded-lg px-3 py-2 text-xs">
+                  <button type="button" data-theme-choice="matrix-emerald" class="theme-choice-btn btn-neutral rounded-lg px-3 py-2 text-xs font-medium">
                     Matrix Emerald
                   </button>
-                  <button type="button" data-theme-choice="synthwave-violet" class="theme-choice-btn btn-neutral rounded-lg px-3 py-2 text-xs">
+                  <button type="button" data-theme-choice="synthwave-violet" class="theme-choice-btn btn-neutral rounded-lg px-3 py-2 text-xs font-medium">
                     Synthwave Violet
                   </button>
-                  <button type="button" data-theme-choice="amber-forge" class="theme-choice-btn btn-neutral rounded-lg px-3 py-2 text-xs">
+                  <button type="button" data-theme-choice="amber-forge" class="theme-choice-btn btn-neutral rounded-lg px-3 py-2 text-xs font-medium">
                     Amber Forge
                   </button>
                 </div>
               </div>
 
-              <div class="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3">
-                <h2 class="text-xs font-semibold uppercase tracking-wider text-fuchsia-300">
-                  Skin &amp; Aksesoris Sprite Kucing Darkdev
+              <div class="space-y-3 rounded-xl border border-white/[0.08] bg-[#19191b] p-4">
+                <h2 class="text-xs font-medium text-[#ededed]">
+                  Darkdev Avatar Skin &amp; Accessories
                 </h2>
                 <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
                   <div>
-                    <label class="mb-1 block text-[11px] text-slate-300">Skin Kucing Darkdev</label>
+                    <label class="mb-1 block text-[11px] text-[#a1a1a6]">Avatar Skin</label>
                     <select
                       id="pet-skin-select"
-                      class="w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
+                      class="w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-3 py-1.5 text-xs text-[#ededed] outline-none focus:border-white/25"
                     >
-                      <option value="classic">Classic Cyber Cyan</option>
-                      <option value="neon-pink">Synthwave Neon Pink</option>
-                      <option value="emerald-hacker">Matrix Emerald Hacker</option>
-                      <option value="gold-dev">Amber Gold Dev</option>
+                      <optgroup label="Realistic Cats">
+                        <option value="orange-tabby">Ginger Tabby (Realistic)</option>
+                        <option value="british-shorthair">British Shorthair Blue (Realistic)</option>
+                        <option value="calico">Calico (Realistic)</option>
+                        <option value="tuxedo">Tuxedo Black &amp; White (Realistic)</option>
+                      </optgroup>
+                      <optgroup label="Cyber Styles">
+                        <option value="classic">Classic Cyber Cyan</option>
+                        <option value="neon-pink">Synthwave Neon Pink</option>
+                        <option value="emerald-hacker">Matrix Emerald Hacker</option>
+                        <option value="gold-dev">Amber Gold Dev</option>
+                      </optgroup>
                     </select>
                   </div>
                   <div>
-                    <label class="mb-1 block text-[11px] text-slate-300">Aksesoris Kepala</label>
+                    <label class="mb-1 block text-[11px] text-[#a1a1a6]">Head Accessory</label>
                     <select
                       id="pet-accessory-select"
-                      class="w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
+                      class="w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-3 py-1.5 text-xs text-[#ededed] outline-none focus:border-white/25"
                     >
-                      <option value="none">Tanpa Aksesoris</option>
+                      <option value="none">None</option>
                       <option value="glasses">Cyber Visor Glasses</option>
                       <option value="crown">Golden Dev Crown</option>
                       <option value="headphones">Lo-Fi Studio Headphones</option>
@@ -1488,55 +1488,55 @@
                 </div>
               </div>
 
-              <div class="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-2.5">
-                <h2 class="text-xs font-semibold uppercase tracking-wider text-emerald-300">
-                  Reaksi Proaktif Desktop Pet
+              <div class="space-y-2.5 rounded-xl border border-white/[0.08] bg-[#19191b] p-4">
+                <h2 class="text-xs font-medium text-[#ededed]">
+                  Proactive Desktop Pet Reactions
                 </h2>
-                <label class="flex cursor-pointer items-start gap-2.5 text-xs text-slate-200">
+                <label class="flex cursor-pointer items-start gap-2.5 text-xs text-[#ededed]">
                   <input
                     id="proactive-reactions-toggle"
                     type="checkbox"
                     checked
-                    class="mt-0.5 h-4 w-4 accent-cyan-400"
+                    class="mt-0.5 h-4 w-4 accent-[#ededed]"
                   />
                   <span>
-                    <b>Aktifkan Notifikasi Kontekstual Cerdas</b><br />
-                    <span class="text-[11px] text-slate-400">
-                      Darkdev otomatis bereaksi (animasi + suara singkat) saat macro build/test selesai atau gagal, saat meeting dimulai, dan pengingat istirahat setelah 50 menit coding terus-terusan.
+                    <b>Enable smart contextual notifications</b><br />
+                    <span class="text-[11px] text-[#85858b]">
+                      Darkdev reacts automatically (animation + short sound) when build/test macros finish or fail, when meetings start, and for break reminders after 50 minutes of coding.
                     </span>
                   </span>
                 </label>
               </div>
 
-              <div class="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3">
+              <div class="space-y-3 rounded-xl border border-white/[0.08] bg-[#19191b] p-4">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h2 class="text-xs font-semibold uppercase tracking-wider text-cyan-300">
-                      System Update (Auto-Updater)
+                    <h2 class="text-xs font-medium text-[#ededed]">
+                      System Update
                     </h2>
-                    <p id="settings-updater-meta" class="font-mono text-[11px] text-slate-400">
-                      Versi terpasang: v0.1.2
+                    <p id="settings-updater-meta" class="font-mono text-[11px] tabular-nums text-[#85858b]">
+                      Installed version: v0.1.6
                     </p>
                   </div>
                   <button
                     id="settings-check-update-btn"
                     type="button"
-                    class="btn-primary rounded-lg px-3 py-1.5 text-[11px]"
+                    class="btn-primary rounded-lg px-3 py-1.5 text-[11px] font-medium"
                   >
-                    Cek Pembaruan
+                    Check for Updates
                   </button>
                 </div>
-                <label class="flex cursor-pointer items-start gap-2.5 text-xs text-slate-200">
+                <label class="flex cursor-pointer items-start gap-2.5 text-xs text-[#ededed]">
                   <input
                     id="auto-check-updates-toggle"
                     type="checkbox"
                     checked
-                    class="mt-0.5 h-4 w-4 accent-cyan-400"
+                    class="mt-0.5 h-4 w-4 accent-[#ededed]"
                   />
                   <span>
-                    <b>Cek pembaruan otomatis saat startup</b><br />
-                    <span class="text-[11px] text-slate-400">
-                      Memeriksa manifest GitHub Releases secara senyap di latar belakang (maks. 1x per 24 jam) dengan verifikasi tanda tangan Ed25519.
+                    <b>Check for updates automatically on startup</b><br />
+                    <span class="text-[11px] text-[#85858b]">
+                      Quietly checks the GitHub Releases manifest in the background (at most once per 24 hours) with Ed25519 signature verification.
                     </span>
                   </span>
                 </label>
@@ -1547,18 +1547,18 @@
           <!-- 6. Senior Squad Multi-Role Pipeline (PM -> UI/UX -> Architect -> Engineer -> Reviewer -> QA) -->
           <section id="panel-squad" class="studio-panel hidden h-full flex-col">
             <!-- Top Session Bar -->
-            <div class="space-y-2 border-b border-slate-800 bg-slate-900/75 px-3 py-2">
+            <div class="space-y-2 border-b border-white/[0.08] bg-[#141415] px-3 py-2">
               <div class="flex flex-wrap items-center justify-between gap-3">
                 <div class="flex flex-wrap items-center gap-2">
-                  <span class="text-xs font-semibold text-slate-200">Sesi Squad:</span>
+                  <span class="text-xs font-medium text-[#ededed]">Squad Session</span>
                   <select
                     id="squad-session-select"
-                    class="h-7 min-w-[200px] max-w-[280px] rounded border border-slate-700 bg-slate-950 px-2 text-[11px] text-slate-100 outline-none focus:border-[var(--studio-primary-border)]"
+                    class="h-7 min-w-[200px] max-w-[280px] rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 text-[11px] text-[#ededed] outline-none focus:border-white/25"
                   >
-                    <option value="">Belum ada sesi...</option>
+                    <option value="">No sessions yet</option>
                   </select>
-                  <button id="squad-new-toggle-btn" type="button" class="btn-primary h-7 rounded px-3 text-[11px] font-medium">
-                    + Sesi Baru
+                  <button id="squad-new-toggle-btn" type="button" class="btn-primary h-7 rounded-lg px-3 text-[11px] font-medium">
+                    + New Session
                   </button>
                   <button
                     id="squad-config-toggle-btn"
@@ -1710,9 +1710,9 @@
                     </div>
                     <span
                       id="squad-figcraft-status-chip"
-                      class="rounded border border-slate-700 bg-slate-950 px-2 py-0.5 font-mono text-[10px] text-slate-400"
+                      class="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#19191b] px-2 py-0.5 font-mono text-[10px] text-[#85858b]"
                     >
-                      figcraft-cli: belum diperiksa
+                      figcraft-cli: not checked
                     </span>
                   </div>
                   <div class="flex flex-wrap items-center gap-2">
@@ -1841,31 +1841,31 @@
                   <div id="squad-ai-status" class="sr-only" aria-live="polite"></div>
                 </section>
 
-                <section id="squad-figcraft-config-section" class="space-y-2 border-b border-slate-800 pb-3" aria-labelledby="squad-figcraft-config-heading">
+                <section id="squad-figcraft-config-section" class="space-y-2 border-b border-white/[0.08] pb-3" aria-labelledby="squad-figcraft-config-heading">
                   <div class="flex flex-wrap items-center justify-between gap-2">
                     <div class="flex flex-wrap items-center gap-2">
-                      <h3 id="squad-figcraft-config-heading" class="text-xs font-semibold text-slate-200">
-                        Engine UI/UX (FigCraft)
+                      <h3 id="squad-figcraft-config-heading" class="text-xs font-medium text-[#ededed]">
+                        UI/UX Engine (FigCraft)
                       </h3>
                       <span
                         id="squad-session-figcraft-status"
-                        class="rounded border border-slate-700 bg-slate-950 px-2 py-0.5 font-mono text-[10px] text-slate-400"
+                        class="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#19191b] px-2 py-0.5 font-mono text-[10px] text-[#85858b]"
                       >
-                        figcraft-cli: belum diperiksa
+                        figcraft-cli: not checked
                       </span>
                     </div>
                     <div
                       id="squad-session-engine-group"
                       role="radiogroup"
-                      aria-label="Engine UI/UX sesi aktif"
-                      class="inline-flex h-7 items-center rounded border border-slate-700 bg-slate-950 p-0.5"
+                      aria-label="Active session UI/UX engine"
+                      class="inline-flex h-7 items-center rounded-lg border border-white/[0.08] bg-[#0f0f10] p-0.5"
                     >
                       <button
                         type="button"
                         role="radio"
                         aria-checked="true"
                         data-session-engine="auto"
-                        class="squad-session-engine-btn btn-primary h-6 rounded px-2 text-[11px] font-medium"
+                        class="squad-session-engine-btn btn-primary h-6 rounded-md px-2 text-[11px] font-medium transition-colors duration-150"
                       >
                         Auto
                       </button>
@@ -1874,7 +1874,7 @@
                         role="radio"
                         aria-checked="false"
                         data-session-engine="figcraft"
-                        class="squad-session-engine-btn h-6 rounded px-2 text-[11px] font-medium text-slate-400 hover:text-slate-100"
+                        class="squad-session-engine-btn h-6 rounded-md px-2 text-[11px] font-medium text-[#85858b] transition-colors duration-150 hover:text-[#ededed]"
                       >
                         FigCraft
                       </button>
@@ -1883,7 +1883,7 @@
                         role="radio"
                         aria-checked="false"
                         data-session-engine="local_canvas"
-                        class="squad-session-engine-btn h-6 rounded px-2 text-[11px] font-medium text-slate-400 hover:text-slate-100"
+                        class="squad-session-engine-btn h-6 rounded-md px-2 text-[11px] font-medium text-[#85858b] transition-colors duration-150 hover:text-[#ededed]"
                       >
                         Local Canvas
                       </button>
@@ -1894,15 +1894,15 @@
                       id="squad-session-figcraft-bin"
                       type="text"
                       autocomplete="off"
-                      placeholder="Path figcraft-cli kustom (kosongkan untuk auto-detect)"
-                      aria-label="Path binary figcraft-cli kustom untuk sesi aktif"
-                      class="h-7 min-w-[220px] flex-1 rounded border border-slate-700 bg-slate-950 px-2 font-mono text-[11px] text-slate-100 placeholder-slate-500 outline-none focus:border-[var(--studio-primary-border)]"
+                      placeholder="Custom figcraft-cli path (leave blank to auto-detect)"
+                      aria-label="Custom figcraft-cli binary path for active session"
+                      class="h-8 min-w-[220px] flex-1 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 font-mono text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
                     />
-                    <button id="squad-session-figcraft-save" type="button" class="btn-primary h-7 rounded px-2.5 text-[11px]">
-                      Simpan Path
+                    <button id="squad-session-figcraft-save" type="button" class="btn-primary h-8 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150">
+                      Save Path
                     </button>
-                    <button id="squad-session-figcraft-recheck" type="button" class="btn-neutral h-7 rounded px-2 text-[11px]">
-                      Cek Ulang
+                    <button id="squad-session-figcraft-recheck" type="button" class="btn-neutral h-8 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150">
+                      Re-check
                     </button>
                   </div>
                 </section>
@@ -2209,9 +2209,9 @@
                     id="squad-stage-instruction"
                     type="text"
                     autocomplete="off"
-                    aria-label="Instruksi tambahan opsional untuk eksekusi stage"
-                    placeholder="Instruksi tambahan opsional sebelum klik 'Jalankan Peran'... (ketik @ untuk tag file)"
-                    class="h-8 w-full rounded border border-slate-700 bg-slate-950 px-2 text-xs text-slate-100 outline-none focus:border-[var(--studio-primary-border)]"
+                    aria-label="Optional extra instruction for stage execution"
+                    placeholder="Optional instructions before running role (type @ to tag files)"
+                    class="h-8 w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 text-xs text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
                   />
                 </div>
                 <div
@@ -2219,20 +2219,20 @@
                   role="log"
                   aria-live="polite"
                   aria-relevant="additions text"
-                  aria-label="Riwayat percakapan dan aktivitas Senior Squad"
-                  class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 text-xs leading-5 text-slate-100"
+                  aria-label="Senior Squad conversation and activity log"
+                  class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 text-xs leading-5 text-[#ededed]"
                 >
-                  <p class="text-slate-400">Pilih atau buat sesi Senior Squad untuk memulai diskusi lintas peran.</p>
+                  <p class="text-[#85858b]">Select or create a Senior Squad session to start cross-role discussion.</p>
                 </div>
-                <form id="squad-ask-form" class="relative flex items-end gap-2 border-t border-slate-800 bg-slate-900/70 p-2">
+                <form id="squad-ask-form" class="relative flex items-end gap-2 border-t border-white/[0.08] bg-[#141415] p-2">
                   <div
                     id="squad-ask-mention-menu"
-                    class="hidden absolute bottom-full left-2 right-2 z-30 mb-1 max-h-56 overflow-y-auto rounded-lg border border-cyan-500/40 bg-slate-950/95 p-1 font-mono text-[11px] shadow-xl"
+                    class="hidden absolute bottom-full left-2 right-2 z-30 mb-1 max-h-56 overflow-y-auto rounded-lg border border-white/10 bg-[#141415] p-1 font-mono text-[11px] shadow-xl"
                   ></div>
                   <select
                     id="squad-ask-role"
-                    aria-label="Pilih peran tujuan"
-                    class="h-8 rounded border border-slate-700 bg-slate-950 px-2 font-mono text-[11px] text-slate-200 outline-none focus:border-[var(--studio-primary-border)]"
+                    aria-label="Select target role"
+                    class="h-8 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 font-mono text-[11px] text-[#ededed] outline-none focus:border-white/25"
                   >
                     <option value="pm">@pm</option>
                     <option value="ui_ux">@ui_ux</option>
@@ -2245,12 +2245,12 @@
                     id="squad-ask-input"
                     rows="1"
                     autocomplete="off"
-                    aria-label="Pertanyaan atau klarifikasi untuk peran Squad"
-                    placeholder="Tanya @pm... (Enter kirim, Shift+Enter baris baru)"
-                    class="min-h-8 max-h-36 min-w-0 flex-1 resize-none overflow-y-auto rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs leading-5 text-slate-100 outline-none focus:border-[var(--studio-primary-border)]"
+                    aria-label="Question or prompt for Squad role"
+                    placeholder="Ask @pm (Enter to send, Shift+Enter for new line)"
+                    class="min-h-8 max-h-36 min-w-0 flex-1 resize-none overflow-y-auto rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 py-1.5 text-xs leading-5 text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
                   ></textarea>
-                  <button id="squad-ask-btn" type="submit" class="btn-primary h-8 shrink-0 rounded px-3 text-xs">
-                    Tanya
+                  <button id="squad-ask-btn" type="submit" class="btn-primary h-8 shrink-0 rounded-lg px-3 text-xs font-medium">
+                    Ask
                   </button>
                 </form>
               </div>
@@ -2260,29 +2260,29 @@
           <!-- 9. Postman Panel (Per-Project Read-Only Local Collections & Environments) -->
           <section
             id="panel-postman"
-            class="studio-panel hidden h-full flex-col bg-slate-950"
-            aria-label="Postman Proyek"
+            class="studio-panel hidden h-full flex-col bg-[#0f0f10]"
+            aria-label="Project Postman"
           >
             <!-- Top Connection Bar -->
-            <div class="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#0b1120] px-3">
+            <div class="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-[#141415] px-3">
               <div class="flex min-w-0 flex-1 items-center gap-2">
-                <span class="shrink-0 text-xs font-semibold text-slate-100">Postman</span>
+                <span class="shrink-0 text-xs font-medium text-[#ededed]">Postman</span>
                 <span
                   id="postman-status-badge"
-                  class="shrink-0 rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-medium text-slate-300"
+                  class="shrink-0 rounded-md border border-white/[0.08] bg-[#19191b] px-2 py-0.5 text-[10px] font-medium text-[#a1a1a6]"
                 >
-                  Belum terhubung
+                  Not connected
                 </span>
                 <span
                   id="postman-autosync-chip"
-                  class="hidden shrink-0 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300"
-                  title="Auto-Sync memantau perubahan file Postman lokal secara read-only"
+                  class="hidden shrink-0 rounded-md border border-white/[0.08] bg-[#19191b] px-2 py-0.5 font-mono text-[10px] text-[#4cc38a]"
+                  title="Auto-Sync watches local Postman files in read-only mode"
                 >
                   Auto-Sync
                 </span>
                 <span
                   id="postman-folder-path"
-                  class="min-w-0 truncate font-mono text-[11px] text-slate-400"
+                  class="min-w-0 truncate font-mono text-[11px] text-[#85858b]"
                   title=""
                 ></span>
               </div>
@@ -2291,39 +2291,39 @@
                 <button
                   id="postman-refresh-btn"
                   type="button"
-                  class="btn-neutral h-7 rounded px-2.5 text-[11px]"
+                  class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium"
                 >
-                  Muat Ulang
+                  Reload
                 </button>
                 <button
                   id="postman-change-btn"
                   type="button"
-                  class="btn-neutral h-7 rounded px-2.5 text-[11px]"
+                  class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium"
                 >
-                  Ganti Folder
+                  Change Folder
                 </button>
                 <button
                   id="postman-unlink-btn"
                   type="button"
-                  class="h-7 rounded border border-rose-500/30 bg-rose-500/10 px-2.5 text-[11px] font-medium text-rose-300 hover:bg-rose-500/20"
+                  class="h-7 rounded-lg border border-white/[0.08] bg-[#19191b] px-2.5 text-[11px] font-medium text-[#e5484d] transition-colors duration-150 hover:bg-[#232325]"
                 >
-                  Putuskan
+                  Unlink
                 </button>
                 <div id="postman-unlink-confirm-bar" class="hidden items-center gap-1.5">
-                  <span class="text-[11px] text-rose-200">Putuskan tautan folder?</span>
+                  <span class="text-[11px] text-[#e5484d]">Unlink folder?</span>
                   <button
                     id="postman-unlink-confirm-btn"
                     type="button"
-                    class="btn-danger h-7 rounded px-2.5 text-[11px]"
+                    class="btn-danger h-7 rounded-lg px-2.5 text-[11px] font-medium"
                   >
-                    Konfirmasi
+                    Confirm
                   </button>
                   <button
                     id="postman-unlink-cancel-btn"
                     type="button"
-                    class="btn-neutral h-7 rounded px-2 text-[11px]"
+                    class="btn-neutral h-7 rounded-lg px-2 text-[11px] font-medium"
                   >
-                    Batal
+                    Cancel
                   </button>
                 </div>
               </div>
@@ -2366,24 +2366,24 @@
             <div id="postman-state-unlinked" class="flex min-h-0 flex-1 items-center justify-center p-6">
               <div class="w-full max-w-md space-y-4 rounded-lg border border-white/10 bg-[#0b1120] p-5">
                 <div class="space-y-1">
-                  <h2 class="text-sm font-semibold text-slate-100">Hubungkan Folder Postman Proyek</h2>
-                  <p class="text-xs leading-relaxed text-slate-400">
-                    Pilih folder lokal yang berisi ekspor <code class="font-mono text-slate-300">*.postman_collection.json</code> (v2.1) atau <code class="font-mono text-slate-300">*.postman_environment.json</code>. Tautan disimpan per proyek dalam mode baca-saja (read-only).
+                  <h2 class="text-sm font-medium text-[#ededed]">Connect Project Postman Folder</h2>
+                  <p class="text-xs leading-relaxed text-[#85858b]">
+                    Select a local folder containing <code class="font-mono text-[#a1a1a6]">*.postman_collection.json</code> (v2.1) or <code class="font-mono text-[#a1a1a6]">*.postman_environment.json</code> exports. Linked per project in read-only mode.
                   </p>
                 </div>
 
                 <button
                   id="postman-connect-btn"
                   type="button"
-                  class="btn-primary h-8 w-full rounded px-3 text-xs font-medium"
+                  class="btn-primary h-8 w-full rounded-lg px-3 text-xs font-medium"
                 >
-                  Pilih Folder Postman
+                  Select Postman Folder
                 </button>
 
-                <div class="flex items-center gap-2 text-[10px] text-slate-500">
-                  <div class="h-px flex-1 bg-white/10"></div>
-                  <span>atau masukkan path folder</span>
-                  <div class="h-px flex-1 bg-white/10"></div>
+                <div class="flex items-center gap-2 text-[10px] text-[#85858b]">
+                  <div class="h-px flex-1 bg-white/[0.08]"></div>
+                  <span>or enter folder path</span>
+                  <div class="h-px flex-1 bg-white/[0.08]"></div>
                 </div>
 
                 <form id="postman-manual-form" class="flex items-center gap-2">
@@ -2391,16 +2391,16 @@
                     id="postman-manual-input"
                     type="text"
                     autocomplete="off"
-                    placeholder="/path/ke/folder-postman"
-                    aria-label="Path folder Postman lokal"
-                    class="h-8 min-w-0 flex-1 rounded border border-slate-700 bg-slate-950 px-2.5 font-mono text-[11px] text-slate-100 placeholder-slate-500 outline-none focus:border-[var(--studio-primary-border)]"
+                    placeholder="/path/to/postman-folder"
+                    aria-label="Local Postman folder path"
+                    class="h-8 min-w-0 flex-1 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 font-mono text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
                   />
                   <button
                     id="postman-manual-submit"
                     type="submit"
-                    class="btn-neutral h-8 shrink-0 rounded px-3 text-xs"
+                    class="btn-neutral h-8 shrink-0 rounded-lg px-3 text-xs font-medium"
                   >
-                    Hubungkan
+                    Connect
                   </button>
                 </form>
               </div>
@@ -2408,23 +2408,23 @@
 
             <!-- State: Missing Folder -->
             <div id="postman-state-missing" class="hidden min-h-0 flex-1 items-center justify-center p-6">
-              <div class="w-full max-w-md space-y-3 rounded-lg border border-rose-500/30 bg-[#0b1120] p-5">
-                <h2 class="text-sm font-semibold text-rose-200">Folder Postman Tidak Ditemukan</h2>
-                <p id="postman-missing-detail" class="text-xs leading-relaxed text-slate-300"></p>
+              <div class="w-full max-w-md space-y-3 rounded-xl border border-white/[0.08] bg-[#141415] p-5">
+                <h2 class="text-sm font-medium text-[#e5484d]">Postman Folder Not Found</h2>
+                <p id="postman-missing-detail" class="text-xs leading-relaxed text-[#a1a1a6]"></p>
                 <div class="flex flex-wrap items-center gap-2 pt-1">
                   <button
                     id="postman-missing-change-btn"
                     type="button"
-                    class="btn-primary h-8 rounded px-3 text-xs"
+                    class="btn-primary h-8 rounded-lg px-3 text-xs font-medium"
                   >
-                    Pilih Ulang Folder
+                    Select Another Folder
                   </button>
                   <button
                     id="postman-missing-unlink-btn"
                     type="button"
-                    class="btn-neutral h-8 rounded px-3 text-xs"
+                    class="btn-neutral h-8 rounded-lg px-3 text-xs font-medium"
                   >
-                    Putuskan Tautan
+                    Unlink
                   </button>
                 </div>
               </div>
@@ -2432,25 +2432,25 @@
 
             <!-- State: Empty Folder -->
             <div id="postman-state-empty" class="hidden min-h-0 flex-1 items-center justify-center p-6">
-              <div class="w-full max-w-md space-y-3 rounded-lg border border-white/10 bg-[#0b1120] p-5">
-                <h2 class="text-sm font-semibold text-slate-100">Belum Ada File Postman Valid</h2>
-                <p class="text-xs leading-relaxed text-slate-400">
-                  Folder terhubung tidak mengandung file <code class="font-mono text-slate-300">*.postman_collection.json</code> (v2.1) atau <code class="font-mono text-slate-300">*.postman_environment.json</code> yang valid hingga kedalaman 3 subfolder.
+              <div class="w-full max-w-md space-y-3 rounded-xl border border-white/[0.08] bg-[#141415] p-5">
+                <h2 class="text-sm font-medium text-[#ededed]">No Valid Postman Files Found</h2>
+                <p class="text-xs leading-relaxed text-[#85858b]">
+                  The linked folder contains no valid <code class="font-mono text-[#a1a1a6]">*.postman_collection.json</code> (v2.1) or <code class="font-mono text-[#a1a1a6]">*.postman_environment.json</code> files within 3 subfolder levels.
                 </p>
                 <div class="flex flex-wrap items-center gap-2 pt-1">
                   <button
                     id="postman-empty-refresh-btn"
                     type="button"
-                    class="btn-primary h-8 rounded px-3 text-xs"
+                    class="btn-primary h-8 rounded-lg px-3 text-xs font-medium"
                   >
-                    Muat Ulang
+                    Reload
                   </button>
                   <button
                     id="postman-empty-change-btn"
                     type="button"
-                    class="btn-neutral h-8 rounded px-3 text-xs"
+                    class="btn-neutral h-8 rounded-lg px-3 text-xs font-medium"
                   >
-                    Ganti Folder
+                    Change Folder
                   </button>
                 </div>
               </div>
@@ -2468,37 +2468,37 @@
                     aria-selected="true"
                     class="flex-1 rounded px-2 py-1 text-[11px] font-medium text-slate-100 bg-white/10"
                   >
-                    Koleksi (<span id="postman-count-collections">0</span>)
+                    Collections (<span id="postman-count-collections">0</span>)
                   </button>
                   <button
                     id="postman-tab-environments"
                     type="button"
                     role="tab"
                     aria-selected="false"
-                    class="flex-1 rounded px-2 py-1 text-[11px] font-medium text-slate-400 hover:bg-white/[0.06] hover:text-slate-200"
+                    class="flex-1 rounded px-2 py-1 text-[11px] font-medium text-[#85858b] hover:bg-white/[0.06] hover:text-[#ededed]"
                   >
-                    Environment (<span id="postman-count-environments">0</span>)
+                    Environments (<span id="postman-count-environments">0</span>)
                   </button>
                 </div>
 
                 <div class="shrink-0 space-y-1.5 border-b border-white/[0.06] p-2">
                   <div class="flex items-center gap-1.5">
-                    <label for="postman-active-env-select" class="shrink-0 text-[10px] text-slate-400">Env</label>
+                    <label for="postman-active-env-select" class="shrink-0 text-[10px] text-[#85858b]">Env</label>
                     <select
                       id="postman-active-env-select"
-                      aria-label="Active Environment untuk resolusi variabel"
-                      class="h-6 min-w-0 flex-1 rounded border border-white/10 bg-slate-950 px-1.5 text-[11px] text-slate-200 outline-none focus:border-[var(--studio-primary-border)]"
+                      aria-label="Active environment for variable resolution"
+                      class="h-6 min-w-0 flex-1 rounded-md border border-white/[0.08] bg-[#0f0f10] px-1.5 text-[11px] text-[#ededed] outline-none focus:border-white/25"
                     >
-                      <option value="">Tanpa Environment</option>
+                      <option value="">No Environment</option>
                     </select>
                   </div>
                   <input
                     id="postman-search-input"
                     type="text"
                     autocomplete="off"
-                    placeholder="Filter endpoint, method, atau variabel..."
-                    aria-label="Filter koleksi atau environment Postman"
-                    class="h-7 w-full rounded border border-white/10 bg-slate-950 px-2 text-[11px] text-slate-200 placeholder-slate-500 outline-none focus:border-[var(--studio-primary-border)]"
+                    placeholder="Filter endpoints, methods, or variables"
+                    aria-label="Filter Postman collections or environments"
+                    class="h-7 w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
                   />
                   <div
                     id="postman-method-filter-bar"
@@ -2524,67 +2524,67 @@
                   class="hidden shrink-0 space-y-2 border-t border-white/10 bg-[#0b1120] p-2"
                 >
                   <div class="flex items-center justify-between gap-2 text-[11px]">
-                    <span id="postman-batch-count" class="font-mono text-slate-200">0 dipilih</span>
+                    <span id="postman-batch-count" class="font-mono tabular-nums text-[#ededed]">0 selected</span>
                     <div class="flex items-center gap-1.5">
-                      <button id="postman-batch-select-all" type="button" class="text-[10px] text-slate-400 underline hover:text-slate-100">
-                        Pilih Terfilter
+                      <button id="postman-batch-select-all" type="button" class="text-[10px] text-[#85858b] underline hover:text-[#ededed]">
+                        Select Filtered
                       </button>
-                      <button id="postman-batch-clear" type="button" class="text-[10px] text-slate-400 underline hover:text-slate-100">
-                        Bersihkan
+                      <button id="postman-batch-clear" type="button" class="text-[10px] text-[#85858b] underline hover:text-[#ededed]">
+                        Clear
                       </button>
                     </div>
                   </div>
-                  <label class="flex cursor-pointer items-center gap-1.5 text-[10px] text-slate-300">
-                    <input id="postman-batch-include-env" type="checkbox" class="h-3 w-3 accent-cyan-400" />
-                    <span>Sertakan Active Environment</span>
+                  <label class="flex cursor-pointer items-center gap-1.5 text-[10px] text-[#a1a1a6]">
+                    <input id="postman-batch-include-env" type="checkbox" class="h-3 w-3 accent-[#ededed]" />
+                    <span>Include Active Environment</span>
                   </label>
                   <div class="grid grid-cols-3 gap-1">
-                    <button id="postman-batch-copy" type="button" class="btn-neutral h-6 rounded px-1.5 text-[10px]">
-                      Salin
+                    <button id="postman-batch-copy" type="button" class="btn-neutral h-6 rounded-md px-1.5 text-[10px]">
+                      Copy
                     </button>
-                    <button id="postman-batch-chat" type="button" class="btn-neutral h-6 rounded px-1.5 text-[10px]">
-                      Ke Chat
+                    <button id="postman-batch-chat" type="button" class="btn-neutral h-6 rounded-md px-1.5 text-[10px]">
+                      To Chat
                     </button>
-                    <button id="postman-batch-squad" type="button" class="btn-primary h-6 rounded px-1.5 text-[10px]">
-                      Ke Squad
+                    <button id="postman-batch-squad" type="button" class="btn-primary h-6 rounded-md px-1.5 text-[10px]">
+                      To Squad
                     </button>
                   </div>
                 </div>
               </div>
 
               <!-- Right Pane: Inspector + AI Context Footer -->
-              <div class="flex min-h-0 min-w-0 flex-1 flex-col bg-slate-950">
+              <div class="flex min-h-0 min-w-0 flex-1 flex-col bg-[#0f0f10]">
                 <div id="postman-inspector-body" class="min-h-0 flex-1 overflow-y-auto p-4">
-                  <p class="text-xs text-slate-400">Pilih endpoint atau environment di panel kiri untuk melihat detail.</p>
+                  <p class="text-xs text-[#85858b]">Select an endpoint or environment on the left to view details.</p>
                 </div>
 
                 <!-- Sticky Footer: AI Context Actions -->
                 <div
                   id="postman-inspector-footer"
-                  class="hidden shrink-0 items-center justify-between gap-2 border-t border-white/10 bg-[#0b1120] px-4 py-2"
+                  class="hidden shrink-0 items-center justify-between gap-2 border-t border-white/[0.08] bg-[#141415] px-4 py-2"
                 >
-                  <span id="postman-footer-meta" class="truncate font-mono text-[10px] text-slate-400"></span>
+                  <span id="postman-footer-meta" class="truncate font-mono text-[10px] text-[#85858b]"></span>
                   <div class="flex shrink-0 items-center gap-2">
                     <button
                       id="postman-open-json-btn"
                       type="button"
-                      class="btn-neutral h-7 rounded px-2.5 text-[11px]"
+                      class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium"
                     >
-                      Buka JSON di Editor
+                      Open JSON in Editor
                     </button>
                     <button
                       id="postman-attach-chat-btn"
                       type="button"
-                      class="btn-neutral h-7 rounded px-2.5 text-[11px]"
+                      class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium"
                     >
-                      Lampirkan ke AI Chat
+                      Attach to AI Chat
                     </button>
                     <button
                       id="postman-attach-squad-btn"
                       type="button"
-                      class="btn-primary h-7 rounded px-2.5 text-[11px]"
+                      class="btn-primary h-7 rounded-lg px-2.5 text-[11px] font-medium"
                     >
-                      Lampirkan ke Squad
+                      Attach to Squad
                     </button>
                   </div>
                 </div>
@@ -2596,30 +2596,30 @@
         </div>
 
         <!-- Draggable Resize Handle (Editor <-> Terminal) -->
-        <div id="terminal-resizer" title="Seret naik/turun untuk mengubah tinggi Terminal"></div>
+        <div id="terminal-resizer" title="Drag up or down to resize Terminal"></div>
 
         <!-- Interactive Terminal Drawer (Full PTY + Smart Assist) -->
         <section
           id="terminal-drawer"
-          style="height: 220px; background-color: var(--studio-bg);"
-          class="relative flex shrink-0 flex-col"
+          style="height: 220px;"
+          class="relative flex shrink-0 flex-col bg-[#0f0f10]"
         >
           <!-- Header: Tab Strip + CWD Pill + Smart & Control Toolbar (32px) -->
-          <div class="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#0b1120] px-2">
+          <div class="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-[#141415] px-2">
             <!-- Left: Multi-tab strip -->
             <div class="flex min-w-0 flex-1 items-center gap-1">
               <div
                 id="terminal-tabs"
                 role="tablist"
-                aria-label="Sesi Terminal"
+                aria-label="Terminal Sessions"
                 class="flex min-w-0 items-center gap-1 overflow-x-auto"
               ></div>
               <button
                 id="term-new-tab-btn"
                 type="button"
-                title="Buka Tab Terminal Baru (maks. 6)"
-                aria-label="Buka Tab Terminal Baru"
-                class="flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-white/[0.08] hover:text-slate-100"
+                title="New Terminal Tab (max 6)"
+                aria-label="New Terminal Tab"
+                class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[#85858b] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
               >
                 <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M12 5v14" />
@@ -2632,13 +2632,13 @@
             <div class="hidden shrink-0 items-center gap-2 md:flex">
               <span
                 id="terminal-cwd-label"
-                class="max-w-[180px] truncate font-mono text-[10px] text-slate-400"
+                class="max-w-[180px] truncate font-mono text-[10px] text-[#85858b]"
               ></span>
               <span
                 id="terminal-status-badge"
-                class="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-400"
+                class="shrink-0 rounded-md border border-white/[0.08] bg-[#19191b] px-1.5 py-0.5 font-mono text-[10px] text-[#85858b]"
               >
-                Nonaktif
+                Inactive
               </span>
             </div>
 
@@ -2647,11 +2647,11 @@
               <button
                 id="term-ai-btn"
                 type="button"
-                title="AI Command Assist (⌘/Ctrl+K)"
+                title="AI Command Assist (Cmd/Ctrl+K)"
                 aria-label="AI Command Assist"
                 aria-expanded="false"
                 aria-controls="term-ai-bar"
-                class="flex h-6 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-slate-300 hover:bg-white/[0.08] hover:text-white"
+                class="flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] font-medium text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
               >
                 <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <polyline points="4 17 10 11 4 5" />
@@ -2660,61 +2660,61 @@
                   <path d="M14 7h4" />
                 </svg>
                 <span class="hidden lg:inline">AI</span>
-                <kbd class="hidden rounded bg-white/[0.06] px-1 py-0.5 font-mono text-[10px] text-slate-400 lg:inline">⌘K</kbd>
+                <kbd class="hidden rounded bg-white/[0.06] px-1 py-0.5 font-mono text-[10px] text-[#85858b] lg:inline">⌘K</kbd>
               </button>
 
               <div class="relative">
                 <button
                   id="term-scripts-btn"
                   type="button"
-                  title="Skrip Proyek Cepat"
-                  aria-label="Skrip Proyek Cepat"
+                  title="Quick Project Scripts"
+                  aria-label="Quick Project Scripts"
                   aria-haspopup="menu"
                   aria-expanded="false"
                   aria-controls="term-scripts-popover"
-                  class="flex h-6 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-slate-300 hover:bg-white/[0.08] hover:text-white"
+                  class="flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] font-medium text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
                 >
                   <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <polygon points="6 3 20 12 6 21 6 3" />
                   </svg>
-                  <span class="hidden lg:inline">Skrip</span>
+                  <span class="hidden lg:inline">Scripts</span>
                 </button>
                 <div
                   id="term-scripts-popover"
                   role="menu"
-                  aria-label="Daftar Skrip Proyek"
-                  class="hidden absolute right-0 top-full z-40 mt-1 max-h-[240px] w-[280px] overflow-y-auto rounded-lg border border-white/15 bg-[#0f172a] p-1.5 shadow-xl"
+                  aria-label="Project Scripts"
+                  class="hidden absolute right-0 top-full z-40 mt-1 max-h-[240px] w-[280px] overflow-y-auto rounded-lg border border-white/10 bg-[#141415] p-1.5 shadow-xl"
                 ></div>
               </div>
 
               <button
                 id="term-diagnose-btn"
                 type="button"
-                title="Diagnosa Error dengan Darkdev"
-                aria-label="Diagnosa Error dengan Darkdev"
-                class="relative flex h-6 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-slate-300 hover:bg-white/[0.08] hover:text-white"
+                title="Diagnose Error with Darkdev"
+                aria-label="Diagnose Error with Darkdev"
+                class="relative flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] font-medium text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
               >
                 <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <circle cx="12" cy="12" r="9" />
                   <line x1="12" x2="12" y1="8" y2="12" />
                   <line x1="12" x2="12.01" y1="16" y2="16" />
                 </svg>
-                <span class="hidden lg:inline">Diagnosa</span>
+                <span class="hidden lg:inline">Diagnose</span>
                 <span
                   id="term-diagnose-dot"
-                  class="hidden absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-rose-400"
+                  class="hidden absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-[#e5484d]"
                   aria-hidden="true"
                 ></span>
               </button>
 
-              <div class="mx-0.5 h-3.5 w-px bg-white/10" role="separator"></div>
+              <div class="mx-0.5 h-3.5 w-px bg-white/[0.08]" role="separator"></div>
 
               <button
                 id="term-find-btn"
                 type="button"
-                title="Cari di Terminal (⌘/Ctrl+F)"
-                aria-label="Cari di Terminal"
-                class="flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-white/[0.08] hover:text-slate-100"
+                title="Find in Terminal (Cmd/Ctrl+F)"
+                aria-label="Find in Terminal"
+                class="flex h-6 w-6 items-center justify-center rounded-md text-[#85858b] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
               >
                 <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <circle cx="11" cy="11" r="7" />
@@ -2725,9 +2725,9 @@
               <button
                 id="term-start-btn"
                 type="button"
-                title="Mulai Ulang Sesi Terminal"
-                aria-label="Mulai Ulang Sesi Terminal"
-                class="flex h-6 w-6 items-center justify-center rounded text-emerald-300 hover:bg-white/[0.08]"
+                title="Restart Terminal Session"
+                aria-label="Restart Terminal Session"
+                class="flex h-6 w-6 items-center justify-center rounded-md text-[#85858b] transition-colors duration-150 hover:bg-[#232325] hover:text-[#4cc38a]"
               >
                 <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M21 12a9 9 0 1 1-2.64-6.36" />
@@ -2738,9 +2738,9 @@
               <button
                 id="term-stop-btn"
                 type="button"
-                title="Hentikan Sesi Terminal"
-                aria-label="Hentikan Sesi Terminal"
-                class="flex h-6 w-6 items-center justify-center rounded text-rose-300 hover:bg-white/[0.08]"
+                title="Stop Terminal Session"
+                aria-label="Stop Terminal Session"
+                class="flex h-6 w-6 items-center justify-center rounded-md text-[#85858b] transition-colors duration-150 hover:bg-[#232325] hover:text-[#e5484d]"
               >
                 <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <rect width="12" height="12" x="6" y="6" rx="1.5" />
@@ -2750,9 +2750,9 @@
               <button
                 id="term-clear-btn"
                 type="button"
-                title="Bersihkan Output Terminal"
-                aria-label="Bersihkan Output Terminal"
-                class="flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-white/[0.08] hover:text-slate-100"
+                title="Clear Terminal Output"
+                aria-label="Clear Terminal Output"
+                class="flex h-6 w-6 items-center justify-center rounded-md text-[#85858b] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
               >
                 <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M3 6h18" />
@@ -2766,7 +2766,7 @@
           <!-- Inline AI Command Assist Bar (hidden by default) -->
           <div
             id="term-ai-bar"
-            class="hidden shrink-0 space-y-2 border-b border-white/10 bg-[#0f172a] px-3 py-2"
+            class="hidden shrink-0 space-y-2 border-b border-white/[0.08] bg-[#141415] px-3 py-2"
           >
             <form id="term-ai-form" class="flex items-center gap-2">
               <span class="shrink-0 rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-300">AI</span>
@@ -2774,23 +2774,23 @@
                 id="term-ai-input"
                 type="text"
                 autocomplete="off"
-                placeholder="Jelaskan perintah yang dibutuhkan (mis. cek port 3000 dipakai proses apa)..."
-                aria-label="Instruksi AI Command Assist"
-                class="h-7 min-w-0 flex-1 rounded border border-white/15 bg-slate-950 px-2.5 text-xs text-slate-100 placeholder-slate-500 outline-none"
+                placeholder="Describe the command you need (e.g. check which process uses port 3000)"
+                aria-label="AI Command Assist instruction"
+                class="h-7 min-w-0 flex-1 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 text-xs text-[#ededed] placeholder-[#85858b] outline-none"
               />
               <button
                 id="term-ai-submit"
                 type="submit"
-                class="btn-primary h-7 shrink-0 rounded px-3 text-[11px]"
+                class="btn-primary h-7 shrink-0 rounded-lg px-3 text-[11px] font-medium"
               >
-                Susun
+                Generate
               </button>
               <button
                 id="term-ai-close"
                 type="button"
-                title="Tutup AI Assist (Esc)"
-                aria-label="Tutup AI Command Assist"
-                class="flex h-7 w-7 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-white/[0.08] hover:text-slate-100"
+                title="Close AI Assist (Esc)"
+                aria-label="Close AI Command Assist"
+                class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#85858b] hover:bg-[#232325] hover:text-[#ededed]"
               >
                 <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M18 6 6 18" />
@@ -2799,29 +2799,29 @@
               </button>
             </form>
 
-            <div id="term-ai-error" class="hidden items-center justify-between gap-2 text-[11px] text-rose-300">
+            <div id="term-ai-error" class="hidden items-center justify-between gap-2 text-[11px] text-[#e5484d]">
               <span id="term-ai-error-text" class="truncate"></span>
-              <button id="term-ai-retry" type="button" class="btn-neutral shrink-0 rounded px-2 py-0.5 text-[10px]">
-                Coba Lagi
+              <button id="term-ai-retry" type="button" class="btn-neutral shrink-0 rounded-md px-2 py-0.5 text-[10px]">
+                Retry
               </button>
             </div>
 
             <div
               id="term-ai-preview"
-              class="hidden space-y-2 rounded-md border border-white/10 bg-slate-950/90 p-2.5"
+              class="hidden space-y-2 rounded-lg border border-white/[0.08] bg-[#0f0f10] p-2.5"
             >
               <pre
                 id="term-ai-cmd"
-                class="overflow-x-auto whitespace-pre-wrap break-all font-mono text-xs text-slate-100"
+                class="overflow-x-auto whitespace-pre-wrap break-all font-mono text-xs text-[#ededed]"
               ></pre>
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <p id="term-ai-expl" class="min-w-0 flex-1 text-[11px] text-slate-300"></p>
+                <p id="term-ai-expl" class="min-w-0 flex-1 text-[11px] text-[#a1a1a6]"></p>
                 <div class="flex shrink-0 items-center gap-1.5">
-                  <button id="term-ai-insert" type="button" class="btn-neutral h-7 rounded px-2.5 text-[11px]">
-                    Masukkan
+                  <button id="term-ai-insert" type="button" class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                    Insert
                   </button>
-                  <button id="term-ai-run" type="button" class="btn-primary h-7 rounded px-2.5 text-[11px]">
-                    Jalankan
+                  <button id="term-ai-run" type="button" class="btn-primary h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                    Run
                   </button>
                 </div>
               </div>
@@ -2833,23 +2833,23 @@
             <!-- Floating Local Find Bar -->
             <div
               id="term-find-bar"
-              class="hidden absolute right-3 top-2 z-20 flex w-[264px] items-center gap-1 rounded-md border border-white/15 bg-[#0f172a] p-1 shadow-lg"
+              class="hidden absolute right-3 top-2 z-20 flex w-[264px] items-center gap-1 rounded-lg border border-white/10 bg-[#141415] p-1 shadow-lg"
             >
               <input
                 id="term-find-input"
                 type="text"
                 autocomplete="off"
-                placeholder="Cari di terminal..."
-                aria-label="Cari di terminal"
-                class="h-6 min-w-0 flex-1 rounded border border-white/10 bg-slate-950 px-2 text-[11px] text-slate-100 placeholder-slate-500 outline-none"
+                placeholder="Find in terminal"
+                aria-label="Find in terminal"
+                class="h-6 min-w-0 flex-1 rounded-md border border-white/[0.08] bg-[#0f0f10] px-2 text-[11px] text-[#ededed] placeholder-[#85858b] outline-none"
               />
-              <span id="term-find-count" class="shrink-0 px-1 font-mono text-[10px] text-slate-400"></span>
+              <span id="term-find-count" class="shrink-0 px-1 font-mono text-[10px] tabular-nums text-[#85858b]"></span>
               <button
                 id="term-find-prev"
                 type="button"
-                title="Hasil sebelumnya"
-                aria-label="Hasil sebelumnya"
-                class="flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-300 hover:bg-white/[0.08]"
+                title="Previous match"
+                aria-label="Previous match"
+                class="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#a1a1a6] hover:bg-[#232325]"
               >
                 <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="m18 15-6-6-6 6" />
@@ -2858,9 +2858,9 @@
               <button
                 id="term-find-next"
                 type="button"
-                title="Hasil berikutnya"
-                aria-label="Hasil berikutnya"
-                class="flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-300 hover:bg-white/[0.08]"
+                title="Next match"
+                aria-label="Next match"
+                class="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#a1a1a6] hover:bg-[#232325]"
               >
                 <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="m6 9 6 6 6-6" />
@@ -2869,8 +2869,8 @@
               <button
                 id="term-find-close"
                 type="button"
-                title="Tutup pencarian (Esc)"
-                aria-label="Tutup pencarian terminal"
+                title="Close search (Esc)"
+                aria-label="Close terminal search"
                 class="flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-white/[0.08] hover:text-slate-100"
               >
                 <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -2886,17 +2886,73 @@
             <!-- Empty State (0 open tabs) -->
             <div
               id="term-empty-state"
-              class="hidden absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-950/90 text-center"
+              class="hidden absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#0f0f10]/95 text-center"
             >
-              <p class="text-xs text-slate-400">Belum ada sesi terminal aktif</p>
-              <button id="term-empty-start-btn" type="button" class="btn-primary h-7 rounded px-3 text-[11px]">
-                Buka Terminal Baru
+              <p class="text-xs text-[#85858b]">No active terminal session</p>
+              <button id="term-empty-start-btn" type="button" class="btn-primary h-7 rounded-lg px-3 text-[11px] font-medium">
+                New Terminal
               </button>
             </div>
           </div>
         </section>
       </main>
     </div>
+
+    <!-- VS Code-Style Global Status Bar Footer -->
+    <footer
+      id="studio-footer"
+      class="relative z-30 flex h-6 shrink-0 items-center justify-between gap-2 border-t border-white/[0.08] bg-[#141415] px-2.5 font-mono text-[11px] tabular-nums text-[#85858b]"
+    >
+      <div class="flex min-w-0 items-center gap-2">
+        <button
+          id="footer-branch-btn"
+          type="button"
+          title="Open Git & Diff"
+          class="hidden h-5 items-center gap-1 rounded px-1.5 text-[11px] text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
+        >
+          <svg class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="6" x2="6" y1="3" y2="15" />
+            <circle cx="18" cy="6" r="3" />
+            <circle cx="6" cy="18" r="3" />
+            <path d="M18 9a9 9 0 0 1-9 9" />
+          </svg>
+          <span id="footer-branch-label" class="max-w-[120px] truncate"></span>
+        </button>
+
+        <!-- Android Emulator Selector (auto-shown when Android project is detected) -->
+        <div id="footer-android-wrap" class="relative hidden items-center">
+          <button
+            id="footer-android-btn"
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            title="Select or launch Android emulator"
+            class="inline-flex h-5 items-center gap-1.5 rounded px-1.5 text-[11px] text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]"
+          >
+            <svg class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect width="14" height="20" x="5" y="2" rx="2" ry="2" />
+              <path d="M12 18h.01" />
+            </svg>
+            <span id="footer-android-dot" class="h-1.5 w-1.5 shrink-0 rounded-full bg-[#85858b]" aria-hidden="true"></span>
+            <span id="footer-android-label" class="max-w-[160px] truncate">Android Emulator</span>
+          </button>
+          <div
+            id="footer-android-popover"
+            role="menu"
+            aria-label="Android Emulators"
+            class="hidden absolute bottom-full left-0 z-50 mb-1.5 w-72 rounded-xl border border-white/10 bg-[#141415] p-1.5 font-sans shadow-[0_12px_32px_rgba(0,0,0,0.6)]"
+          ></div>
+        </div>
+      </div>
+
+      <div class="flex shrink-0 items-center gap-3">
+        <span id="status-cursor">Ln 1, Col 1</span>
+        <span id="status-lines">0 lines</span>
+        <span class="hidden sm:inline">Spaces: 2</span>
+        <span class="hidden sm:inline">UTF-8</span>
+        <span id="status-lang" class="text-[#ededed]">Plain Text</span>
+      </div>
+    </footer>
 
     <!-- Custom In-Page Modal (replaces native window.prompt / window.confirm for macOS WKWebView compatibility) -->
     <div
@@ -2905,43 +2961,43 @@
       aria-modal="true"
       aria-labelledby="studio-modal-title"
       style="display: none;"
-      class="fixed inset-0 z-50 items-center justify-center bg-slate-950/80"
+      class="fixed inset-0 z-50 items-center justify-center bg-black/75"
     >
       <form
         id="studio-modal-form"
-        class="w-full max-w-md space-y-3 rounded-xl border border-slate-700/80 bg-slate-900 p-4 shadow-xl shadow-black/50"
+        class="w-full max-w-md space-y-3 rounded-xl border border-white/10 bg-[#141415] p-4 shadow-xl shadow-black/50"
       >
         <div class="flex items-center justify-between gap-2">
-          <h3 id="studio-modal-title" class="text-sm font-semibold text-cyan-200">Konfirmasi</h3>
-          <span id="studio-modal-meta" class="hidden rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-200"></span>
+          <h3 id="studio-modal-title" class="text-sm font-medium text-[#ededed]">Confirm</h3>
+          <span id="studio-modal-meta" class="hidden rounded-md border border-white/[0.08] bg-[#19191b] px-1.5 py-0.5 font-mono text-[10px] text-[#e5a93c]"></span>
         </div>
-        <p id="studio-modal-subtitle" class="hidden text-xs font-medium text-slate-200"></p>
-        <p id="studio-modal-desc" class="max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded bg-slate-950/60 p-2 font-mono text-[11px] text-slate-200"></p>
+        <p id="studio-modal-subtitle" class="hidden text-xs font-medium text-[#ededed]"></p>
+        <p id="studio-modal-desc" class="max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-white/[0.08] bg-[#0f0f10] p-2 font-mono text-[11px] text-[#ededed]"></p>
         <input
           id="studio-modal-input"
           type="text"
           autocomplete="off"
-          class="hidden w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-slate-100 outline-none focus:border-cyan-400"
+          class="hidden w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-3 py-1.5 font-mono text-xs text-[#ededed] outline-none focus:border-white/25"
         />
         <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
           <button
             id="studio-modal-cancel"
             type="button"
-            class="btn-neutral rounded-lg px-3 py-1 text-xs"
+            class="btn-neutral rounded-lg px-3 py-1 text-xs font-medium"
           >
-            Batal
+            Cancel
           </button>
           <button
             id="studio-modal-allow-all"
             type="button"
-            class="btn-success hidden rounded-lg px-3 py-1 text-xs"
+            class="btn-success hidden rounded-lg px-3 py-1 text-xs font-medium"
           >
-            Izinkan Semua Sesi Ini
+            Allow All This Session
           </button>
           <button
             id="studio-modal-ok"
             type="submit"
-            class="btn-primary rounded-lg px-3.5 py-1 text-xs"
+            class="btn-primary rounded-lg px-3.5 py-1 text-xs font-medium"
           >
             OK
           </button>
@@ -2956,16 +3012,16 @@
       aria-modal="true"
       aria-labelledby="refactor-modal-title"
       style="display: none;"
-      class="fixed inset-0 z-50 items-center justify-center bg-slate-950/85 p-4"
+      class="fixed inset-0 z-50 items-center justify-center bg-black/80 p-4"
     >
-      <div class="flex max-h-[88vh] w-full max-w-4xl flex-col space-y-3 rounded-xl border border-slate-700/80 bg-slate-900 p-4 shadow-xl shadow-black/50">
+      <div class="flex max-h-[88vh] w-full max-w-4xl flex-col space-y-3 rounded-xl border border-white/10 bg-[#141415] p-4 shadow-xl shadow-black/50">
         <div class="flex items-center justify-between">
           <div>
-            <h3 id="refactor-modal-title" class="text-sm font-semibold text-slate-100">AI Inline Refactor &amp; Apply</h3>
-            <p id="refactor-scope-label" class="font-mono text-[11px] text-slate-400"></p>
+            <h3 id="refactor-modal-title" class="text-sm font-medium text-[#ededed]">AI Inline Refactor &amp; Apply</h3>
+            <p id="refactor-scope-label" class="font-mono text-[11px] text-[#85858b]"></p>
           </div>
-          <button id="refactor-close-btn" type="button" class="btn-neutral rounded px-2.5 py-1 text-[11px]">
-            Tutup
+          <button id="refactor-close-btn" type="button" class="btn-neutral rounded-lg px-2.5 py-1 text-[11px] font-medium">
+            Close
           </button>
         </div>
 
@@ -2974,35 +3030,35 @@
             id="refactor-instruction"
             type="text"
             autocomplete="off"
-            placeholder="Instruksi refactor (mis. rapikan error handling, ubah ke async/await, tambahkan tipe)..."
-            class="flex-1 rounded-lg border border-slate-600 bg-slate-950 px-3 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
+            placeholder="Refactor instructions (e.g. improve error handling, convert to async/await, add types)"
+            class="flex-1 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-3 py-1.5 text-xs text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
           />
-          <button id="refactor-generate-btn" type="submit" class="btn-primary shrink-0 rounded-lg px-3.5 py-1.5 text-xs">
+          <button id="refactor-generate-btn" type="submit" class="btn-primary shrink-0 rounded-lg px-3.5 py-1.5 text-xs font-medium">
             Generate
           </button>
         </form>
 
         <div class="grid min-h-0 flex-1 grid-cols-1 gap-2 overflow-hidden md:grid-cols-2">
-          <div class="flex min-h-0 flex-col rounded-lg border border-slate-800 bg-slate-950">
-            <div class="border-b border-slate-800 px-2.5 py-1 text-[10px] font-semibold uppercase text-slate-400">
-              Kode Asli
+          <div class="flex min-h-0 flex-col rounded-lg border border-white/[0.08] bg-[#0f0f10]">
+            <div class="border-b border-white/[0.08] px-2.5 py-1 text-[11px] font-medium text-[#85858b]">
+              Original Code
             </div>
-            <pre id="refactor-original" class="min-h-0 flex-1 overflow-auto p-2.5 font-mono text-[11px] leading-5 text-slate-300"></pre>
+            <pre id="refactor-original" class="min-h-0 flex-1 overflow-auto p-2.5 font-mono text-[11px] leading-5 text-[#a1a1a6]"></pre>
           </div>
-          <div class="flex min-h-0 flex-col rounded-lg border border-emerald-500/40 bg-slate-950">
-            <div class="border-b border-slate-800 px-2.5 py-1 text-[10px] font-semibold uppercase text-emerald-300">
-              Hasil AI Refactor
+          <div class="flex min-h-0 flex-col rounded-lg border border-white/[0.08] bg-[#0f0f10]">
+            <div class="border-b border-white/[0.08] px-2.5 py-1 text-[11px] font-medium text-[#4cc38a]">
+              AI Refactor Result
             </div>
-            <pre id="refactor-result" class="min-h-0 flex-1 overflow-auto p-2.5 font-mono text-[11px] leading-5 text-emerald-200"></pre>
+            <pre id="refactor-result" class="min-h-0 flex-1 overflow-auto p-2.5 font-mono text-[11px] leading-5 text-[#ededed]"></pre>
           </div>
         </div>
 
         <div class="flex items-center justify-end gap-2">
-          <button id="refactor-cancel-btn" type="button" class="btn-neutral rounded-lg px-3 py-1 text-xs">
-            Batal
+          <button id="refactor-cancel-btn" type="button" class="btn-neutral rounded-lg px-3 py-1 text-xs font-medium">
+            Cancel
           </button>
-          <button id="refactor-apply-btn" type="button" disabled class="btn-success rounded-lg px-4 py-1 text-xs">
-            Terapkan ke Editor
+          <button id="refactor-apply-btn" type="button" disabled class="btn-success rounded-lg px-4 py-1 text-xs font-medium">
+            Apply to Editor
           </button>
         </div>
       </div>
@@ -3015,48 +3071,48 @@
       aria-modal="true"
       aria-labelledby="updater-modal-title"
       style="display: none;"
-      class="fixed inset-0 z-50 items-center justify-center bg-slate-950/85 p-4"
+      class="fixed inset-0 z-50 items-center justify-center bg-black/80 p-4"
     >
-      <div class="flex max-h-[85vh] w-full max-w-lg flex-col space-y-3 rounded-xl border border-slate-700/80 bg-slate-900 p-4 shadow-xl shadow-black/50">
+      <div class="flex max-h-[85vh] w-full max-w-lg flex-col space-y-3 rounded-xl border border-white/10 bg-[#141415] p-4 shadow-xl shadow-black/50">
         <div class="flex items-start justify-between gap-2">
           <div>
-            <h3 id="updater-modal-title" class="text-sm font-semibold text-slate-100">Pembaruan Darkdev Assistant</h3>
-            <p id="updater-version-line" class="font-mono text-[11px] text-slate-400">v0.1.1</p>
+            <h3 id="updater-modal-title" class="text-sm font-medium text-[#ededed]">Darkdev Assistant Updates</h3>
+            <p id="updater-version-line" class="font-mono text-[11px] tabular-nums text-[#85858b]">v0.1.6</p>
           </div>
-          <button id="updater-close-btn" type="button" class="btn-neutral rounded px-2 py-0.5 text-[11px]">
-            Tutup
+          <button id="updater-close-btn" type="button" class="btn-neutral rounded-lg px-2 py-0.5 text-[11px] font-medium">
+            Close
           </button>
         </div>
 
-        <p id="updater-status-text" aria-live="polite" class="text-xs text-slate-200">Siap memeriksa pembaruan.</p>
+        <p id="updater-status-text" aria-live="polite" class="text-xs text-[#ededed]">Ready to check for updates.</p>
 
         <div id="updater-progress-wrap" class="hidden space-y-1">
-          <div class="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+          <div class="h-2 w-full overflow-hidden rounded-full bg-[#232325]">
             <div
               id="updater-progress-bar"
               style="width: 0%;"
-              class="h-full bg-cyan-400 transition-all duration-150"
+              class="h-full bg-[#ededed] transition-[width] duration-150"
             ></div>
           </div>
-          <p id="updater-progress-label" class="font-mono text-[10px] text-cyan-300">0%</p>
+          <p id="updater-progress-label" class="font-mono text-[10px] tabular-nums text-[#a1a1a6]">0%</p>
         </div>
 
         <div
           id="updater-notes-box"
-          class="hidden max-h-52 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/80 p-3 text-xs leading-relaxed text-slate-200"
+          class="hidden max-h-52 overflow-y-auto rounded-lg border border-white/[0.08] bg-[#0f0f10] p-3 text-xs leading-relaxed text-[#ededed]"
         ></div>
 
         <div
           id="updater-guard-box"
-          class="hidden space-y-2 rounded-lg border border-amber-500/50 bg-amber-500/10 p-2.5 text-[11px] text-amber-200"
+          class="hidden space-y-2 rounded-lg border border-white/[0.08] bg-[#19191b] p-2.5 text-[11px] text-[#e5a93c]"
         >
           <p id="updater-guard-text" class="leading-relaxed"></p>
           <div class="flex flex-wrap items-center gap-2">
-            <button id="updater-guard-save-btn" type="button" class="btn-success hidden rounded px-2.5 py-1 text-[11px]">
-              Simpan Semua Tab &amp; Lanjut
+            <button id="updater-guard-save-btn" type="button" class="btn-success hidden rounded-lg px-2.5 py-1 text-[11px] font-medium">
+              Save All Tabs &amp; Continue
             </button>
-            <button id="updater-guard-force-btn" type="button" class="btn-danger rounded px-2.5 py-1 text-[11px]">
-              Paksa Lanjutkan
+            <button id="updater-guard-force-btn" type="button" class="btn-danger rounded-lg px-2.5 py-1 text-[11px] font-medium">
+              Force Continue
             </button>
           </div>
         </div>
@@ -3067,9 +3123,9 @@
             href="https://github.com/GilangMF11/darkdev-assistant/releases"
             target="_blank"
             rel="noopener noreferrer"
-            class="text-[11px] text-cyan-300 hover:underline"
+            class="text-[11px] text-[#a1a1a6] hover:text-[#ededed] hover:underline"
           >
-            Lihat di GitHub Releases ↗
+            View on GitHub Releases ↗
           </a>
           <div class="flex flex-wrap items-center gap-2">
             <button id="updater-skip-btn" type="button" class="btn-neutral hidden rounded-lg px-3 py-1 text-xs">

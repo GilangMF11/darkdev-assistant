@@ -6,6 +6,31 @@ Format mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id-ID/1.1
 
 ---
 
+## [0.1.6] - 2027-01-01
+
+### Ditambahkan
+- **Footer Status Bar bergaya VS Code & Pemilih Emulator Android** (`src-tauri/src/workspace.rs`, `src-tauri/src/lib.rs`, `src/studio.html`, `src/studio/workspace.ts`, `src/types.ts`):
+  - Menambahkan footer status bar global penuh di bagian bawah Darkdev Studio (Git branch, posisi kursor, jumlah baris, indentasi `Spaces: 2`, `UTF-8`, dan bahasa file).
+  - Mendeteksi otomatis proyek Android (`android/build.gradle(.kts)`, `app/build.gradle(.kts)`, `AndroidManifest.xml`) dan menampilkan pemilih **Android Emulator** di footer untuk melihat perangkat aktif (`adb devices`), me-refresh daftar AVD, serta meluncurkan emulator langsung dari Studio.
+- **Sinkronisasi File Editor Real-Time** (`src-tauri/src/workspace.rs`, `src-tauri/src/lib.rs`, `src/studio/editor.ts`, `src/studio/workspace.ts`, `src/studio.html`):
+  - Menambahkan `workspace_files_signature` dan polling otomatis 1 detik + sinkronisasi saat jendela fokus agar perubahan file/folder dari luar langsung tampil di Explorer dan Editor tanpa konflik dengan tab yang belum disimpan, serta menghapus tombol refresh manual yang tidak lagi diperlukan.
+- **Tema Avatar Kucing Realistis** (`src/spriteAnimator.ts`, `src-tauri/src/state.rs`, `src/studio.html`):
+  - Menambahkan 4 pilihan skin kucing realistis (`Orange Tabby`, `British Shorthair`, `Calico`, `Tuxedo`) dengan detail telinga, bulu, kumis, mata, dan laptop aluminium realistis.
+- **Header Custom Commands bergaya VS Code & Default Minimal** (`src-tauri/src/macros.rs`, `src/studio/macros.ts`, `src/studio.html`):
+  - Menyederhanakan preset instalasi pertama menjadi 1 perintah umum minimal (`Git Status`) dan merapikan header macro menjadi tombol split Run/Commands dropdown bergaya VS Code.
+
+### Diperbaiki
+- **Gap & Click-Through Area Avatar** (`src/index.html`, `src/main.ts`, `src/styles.css`):
+  - Memperbaiki jarak teks atas/bawah pada overlay Avatar agar responsif dan memastikan bubble/activity tidak lagi memblokir klik atau pengetikan di sekitar Avatar.
+- **Alur Login CLI Command Code & Copilot** (`src/studio.html`, `src/studio/chat.ts`):
+  - Menambahkan input **Web Token** dan tombol **Save Token** inline langsung di bar autentikasi Command Code CLI agar pengguna tidak bingung saat login via web, serta memperjelas status autentikasi GitHub Copilot.
+- **Link Panduan Instalasi FigCraft** (`src/studio.html`, `src/studio/squad.ts`):
+  - Memperbaiki tombol **Install guide** FigCraft agar membuka dokumentasi resmi langsung melalui browser OS native (`terminal_open_url`).
+- **Audit Unslop Terminal & Konsistensi Bahasa Inggris Menyeluruh** (`src/studio.html`, `src/styles.css`, `src/studio/terminal.ts`, `src/studio/chat.ts`, `src/studio/clipboard.ts`, `src-tauri/src/clipboard.rs`, `src/studio/modals.ts`, `src/studio/workspace.ts`):
+  - Memoles tampilan Terminal dengan palet graphite `unslop` dan menyeragamkan seluruh teks UI di Darkdev Studio — termasuk Left Activity Bar, Explorer, AI Chat welcome card, Terminal, Clipboard History & AI Quick Actions, Macros, dan Modals — ke bahasa Inggris standar.
+
+---
+
 ## [0.1.5] - 2027-01-01
 
 ### Ditambahkan

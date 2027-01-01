@@ -1633,6 +1633,20 @@ fn workspace_list_all_paths(
 }
 
 #[tauri::command]
+fn workspace_android_emulators(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+) -> workspace::AndroidEmulatorInfo {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
+    workspace::list_android_emulators(&ws)
+}
+
+#[tauri::command]
+fn workspace_launch_android_emulator(avd_name: String) -> Result<String, String> {
+    workspace::launch_android_emulator(&avd_name)
+}
+
+#[tauri::command]
 fn workspace_read_file(
     window: WebviewWindow,
     studio_windows: State<'_, SharedStudioWindows>,
@@ -1640,6 +1654,35 @@ fn workspace_read_file(
 ) -> Result<String, String> {
     let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
     workspace::read_workspace_file(&ws, &rel_path)
+}
+
+#[tauri::command]
+fn workspace_files_signature(
+    window: WebviewWindow,
+    studio_windows: State<'_, SharedStudioWindows>,
+    rel_paths: Vec<String>,
+) -> Vec<(String, String)> {
+    let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
+    rel_paths
+        .into_iter()
+        .take(32)
+        .filter_map(|rel| {
+            let resolved = agent::resolve_workspace_path(&ws, &rel).ok()?;
+            let sig = match std::fs::metadata(&resolved) {
+                Ok(meta) if meta.is_file() => {
+                    let mtime = meta
+                        .modified()
+                        .ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map(|d| d.as_nanos())
+                        .unwrap_or(0);
+                    format!("{}:{mtime}", meta.len())
+                }
+                _ => "missing".to_string(),
+            };
+            Some((rel, sig))
+        })
+        .collect()
 }
 
 #[tauri::command]
@@ -3220,6 +3263,9 @@ pub fn run() {
             workspace_list_tree,
             workspace_list_all_paths,
             workspace_read_file,
+            workspace_files_signature,
+            workspace_android_emulators,
+            workspace_launch_android_emulator,
             workspace_write_file,
             workspace_create_entry,
             workspace_delete_entry,

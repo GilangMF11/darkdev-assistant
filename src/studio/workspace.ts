@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
   AiConfig,
+  AndroidEmulatorInfo,
   ProjectSwitcherData,
   SearchMatch,
   StudioWindowInfo,
@@ -20,7 +21,7 @@ import { STUDIO_ICONS } from "./icons";
 import { openConfirmModal, openPromptModal, restoreStudioViewportAfterModal } from "./modals";
 import { loadSquadData, stopFigcraftWatch } from "./squad";
 import { loadPostmanData, stopPostmanWatch } from "./postman";
-import { escapeHtml, normalizeWorkspacePath, showToast, studioState } from "./state";
+import { escapeHtml, normalizeWorkspacePath, showToast, studioState, switchTab } from "./state";
 import { resetTerminalForWorkspace } from "./terminal";
 
 function projectNameFromPath(root: string): string {
@@ -32,7 +33,7 @@ function projectNameFromPath(root: string): string {
 
 function updateProjectTitleUi(root: string): void {
   const clean = normalizeWorkspacePath(root);
-  const name = clean ? projectNameFromPath(clean) : "(Workspace belum diatur)";
+  const name = clean ? projectNameFromPath(clean) : "(No workspace)";
   const labelEl = document.getElementById("project-switcher-label");
   if (labelEl) {
     labelEl.textContent = name;
@@ -51,9 +52,9 @@ async function confirmDirtyTabsBeforeSwitch(): Promise<boolean> {
   ).length;
   if (dirtyCount === 0) return true;
   return openConfirmModal(
-    "Pindah Proyek?",
-    `Ada ${dirtyCount} file dengan perubahan yang belum disimpan. Jika pindah proyek sekarang, perubahan tersebut akan dibuang.`,
-    "Tetap Pindah"
+    "Switch Project?",
+    `You have unsaved changes in ${dirtyCount} file${dirtyCount === 1 ? "" : "s"}. Switching projects now will discard those changes.`,
+    "Switch Anyway"
   );
 }
 
@@ -138,10 +139,12 @@ export async function refreshWorkspace(): Promise<void> {
     updateProjectTitleUi(info.root);
 
     const branchEl = document.getElementById("ws-branch-badge");
+    const footerBranchBtn = document.getElementById("footer-branch-btn");
+    const footerBranchLabel = document.getElementById("footer-branch-label");
     if (branchEl) {
       if (info.gitBranch) {
         branchEl.textContent = info.gitBranch;
-        branchEl.title = `Branch Git aktif: ${info.gitBranch}`;
+        branchEl.title = `Active Git branch: ${info.gitBranch}`;
         branchEl.classList.remove("hidden");
         branchEl.classList.add("inline-flex");
       } else {
@@ -149,12 +152,174 @@ export async function refreshWorkspace(): Promise<void> {
         branchEl.classList.remove("inline-flex");
       }
     }
+    if (footerBranchBtn && footerBranchLabel) {
+      if (info.gitBranch) {
+        footerBranchLabel.textContent = info.gitBranch;
+        footerBranchBtn.classList.remove("hidden");
+        footerBranchBtn.classList.add("inline-flex");
+      } else {
+        footerBranchBtn.classList.add("hidden");
+        footerBranchBtn.classList.remove("inline-flex");
+      }
+    }
   } catch (err) {
-    showToast(`Gagal memuat info workspace: ${String(err)}`, true);
+    showToast(`Failed to load workspace info: ${String(err)}`, true);
   }
 
   await refreshGitStatus();
   await renderFileTree();
+  void refreshAndroidEmulatorFooter();
+}
+
+let androidEmulatorInfo: AndroidEmulatorInfo | null = null;
+let selectedAndroidAvd: string | null = null;
+let androidPopoverOpen = false;
+
+function closeAndroidPopover(): void {
+  androidPopoverOpen = false;
+  document.getElementById("footer-android-popover")?.classList.add("hidden");
+  document.getElementById("footer-android-btn")?.setAttribute("aria-expanded", "false");
+}
+
+function renderAndroidEmulatorPopover(): void {
+  const pop = document.getElementById("footer-android-popover");
+  if (!pop) return;
+  const info = androidEmulatorInfo;
+  pop.innerHTML = "";
+
+  const header = document.createElement("div");
+  header.className = "mb-1 flex items-center justify-between px-2 py-1";
+  header.innerHTML = `<span class="text-[11px] font-medium text-[#ededed]">Android Emulators</span>`;
+  const rescanBtn = document.createElement("button");
+  rescanBtn.type = "button";
+  rescanBtn.textContent = "Rescan";
+  rescanBtn.className =
+    "rounded px-1.5 py-0.5 text-[10px] font-medium text-[#a1a1a6] transition-colors duration-150 hover:bg-[#232325] hover:text-[#ededed]";
+  rescanBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    void refreshAndroidEmulatorFooter();
+  });
+  header.appendChild(rescanBtn);
+  pop.appendChild(header);
+
+  if (!info || (!info.sdkAvailable && info.avds.length === 0 && info.runningDevices.length === 0)) {
+    const empty = document.createElement("div");
+    empty.className = "rounded-lg bg-[#19191b] px-2.5 py-2 text-[11px] leading-relaxed text-[#85858b]";
+    empty.textContent =
+      "Android SDK Emulator not found. Set ANDROID_HOME or install Android SDK Emulator.";
+    pop.appendChild(empty);
+    return;
+  }
+
+  if (info.runningDevices.length > 0) {
+    const runHdr = document.createElement("div");
+    runHdr.className = "px-2 py-1 text-[10px] font-medium text-[#85858b]";
+    runHdr.textContent = "Running devices";
+    pop.appendChild(runHdr);
+    for (const dev of info.runningDevices) {
+      const row = document.createElement("div");
+      row.className =
+        "flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-xs text-[#ededed]";
+      row.innerHTML = `
+        <span class="flex min-w-0 items-center gap-2">
+          <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-[#4cc38a]"></span>
+          <span class="truncate font-mono text-[11px]">${escapeHtml(dev)}</span>
+        </span>
+        <span class="shrink-0 font-mono text-[10px] text-[#4cc38a]">Running</span>
+      `;
+      pop.appendChild(row);
+    }
+  }
+
+  if (info.avds.length === 0) {
+    const noAvd = document.createElement("div");
+    noAvd.className = "mt-1 rounded-lg bg-[#19191b] px-2.5 py-2 text-[11px] text-[#85858b]";
+    noAvd.textContent = "No Android Virtual Devices (AVDs) configured yet.";
+    pop.appendChild(noAvd);
+    return;
+  }
+
+  const avdHdr = document.createElement("div");
+  avdHdr.className = "mt-1 px-2 py-1 text-[10px] font-medium text-[#85858b]";
+  avdHdr.textContent = "Available AVDs (click to launch)";
+  pop.appendChild(avdHdr);
+
+  for (const avd of info.avds) {
+    const isSelected = selectedAndroidAvd === avd;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.setAttribute("role", "menuitem");
+    btn.className = `flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors duration-150 ${
+      isSelected
+        ? "bg-[#232325] text-[#ededed]"
+        : "text-[#a1a1a6] hover:bg-[#232325] hover:text-[#ededed]"
+    }`;
+    btn.innerHTML = `
+      <span class="truncate font-mono text-[11px]">${escapeHtml(avd)}</span>
+      <span class="shrink-0 text-[10px] text-[#85858b]">Launch</span>
+    `;
+    btn.addEventListener("click", async () => {
+      selectedAndroidAvd = avd;
+      closeAndroidPopover();
+      renderAndroidFooterTrigger();
+      try {
+        const msg = await invoke<string>("workspace_launch_android_emulator", { avdName: avd });
+        showToast(msg);
+        window.setTimeout(() => void refreshAndroidEmulatorFooter(), 3000);
+      } catch (err) {
+        showToast(String(err), true);
+      }
+    });
+    pop.appendChild(btn);
+  }
+}
+
+function renderAndroidFooterTrigger(): void {
+  const wrap = document.getElementById("footer-android-wrap");
+  const dot = document.getElementById("footer-android-dot");
+  const label = document.getElementById("footer-android-label");
+  if (!wrap || !label) return;
+
+  const info = androidEmulatorInfo;
+  if (!info || !info.isAndroidProject) {
+    wrap.classList.add("hidden");
+    wrap.classList.remove("inline-flex");
+    closeAndroidPopover();
+    return;
+  }
+
+  wrap.classList.remove("hidden");
+  wrap.classList.add("inline-flex");
+
+  const hasRunning = info.runningDevices.length > 0;
+  if (dot) {
+    dot.classList.toggle("bg-[#4cc38a]", hasRunning);
+    dot.classList.toggle("bg-[#85858b]", !hasRunning);
+  }
+
+  if (selectedAndroidAvd) {
+    label.textContent = selectedAndroidAvd;
+  } else if (hasRunning) {
+    label.textContent = info.runningDevices[0]!;
+  } else if (info.avds.length > 0) {
+    label.textContent = `Android (${info.avds.length} AVD${info.avds.length === 1 ? "" : "s"})`;
+  } else {
+    label.textContent = "Android Emulator";
+  }
+
+  if (androidPopoverOpen) {
+    renderAndroidEmulatorPopover();
+  }
+}
+
+export async function refreshAndroidEmulatorFooter(): Promise<void> {
+  try {
+    androidEmulatorInfo = await invoke<AndroidEmulatorInfo>("workspace_android_emulators");
+    renderAndroidFooterTrigger();
+  } catch {
+    androidEmulatorInfo = null;
+    renderAndroidFooterTrigger();
+  }
 }
 
 export async function runGlobalSearch(query: string): Promise<void> {
@@ -177,7 +342,7 @@ export async function runGlobalSearch(query: string): Promise<void> {
     });
     if (countEl) countEl.textContent = `${matches.length} hasil`;
     if (matches.length === 0) {
-      resultsEl.innerHTML = `<div class="text-slate-400">Tidak ditemukan kecocokan untuk '${escapeHtml(trimmed)}'.</div>`;
+      resultsEl.innerHTML = `<div class="text-[#85858b]">No matches found for '${escapeHtml(trimmed)}'.</div>`;
       return;
     }
 
@@ -216,7 +381,7 @@ export async function renderFileTree(): Promise<void> {
     const empty = document.createElement("div");
     empty.className = "px-2 py-3 text-center text-[11px] text-slate-500";
     empty.textContent = studioState.explorerFilterQuery.trim()
-      ? "Tidak ada file yang cocok"
+      ? "No matching files"
       : "Folder ini kosong";
     treeEl.appendChild(empty);
     return;
@@ -237,7 +402,7 @@ async function appendDirEntries(
     if (seq !== studioState.renderTreeSeq) return true;
     const errDiv = document.createElement("div");
     errDiv.className = "px-2 py-1.5 text-[11px] text-rose-400";
-    errDiv.textContent = `Gagal membaca folder: ${String(err)}`;
+    errDiv.textContent = `Failed to read folder: ${String(err)}`;
     container.appendChild(errDiv);
     return true;
   }
@@ -341,7 +506,7 @@ async function openProjectInNewWindow(targetPath: string): Promise<void> {
     if (info.focusedExisting) {
       showToast(`Memfokuskan window ${info.projectName}`);
     } else {
-      showToast(`Membuka ${info.projectName} di window baru`);
+      showToast(`Opened ${info.projectName} in a new window`);
     }
   } catch (err) {
     showToast(String(err), true);
@@ -359,7 +524,7 @@ async function pickFolderForCurrentWindow(): Promise<void> {
     // Fallback to in-page path modal when native folder picker is unavailable
     const currentRoot = studioState.activeWorkspaceRoot;
     const nextRoot = await openPromptModal(
-      "Pilih Folder Proyek",
+      "Select Project Folder",
       "Masukkan path lengkap folder proyek:",
       currentRoot,
       "Buka Proyek"
@@ -400,7 +565,7 @@ async function renderProjectSwitcherPopover(): Promise<void> {
     <div class="flex items-center justify-between gap-2 rounded-md bg-white/[0.06] px-2 py-1.5">
       <div class="min-w-0">
         <div class="truncate text-[12px] font-medium text-white">${escapeHtml(projectNameFromPath(currentNorm))}</div>
-        <div class="truncate font-mono text-[10px] text-slate-400" title="${escapeHtml(currentNorm)}">${escapeHtml(currentNorm || "(Belum diatur)")}</div>
+        <div class="truncate font-mono text-[10px] text-[#85858b]" title="${escapeHtml(currentNorm)}">${escapeHtml(currentNorm || "(Not set)")}</div>
       </div>
       <span class="shrink-0 text-emerald-400">${STUDIO_ICONS.check}</span>
     </div>
@@ -452,7 +617,7 @@ async function renderProjectSwitcherPopover(): Promise<void> {
     recSec.className = "mb-2 border-t border-white/10 pt-2";
     const hdr = document.createElement("div");
     hdr.className = "px-2 py-1 text-[11px] font-medium text-slate-400";
-    hdr.textContent = "Proyek terbaru";
+    hdr.textContent = "Recent projects";
     recSec.appendChild(hdr);
 
     for (const proj of recentList) {
@@ -464,7 +629,7 @@ async function renderProjectSwitcherPopover(): Promise<void> {
         mainBtn.type = "button";
         mainBtn.dataset.switcherItem = "true";
         mainBtn.dataset.projectPath = proj.path;
-        mainBtn.title = `${proj.path} (Enter: window ini · Shift+Enter: window baru)`;
+        mainBtn.title = `${proj.path} (Enter: this window · Shift+Enter: new window)`;
         mainBtn.className = "min-w-0 flex-1 rounded-md px-2 py-1.5 text-left focus:bg-white/[0.08]";
         mainBtn.innerHTML = `
           <div class="truncate text-[12px] text-slate-100">${escapeHtml(proj.name)}</div>
@@ -476,8 +641,8 @@ async function renderProjectSwitcherPopover(): Promise<void> {
 
         const newWinBtn = document.createElement("button");
         newWinBtn.type = "button";
-        newWinBtn.title = `Buka ${proj.name} di window baru`;
-        newWinBtn.setAttribute("aria-label", `Buka ${proj.name} di window baru`);
+        newWinBtn.title = `Open ${proj.name} in new window`;
+        newWinBtn.setAttribute("aria-label", `Open ${proj.name} in new window`);
         newWinBtn.className =
           "mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-white/10 hover:text-white";
         newWinBtn.innerHTML = STUDIO_ICONS.externalWindow;
@@ -494,15 +659,15 @@ async function renderProjectSwitcherPopover(): Promise<void> {
         missingInfo.innerHTML = `
           <div class="flex items-center gap-1.5">
             <span class="truncate text-[12px] text-slate-400 line-through">${escapeHtml(proj.name)}</span>
-            <span class="shrink-0 rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] text-rose-300">Tidak ditemukan</span>
+            <span class="shrink-0 rounded-md border border-white/[0.08] bg-[#19191b] px-1.5 py-0.5 text-[10px] text-[#e5484d]">Not found</span>
           </div>
           <div class="truncate font-mono text-[10px] text-slate-500">${escapeHtml(proj.path)}</div>
         `;
 
         const delBtn = document.createElement("button");
         delBtn.type = "button";
-        delBtn.title = "Hapus dari daftar proyek terbaru";
-        delBtn.setAttribute("aria-label", `Hapus ${proj.name} dari daftar`);
+        delBtn.title = "Remove from recent projects";
+        delBtn.setAttribute("aria-label", `Remove ${proj.name} from recent projects`);
         delBtn.className =
           "mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-rose-500/20 hover:text-rose-300";
         delBtn.innerHTML = STUDIO_ICONS.trash;
@@ -533,7 +698,7 @@ async function renderProjectSwitcherPopover(): Promise<void> {
   pickBtn.dataset.switcherItem = "true";
   pickBtn.className =
     "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] font-medium text-slate-200 hover:bg-white/[0.08] focus:bg-white/[0.08]";
-  pickBtn.innerHTML = `${STUDIO_ICONS.plus}<span>Pilih Folder Proyek...</span>`;
+  pickBtn.innerHTML = `${STUDIO_ICONS.plus}<span>Select Project Folder</span>`;
   pickBtn.addEventListener("click", () => {
     void pickFolderForCurrentWindow();
   });
@@ -609,16 +774,45 @@ export function setupWorkspaceEvents(): void {
     }
   });
 
+  // VS Code-style footer Git branch & Android emulator picker events
+  document.getElementById("footer-branch-btn")?.addEventListener("click", () => {
+    switchTab("diff");
+  });
+
+  document.getElementById("footer-android-btn")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    androidPopoverOpen = !androidPopoverOpen;
+    const pop = document.getElementById("footer-android-popover");
+    const btn = document.getElementById("footer-android-btn");
+    if (androidPopoverOpen) {
+      renderAndroidEmulatorPopover();
+      pop?.classList.remove("hidden");
+      btn?.setAttribute("aria-expanded", "true");
+      void refreshAndroidEmulatorFooter();
+    } else {
+      closeAndroidPopover();
+    }
+  });
+
+  document.addEventListener("click", (e) => {
+    if (!androidPopoverOpen) return;
+    const wrap = document.getElementById("footer-android-wrap");
+    if (wrap && e.target instanceof Node && !wrap.contains(e.target)) {
+      closeAndroidPopover();
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && androidPopoverOpen) {
+      closeAndroidPopover();
+    }
+  });
+
   // Global Search form
   document.getElementById("global-search-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
     const input = document.getElementById("global-search-input") as HTMLInputElement | null;
     if (input) void runGlobalSearch(input.value);
-  });
-
-  document.getElementById("refresh-ws-btn")?.addEventListener("click", () => {
-    void refreshWorkspace();
-    showToast("Workspace diperbarui.");
   });
 
   // Explorer filter
@@ -633,17 +827,17 @@ export function setupWorkspaceEvents(): void {
   // New file / folder using WKWebView-safe modal
   document.getElementById("new-file-btn")?.addEventListener("click", async () => {
     const relPath = await openPromptModal(
-      "Buat File Baru",
-      "Masukkan path file relatif terhadap workspace:",
+      "New File",
+      "Enter file path relative to workspace:",
       "notes.md",
-      "Buat File"
+      "Create File"
     );
     if (!relPath) return;
     try {
       await invoke("workspace_create_entry", { relPath, isDir: false });
       await refreshWorkspace();
       await openFileInEditor(relPath, true);
-      showToast(`File dibuat: ${relPath}`);
+      showToast(`File created: ${relPath}`);
     } catch (err) {
       showToast(String(err), true);
     }
@@ -651,16 +845,16 @@ export function setupWorkspaceEvents(): void {
 
   document.getElementById("new-folder-btn")?.addEventListener("click", async () => {
     const relPath = await openPromptModal(
-      "Buat Folder Baru",
-      "Masukkan path folder relatif terhadap workspace:",
+      "New Folder",
+      "Enter folder path relative to workspace:",
       "src/new-module",
-      "Buat Folder"
+      "Create Folder"
     );
     if (!relPath) return;
     try {
       await invoke("workspace_create_entry", { relPath, isDir: true });
       await refreshWorkspace();
-      showToast(`Folder dibuat: ${relPath}`);
+      showToast(`Folder created: ${relPath}`);
     } catch (err) {
       showToast(String(err), true);
     }

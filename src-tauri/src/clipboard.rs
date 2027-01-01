@@ -302,14 +302,14 @@ pub fn write_system_clipboard(text: &str) -> Result<(), String> {
             }
         }
         Err(format!(
-            "Gagal menyalin ke clipboard (pasang wl-copy, xclip, atau xsel): {last_err}"
+            "Failed to copy to clipboard (install wl-copy, xclip, or xsel): {last_err}"
         ))
     }
 
     #[cfg(not(any(target_os = "macos", target_os = "windows", unix)))]
     {
         let _ = text;
-        Err("Salin clipboard tidak didukung di OS ini.".to_string())
+        Err("Clipboard copy is not supported on this OS.".to_string())
     }
 }
 
@@ -318,19 +318,19 @@ fn pipe_to_command(bin: &str, args: &[&str], text: &str) -> Result<(), String> {
     cmd.args(args).stdin(Stdio::piped());
     let mut child = crate::platform::hide_console_window(&mut cmd)
         .spawn()
-        .map_err(|err| format!("Gagal menjalankan {bin}: {err}"))?;
+        .map_err(|err| format!("Failed to run {bin}: {err}"))?;
     if let Some(mut stdin) = child.stdin.take() {
         stdin
             .write_all(text.as_bytes())
-            .map_err(|err| format!("Gagal menulis clipboard via {bin}: {err}"))?;
+            .map_err(|err| format!("Failed to write clipboard via {bin}: {err}"))?;
     }
     let status = child
         .wait()
-        .map_err(|err| format!("Gagal menunggu {bin}: {err}"))?;
+        .map_err(|err| format!("Failed waiting for {bin}: {err}"))?;
     if status.success() {
         Ok(())
     } else {
-        Err(format!("{bin} gagal menyalin teks."))
+        Err(format!("{bin} failed to copy text."))
     }
 }
 

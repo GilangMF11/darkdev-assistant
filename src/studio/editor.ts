@@ -16,7 +16,6 @@ function setEditorToolbarEnabled(_enabled: boolean, readOnly = false): void {
   // but disable mutating / LLM-sending buttons for read-only Postman buffers (AC-6, AC-8, AC-10).
   const restrictedIds = [
     "editor-save-btn",
-    "editor-reload-btn",
     "editor-rename-btn",
     "editor-delete-btn",
     "editor-refactor-btn",
@@ -38,7 +37,7 @@ export function renderEditorTabs(): void {
   if (!tabsEl) return;
 
   if (studioState.openTabs.size === 0) {
-    tabsEl.innerHTML = `<span class="text-[10px] text-slate-500">Belum ada file terbuka</span>`;
+    tabsEl.innerHTML = `<span class="text-[11px] text-[#85858b]">No open files</span>`;
     return;
   }
 
@@ -122,7 +121,7 @@ export function syncEditorVisuals(): void {
   }
 
   if (linesEl) {
-    linesEl.textContent = `${lineCount} baris · ${value.length} karakter`;
+    linesEl.textContent = `${lineCount} line${lineCount === 1 ? "" : "s"} · ${value.length} chars`;
   }
   if (langEl) {
     langEl.textContent = detectLanguage(studioState.activeFilePath);
@@ -198,7 +197,7 @@ export function activateEditorTab(relPath: string | null, skipTreeRender = false
       textarea.disabled = true;
       textarea.readOnly = false;
     }
-    if (pathLabel) pathLabel.textContent = "Pilih file dari sidebar untuk mulai mengedit";
+    if (pathLabel) pathLabel.textContent = "Select a file from Explorer to start editing";
     setEditorToolbarEnabled(false);
     syncEditorVisuals();
     updateChatContextStrip();
@@ -281,9 +280,9 @@ export async function closeEditorTab(relPath: string): Promise<void> {
 
   if (tab.content !== tab.savedContent) {
     const ok = await openConfirmModal(
-      "Tutup tanpa menyimpan?",
-      `File '${relPath}' memiliki perubahan yang belum disimpan. Tetap tutup?`,
-      "Tutup Tab"
+      "Close without saving?",
+      `File '${relPath}' has unsaved changes. Close anyway?`,
+      "Close Tab"
     );
     if (!ok) return;
   }
@@ -300,12 +299,12 @@ export async function closeEditorTab(relPath: string): Promise<void> {
 export async function saveActiveFile(): Promise<void> {
   const textarea = document.getElementById("editor-textarea");
   if (!studioState.activeFilePath || !(textarea instanceof HTMLTextAreaElement)) {
-    showToast("Pilih file terlebih dahulu di Workspace Explorer.", true);
+    showToast("Select a file in Workspace Explorer first", true);
     return;
   }
   const activeTab = studioState.openTabs.get(studioState.activeFilePath);
   if (activeTab?.readOnly) {
-    showToast("File Postman dibuka dalam mode read-only.", true);
+    showToast("Postman files are opened in read-only mode", true);
     return;
   }
   try {
@@ -319,32 +318,83 @@ export async function saveActiveFile(): Promise<void> {
       tab.savedContent = textarea.value;
     }
     syncEditorVisuals();
-    showToast(`Disimpan: ${studioState.activeFilePath} (${bytes} byte)`);
+    showToast(`Saved: ${studioState.activeFilePath} (${bytes} bytes)`);
     await refreshGitStatus();
   } catch (err) {
     showToast(String(err), true);
   }
 }
 
+const lastFileSignatures = new Map<string, string>();
+let realtimeSyncInFlight = false;
+
 export async function reloadOpenTabsFromDisk(): Promise<void> {
+  const scrollEl = document.getElementById("editor-scroll");
+  let anyChanged = false;
   for (const [path, tab] of studioState.openTabs.entries()) {
     // Only reload tabs without unsaved manual edits so we never clobber user work
     if (tab.readOnly || tab.content !== tab.savedContent) continue;
     try {
       const fresh = await invoke<string>("workspace_read_file", { relPath: path });
+      if (fresh === tab.content) continue;
       tab.content = fresh;
       tab.savedContent = fresh;
+      anyChanged = true;
       if (path === studioState.activeFilePath) {
         const textarea = document.getElementById("editor-textarea");
         if (textarea instanceof HTMLTextAreaElement) {
+          const prevScrollTop = scrollEl?.scrollTop ?? 0;
+          const prevStart = textarea.selectionStart;
+          const prevEnd = textarea.selectionEnd;
           textarea.value = fresh;
+          const maxLen = fresh.length;
+          textarea.setSelectionRange(Math.min(prevStart, maxLen), Math.min(prevEnd, maxLen));
+          if (scrollEl) scrollEl.scrollTop = prevScrollTop;
         }
       }
     } catch {
-      // File may have been deleted or moved by the agent
+      // File may have been deleted or moved externally
     }
   }
-  syncEditorVisuals();
+  if (anyChanged) {
+    syncEditorVisuals();
+  }
+}
+
+async function pollRealtimeEditorFiles(): Promise<void> {
+  if (realtimeSyncInFlight || document.hidden) return;
+  const openPaths = Array.from(studioState.openTabs.entries())
+    .filter(([, tab]) => !tab.readOnly)
+    .map(([path]) => path);
+  if (openPaths.length === 0) return;
+
+  realtimeSyncInFlight = true;
+  try {
+    const entries = await invoke<[string, string][]>("workspace_files_signature", {
+      relPaths: openPaths,
+    });
+    const openSet = new Set(openPaths);
+    for (const key of Array.from(lastFileSignatures.keys())) {
+      if (!openSet.has(key)) lastFileSignatures.delete(key);
+    }
+
+    let changedOnDisk = false;
+    for (const [path, sig] of entries) {
+      const prev = lastFileSignatures.get(path);
+      lastFileSignatures.set(path, sig);
+      if (prev !== undefined && prev !== sig) {
+        changedOnDisk = true;
+      }
+    }
+    if (changedOnDisk) {
+      await reloadOpenTabsFromDisk();
+      void refreshGitStatus();
+    }
+  } catch {
+    // Ignore transient IPC errors during window switch/shutdown
+  } finally {
+    realtimeSyncInFlight = false;
+  }
 }
 
 export function toggleWordWrap(): void {
@@ -370,7 +420,7 @@ export function toggleWordWrap(): void {
   }
   if (btn) {
     btn.setAttribute("aria-pressed", String(studioState.wordWrapEnabled));
-    btn.title = studioState.wordWrapEnabled ? "Word Wrap: Aktif" : "Word Wrap: Nonaktif";
+    btn.title = studioState.wordWrapEnabled ? "Word Wrap: On" : "Word Wrap: Off";
     btn.classList.toggle("btn-primary", studioState.wordWrapEnabled);
     btn.classList.toggle("btn-neutral", !studioState.wordWrapEnabled);
   }
@@ -380,7 +430,7 @@ export function toggleWordWrap(): void {
 
 export function openFindBar(): void {
   if (!studioState.activeFilePath) {
-    showToast("Pilih file terlebih dahulu untuk mencari teks.", true);
+    showToast("Select a file first to search text", true);
     return;
   }
   const bar = document.getElementById("editor-find-bar");
@@ -505,13 +555,13 @@ function replaceAllMatches(): void {
   const re = new RegExp(escaped, "gi");
   const count = (textarea.value.match(re) ?? []).length;
   if (count === 0) {
-    showToast("Tidak ada kecocokan untuk diganti.");
+    showToast("No matches found to replace");
     return;
   }
   textarea.value = textarea.value.replace(re, replaceInput.value);
   syncEditorVisuals();
   recomputeFindMatches(false);
-  showToast(`${count} kecocokan berhasil diganti.`);
+  showToast(`Replaced ${count} match${count === 1 ? "" : "es"}`);
 }
 
 export function setupEditorEvents(): void {
@@ -538,11 +588,11 @@ export function setupEditorEvents(): void {
     const instInput = document.getElementById("refactor-instruction") as HTMLInputElement | null;
 
     if (!studioState.activeFilePath || !textarea || !modal || !origEl || !resEl) {
-      showToast("Pilih file terlebih dahulu untuk AI Refactor.", true);
+      showToast("Select a file first for AI Refactor", true);
       return;
     }
     if (isActiveTabReadOnly()) {
-      showToast("AI Refactor dinonaktifkan untuk file Postman read-only demi keamanan kredensial.", true);
+      showToast("AI Refactor is disabled for read-only Postman files", true);
       return;
     }
 
@@ -552,18 +602,18 @@ export function setupEditorEvents(): void {
     const sourceCode = textarea.value.slice(refactorSelectionStart, refactorSelectionEnd);
 
     if (!sourceCode.trim()) {
-      showToast("File atau seleksi kode masih kosong.", true);
+      showToast("File or code selection is empty", true);
       return;
     }
 
     refactorGeneratedCode = "";
     if (scopeLabel) {
       scopeLabel.textContent = hasSelection
-        ? `${studioState.activeFilePath} (teks terseleksi: ${sourceCode.length} karakter)`
-        : `${studioState.activeFilePath} (seluruh file)`;
+        ? `${studioState.activeFilePath} (selection: ${sourceCode.length} chars)`
+        : `${studioState.activeFilePath} (entire file)`;
     }
     origEl.textContent = sourceCode;
-    resEl.textContent = "Masukkan instruksi lalu klik Generate...";
+    resEl.textContent = "Enter instructions and click Generate";
     if (applyBtn) applyBtn.disabled = true;
     modal.style.display = "flex";
     window.setTimeout(() => instInput?.focus({ preventScroll: true }), 10);
@@ -585,15 +635,15 @@ export function setupEditorEvents(): void {
     if (!studioState.activeFilePath || !instInput || !origEl || !resEl) return;
     const instruction = instInput.value.trim();
     if (!instruction) {
-      showToast("Masukkan instruksi refactor.", true);
+      showToast("Enter refactor instructions", true);
       return;
     }
 
     if (genBtn) {
       genBtn.disabled = true;
-      genBtn.textContent = "Memproses...";
+      genBtn.textContent = "Generating";
     }
-    resEl.textContent = "AI sedang merefactor kode...";
+    resEl.textContent = "Refactoring code";
     try {
       const result = await invoke<string>("studio_ai_refactor", {
         filePath: studioState.activeFilePath,
@@ -624,7 +674,7 @@ export function setupEditorEvents(): void {
       textarea.value.slice(refactorSelectionEnd);
     syncEditorVisuals();
     closeRefactorModal();
-    showToast("Hasil AI Refactor diterapkan ke Editor (tekan Cmd/Ctrl+S untuk menyimpan).");
+    showToast("AI Refactor applied to Editor (press Cmd/Ctrl+S to save)");
   });
 
   // Editor events (syntax highlight sync, auto-indent, Tab/Shift+Tab, Cmd+/)
@@ -712,7 +762,7 @@ export function setupEditorEvents(): void {
   document.getElementById("editor-wrap-btn")?.addEventListener("click", toggleWordWrap);
   document.getElementById("editor-preview-btn")?.addEventListener("click", () => {
     if (!studioState.activeFilePath) {
-      showToast("Pilih file Markdown (.md) terlebih dahulu untuk Preview.", true);
+      showToast("Select a Markdown (.md) file first to preview", true);
       return;
     }
     studioState.sidePaneMode = studioState.sidePaneMode === "markdown" ? "none" : "markdown";
@@ -721,7 +771,7 @@ export function setupEditorEvents(): void {
   document.getElementById("editor-split-btn")?.addEventListener("click", () => {
     const ta = document.getElementById("editor-textarea") as HTMLTextAreaElement | null;
     if (!studioState.activeFilePath || !ta) {
-      showToast("Pilih file terlebih dahulu untuk dibuka di Split View.", true);
+      showToast("Select a file first to open in Split View", true);
       return;
     }
     if (
@@ -735,7 +785,7 @@ export function setupEditorEvents(): void {
       studioState.splitPinnedPath = studioState.activeFilePath;
       studioState.splitPinnedContent = ta.value;
       showToast(
-        `Split View dipin: ${studioState.activeFilePath} (buka file lain di sidebar untuk membandingkan)`
+        `Pinned in Split View: ${studioState.activeFilePath} (open another file in Explorer to compare)`
       );
     }
     renderEditorSidePane();
@@ -750,31 +800,27 @@ export function setupEditorEvents(): void {
   document.getElementById("editor-diff-btn")?.addEventListener("click", () => {
     void loadGitDiff(studioState.activeFilePath ?? undefined);
   });
-  document.getElementById("editor-reload-btn")?.addEventListener("click", async () => {
-    if (!studioState.activeFilePath) {
-      showToast("Pilih file terlebih dahulu di Workspace Explorer.", true);
-      return;
-    }
-    if (isActiveTabReadOnly()) {
-      showToast("Gunakan tombol Muat Ulang di panel Postman untuk menyegarkan file ini.", true);
-      return;
-    }
-    await openFileInEditor(studioState.activeFilePath, true);
-    showToast(`File dimuat ulang: ${studioState.activeFilePath}`);
+  // Real-time file sync: watch open tabs every 1s and refresh workspace on window focus
+  window.setInterval(() => {
+    void pollRealtimeEditorFiles();
+  }, 1000);
+  window.addEventListener("focus", () => {
+    void pollRealtimeEditorFiles();
+    void refreshWorkspace();
   });
   document.getElementById("editor-rename-btn")?.addEventListener("click", async () => {
     if (!studioState.activeFilePath) {
-      showToast("Pilih file terlebih dahulu untuk di-rename.", true);
+      showToast("Select a file first to rename", true);
       return;
     }
     if (isActiveTabReadOnly()) {
-      showToast("File Postman dibuka dalam mode read-only dan tidak dapat diubah namanya.", true);
+      showToast("Postman files are read-only and cannot be renamed", true);
       return;
     }
     const oldPath = studioState.activeFilePath;
     const newPath = await openPromptModal(
-      "Rename / Pindah File",
-      `Masukkan path baru untuk '${oldPath}':`,
+      "Rename / Move File",
+      `Enter new path for '${oldPath}':`,
       oldPath,
       "Rename"
     );
@@ -788,39 +834,39 @@ export function setupEditorEvents(): void {
       }
       activateEditorTab(newPath);
       await refreshWorkspace();
-      showToast(`Berhasil diubah ke: ${newPath}`);
+      showToast(`Renamed to: ${newPath}`);
     } catch (err) {
       showToast(String(err), true);
     }
   });
   document.getElementById("editor-ask-ai-btn")?.addEventListener("click", () => {
     if (isActiveTabReadOnly()) {
-      showToast("Gunakan aksi Lampirkan ke AI Chat di panel Postman agar nilai sensitif ter-redaksi.", true);
+      showToast("Use Attach to AI Chat in the Postman panel so sensitive values stay redacted", true);
       return;
     }
     switchTab("chat");
     const chatInput = document.getElementById("chat-input") as HTMLInputElement | null;
     if (chatInput) {
       if (studioState.activeFilePath) {
-        chatInput.value = `Tolong jelaskan dan review file ${studioState.activeFilePath} (cari potensi bug atau peningkatan).`;
+        chatInput.value = `Explain and review ${studioState.activeFilePath} for potential bugs or improvements.`;
       }
       chatInput.focus();
     }
   });
   document.getElementById("editor-delete-btn")?.addEventListener("click", async () => {
     if (!studioState.activeFilePath) {
-      showToast("Pilih file terlebih dahulu untuk dihapus.", true);
+      showToast("Select a file first to delete", true);
       return;
     }
     if (isActiveTabReadOnly()) {
-      showToast("File Postman dibuka dalam mode read-only dan tidak dapat dihapus.", true);
+      showToast("Postman files are read-only and cannot be deleted", true);
       return;
     }
     const target = studioState.activeFilePath;
     const ok = await openConfirmModal(
-      "Hapus File",
-      `Hapus file '${target}' secara permanen dari workspace?`,
-      "Hapus Permanen"
+      "Delete File",
+      `Permanently delete '${target}' from workspace?`,
+      "Delete Permanently"
     );
     if (!ok) return;
     try {
@@ -829,7 +875,7 @@ export function setupEditorEvents(): void {
       const nextPath = Array.from(studioState.openTabs.keys()).pop() ?? null;
       activateEditorTab(nextPath);
       await refreshWorkspace();
-      showToast(`File dihapus: ${target}`);
+      showToast(`Deleted: ${target}`);
     } catch (err) {
       showToast(String(err), true);
     }

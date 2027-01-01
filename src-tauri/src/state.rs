@@ -265,6 +265,10 @@ impl AppState {
             "neon-pink" => "neon-pink",
             "emerald-hacker" => "emerald-hacker",
             "gold-dev" => "gold-dev",
+            "orange-tabby" => "orange-tabby",
+            "british-shorthair" => "british-shorthair",
+            "calico" => "calico",
+            "tuxedo" => "tuxedo",
             _ => "classic",
         };
         let acc = match pet_accessory.trim() {
@@ -662,6 +666,15 @@ mod tests {
         let parsed: PetSettings = serde_json::from_str("{}").expect("settings should deserialize");
         assert!(!parsed.autonomous_movement);
         assert!(!parsed.silent_mode);
+    }
+
+    #[test]
+    fn realistic_cat_skins_are_accepted_in_set_appearance() {
+        let mut state = AppState::new();
+        for skin in ["orange-tabby", "british-shorthair", "calico", "tuxedo"] {
+            assert!(state.set_appearance("cyber-cyan", skin, "none"));
+            assert_eq!(state.settings().pet_skin, skin);
+        }
     }
 
     #[test]

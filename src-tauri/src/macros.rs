@@ -34,40 +34,14 @@ pub struct MacroRunResult {
 }
 
 pub fn default_macros() -> Vec<CustomMacro> {
-    vec![
-        CustomMacro {
-            id: "cargo-test".to_string(),
-            name: "Cargo Test".to_string(),
-            command: "cargo test --manifest-path src-tauri/Cargo.toml".to_string(),
-            shortcut: "Cmd+Shift+1".to_string(),
-            description: "Jalankan seluruh unit test Rust backend".to_string(),
-            run_in_terminal: true,
-        },
-        CustomMacro {
-            id: "npm-build".to_string(),
-            name: "Frontend Build".to_string(),
-            command: "npm run build".to_string(),
-            shortcut: "Cmd+Shift+2".to_string(),
-            description: "Kompilasi TypeScript dan bundle Vite frontend".to_string(),
-            run_in_terminal: true,
-        },
-        CustomMacro {
-            id: "git-status".to_string(),
-            name: "Git Status".to_string(),
-            command: "git status -sb".to_string(),
-            shortcut: "Cmd+Shift+3".to_string(),
-            description: "Lihat status branch dan file yang berubah".to_string(),
-            run_in_terminal: true,
-        },
-        CustomMacro {
-            id: "git-push".to_string(),
-            name: "Git Push".to_string(),
-            command: "git push origin HEAD".to_string(),
-            shortcut: "Cmd+Shift+4".to_string(),
-            description: "Push commit lokal ke remote branch aktif".to_string(),
-            run_in_terminal: true,
-        },
-    ]
+    vec![CustomMacro {
+        id: "git-status".to_string(),
+        name: "Git Status".to_string(),
+        command: "git status -sb".to_string(),
+        shortcut: "Cmd+Shift+1".to_string(),
+        description: "Show current branch status and changed files".to_string(),
+        run_in_terminal: true,
+    }]
 }
 
 fn macros_file_path(app: &AppHandle) -> Option<PathBuf> {
@@ -198,6 +172,14 @@ fn slugify_id(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_macros_are_minimal_and_general() {
+        let list = default_macros();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].id, "git-status");
+        assert_eq!(list[0].command, "git status -sb");
+    }
 
     #[test]
     fn upserts_finds_and_deletes_macros() {

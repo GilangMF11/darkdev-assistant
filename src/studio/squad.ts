@@ -359,29 +359,52 @@ async function checkFigcraftStatus(
   const chip = document.getElementById(chipId);
   const binInput = document.getElementById(binInputId) as HTMLInputElement | null;
   if (!chip) return;
-  chip.textContent = "Memeriksa figcraft-cli...";
+  chip.textContent = "Checking figcraft-cli";
   chip.className =
-    "rounded border border-slate-700 bg-slate-950 px-2 py-0.5 font-mono text-[10px] text-slate-400";
+    "inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#19191b] px-2 py-0.5 font-mono text-[10px] text-[#85858b]";
   try {
     const status = await invoke<FigcraftStatus>("squad_check_figcraft", {
       customBinPath: binInput?.value.trim() || null,
     });
     if (status.available) {
-      chip.textContent = status.version ? `FigCraft siap (${status.version})` : "FigCraft CLI siap";
+      chip.innerHTML = `<span class="h-1.5 w-1.5 shrink-0 rounded-full bg-[#4cc38a]" aria-hidden="true"></span><span>${escapeHtml(
+        status.version ? `FigCraft ready (${status.version})` : "FigCraft CLI ready"
+      )}</span>`;
       chip.title = status.detail;
       chip.className =
-        "rounded border border-emerald-500/40 bg-emerald-950/30 px-2 py-0.5 font-mono text-[10px] text-emerald-200";
+        "inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#19191b] px-2 py-0.5 font-mono text-[10px] text-[#ededed]";
     } else {
-      chip.innerHTML = `figcraft-cli tidak ditemukan · <a href="${escapeHtml(status.installUrl)}" target="_blank" rel="noopener noreferrer" class="underline hover:text-amber-100">Panduan</a>`;
+      chip.innerHTML = "";
+      const dot = document.createElement("span");
+      dot.className = "h-1.5 w-1.5 shrink-0 rounded-full bg-[#e5a93c]";
+      dot.setAttribute("aria-hidden", "true");
+      const label = document.createElement("span");
+      label.textContent = "figcraft-cli not found ·";
+      const guideBtn = document.createElement("button");
+      guideBtn.type = "button";
+      guideBtn.textContent = "Install guide";
+      guideBtn.title = `Open ${status.installUrl}`;
+      guideBtn.className =
+        "cursor-pointer font-medium text-[#ededed] underline decoration-white/30 underline-offset-2 transition-colors duration-150 hover:decoration-white";
+      guideBtn.addEventListener("click", async (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        try {
+          await invoke("terminal_open_url", { url: status.installUrl });
+        } catch (err) {
+          showToast(`Failed to open FigCraft guide: ${String(err)}`, true);
+        }
+      });
+      chip.append(dot, label, guideBtn);
       chip.title = `${status.detail} (${status.installUrl})`;
       chip.className =
-        "rounded border border-amber-500/40 bg-amber-950/30 px-2 py-0.5 font-mono text-[10px] text-amber-200";
+        "inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#19191b] px-2 py-0.5 font-mono text-[10px] text-[#a1a1a6]";
     }
   } catch (err) {
-    chip.textContent = "Gagal cek figcraft-cli";
+    chip.textContent = "Failed to check figcraft-cli";
     chip.title = String(err);
     chip.className =
-      "rounded border border-rose-500/40 bg-rose-950/30 px-2 py-0.5 font-mono text-[10px] text-rose-200";
+      "inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#19191b] px-2 py-0.5 font-mono text-[10px] text-[#e5484d]";
   }
 }
 

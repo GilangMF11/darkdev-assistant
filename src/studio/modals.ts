@@ -30,7 +30,7 @@ export function openPromptModal(
   title: string,
   desc: string,
   defaultValue = "",
-  okLabel = "Simpan"
+  okLabel = "Save"
 ): Promise<string | null> {
   if (activeModalCancel) {
     activeModalCancel();
@@ -185,7 +185,7 @@ export function openApprovalModal(
       descEl.textContent = detail;
     }
     inputEl.classList.add("hidden");
-    const prevCancelText = cancelBtn.textContent ?? "Batal";
+    const prevCancelText = cancelBtn.textContent ?? "Cancel";
     cancelBtn.textContent = "Tolak";
     okBtn.textContent = "Izinkan";
     allowAllBtn?.classList.remove("hidden");

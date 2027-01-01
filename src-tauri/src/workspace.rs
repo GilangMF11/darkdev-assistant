@@ -1,6 +1,6 @@
 use crate::agent::resolve_workspace_path;
 use serde::Serialize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const MAX_EDITABLE_FILE_BYTES: u64 = 512 * 1024;
@@ -1098,6 +1098,159 @@ pub fn extract_top_symbols(source: &str, max_items: usize) -> Vec<String> {
     found
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AndroidEmulatorInfo {
+    pub is_android_project: bool,
+    pub sdk_available: bool,
+    pub avds: Vec<String>,
+    pub running_devices: Vec<String>,
+}
+
+/// Detects whether `workspace` is an Android project (native Gradle/Kotlin, Flutter, React Native, etc.).
+pub fn is_android_project(workspace: &Path) -> bool {
+    const MARKERS: &[&str] = &[
+        "android/build.gradle",
+        "android/build.gradle.kts",
+        "android/settings.gradle",
+        "android/settings.gradle.kts",
+        "app/build.gradle",
+        "app/build.gradle.kts",
+        "app/src/main/AndroidManifest.xml",
+        "src/main/AndroidManifest.xml",
+        "AndroidManifest.xml",
+    ];
+    MARKERS.iter().any(|rel| workspace.join(rel).is_file())
+}
+
+pub fn is_safe_avd_name(name: &str) -> bool {
+    let trimmed = name.trim();
+    !trimmed.is_empty()
+        && trimmed.len() <= 128
+        && !trimmed.starts_with('-')
+        && trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+fn find_android_sdk_tool(subdir: &str, tool_name: &str) -> Option<PathBuf> {
+    let bin_name = if cfg!(windows) {
+        format!("{tool_name}.exe")
+    } else {
+        tool_name.to_string()
+    };
+
+    let mut sdk_roots: Vec<PathBuf> = Vec::new();
+    for env_key in ["ANDROID_HOME", "ANDROID_SDK_ROOT"] {
+        if let Some(val) = std::env::var_os(env_key) {
+            if !val.is_empty() {
+                sdk_roots.push(PathBuf::from(val));
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(home) = std::env::var_os("HOME") {
+        sdk_roots.push(PathBuf::from(home).join("Library/Android/sdk"));
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(home) = std::env::var_os("HOME") {
+        sdk_roots.push(PathBuf::from(home).join("Android/Sdk"));
+    }
+    #[cfg(target_os = "windows")]
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        sdk_roots.push(PathBuf::from(local).join("Android\\Sdk"));
+    }
+
+    for root in sdk_roots {
+        let candidate = root.join(subdir).join(&bin_name);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+
+    // Fallback to PATH
+    let mut probe = Command::new(&bin_name);
+    probe.arg("--version");
+    if crate::platform::hide_console_window(&mut probe).output().is_ok() {
+        return Some(PathBuf::from(bin_name));
+    }
+    None
+}
+
+pub fn list_android_emulators(workspace: &Path) -> AndroidEmulatorInfo {
+    if !is_android_project(workspace) {
+        return AndroidEmulatorInfo {
+            is_android_project: false,
+            sdk_available: false,
+            avds: Vec::new(),
+            running_devices: Vec::new(),
+        };
+    }
+
+    let emulator_bin = find_android_sdk_tool("emulator", "emulator");
+    let adb_bin = find_android_sdk_tool("platform-tools", "adb");
+    let sdk_available = emulator_bin.is_some() || adb_bin.is_some();
+
+    let mut avds = Vec::new();
+    if let Some(ref emu) = emulator_bin {
+        let mut cmd = Command::new(emu);
+        cmd.arg("-list-avds");
+        if let Ok(out) = crate::platform::hide_console_window(&mut cmd).output() {
+            if out.status.success() {
+                for line in String::from_utf8_lossy(&out.stdout).lines() {
+                    let clean = line.trim();
+                    if is_safe_avd_name(clean) && !avds.iter().any(|a| a == clean) {
+                        avds.push(clean.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    let mut running_devices = Vec::new();
+    if let Some(ref adb) = adb_bin {
+        let mut cmd = Command::new(adb);
+        cmd.arg("devices");
+        if let Ok(out) = crate::platform::hide_console_window(&mut cmd).output() {
+            if out.status.success() {
+                for line in String::from_utf8_lossy(&out.stdout).lines().skip(1) {
+                    let parts: Vec<&str> = line.split_whitespace().collect();
+                    if parts.len() >= 2 && parts[1] == "device" {
+                        running_devices.push(parts[0].to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    AndroidEmulatorInfo {
+        is_android_project: true,
+        sdk_available,
+        avds,
+        running_devices,
+    }
+}
+
+pub fn launch_android_emulator(avd_name: &str) -> Result<String, String> {
+    let clean = avd_name.trim();
+    if !is_safe_avd_name(clean) {
+        return Err("Invalid Android AVD name.".to_string());
+    }
+    let emulator_bin = find_android_sdk_tool("emulator", "emulator").ok_or_else(|| {
+        "Android Emulator binary not found. Set ANDROID_HOME or install Android SDK Emulator."
+            .to_string()
+    })?;
+    let mut cmd = Command::new(emulator_bin);
+    cmd.args(["-avd", clean])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    crate::platform::hide_console_window(&mut cmd)
+        .spawn()
+        .map_err(|err| format!("Failed to launch Android emulator '{clean}': {err}"))?;
+    Ok(format!("Launching emulator: {clean}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1188,6 +1341,25 @@ export function initStudio() {}
         assert!(ctx.contains("Folder yang di-tag (@src/utils/"));
         assert!(ctx.contains("src/utils/helper.ts"));
         assert!(!ctx.contains("passwd"));
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn detects_android_project_and_validates_avd_names() {
+        let tmp = std::env::temp_dir().join(format!("darkdev_android_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        assert!(!is_android_project(&tmp));
+
+        std::fs::create_dir_all(tmp.join("android")).unwrap();
+        std::fs::write(tmp.join("android/build.gradle.kts"), "// android").unwrap();
+        assert!(is_android_project(&tmp));
+
+        assert!(is_safe_avd_name("Pixel_8_API_34"));
+        assert!(!is_safe_avd_name(""));
+        assert!(!is_safe_avd_name("-flag"));
+        assert!(!is_safe_avd_name("avd; rm -rf /"));
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

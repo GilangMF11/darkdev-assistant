@@ -7,17 +7,17 @@
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <div id="app" class="relative flex h-full w-full flex-col items-center justify-center">
-      <!-- Silent Hours Badge (Top-Left) -->
+    <div id="app" class="relative flex h-full w-full items-center justify-center">
+      <!-- Silent Hours Badge (Top-Left, compact, click-through) -->
       <div
         id="focus-badge"
         title="Silent Hours"
-        class="hidden pointer-events-none absolute left-2 top-2 z-20 flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#19191b]/95 px-2 py-1 text-[11px] font-normal text-[#a1a1a6] shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+        class="hidden pointer-events-none absolute left-2 top-2 z-20 flex h-6 items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#19191b]/90 px-2 text-[11px] font-normal text-[#a1a1a6] shadow-[0_4px_12px_rgba(0,0,0,0.4)]"
       >
         <svg class="h-3.5 w-3.5 shrink-0 text-[#85858b]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
         </svg>
-        <span id="focus-badge-text" class="max-w-[112px] truncate tabular-nums">Silent Hours</span>
+        <span id="focus-badge-text" class="max-w-[104px] truncate tabular-nums">Silent Hours</span>
       </div>
 
       <!-- Squad Running Role HUD (Top-Right, compact single-line, click-through) -->
@@ -39,12 +39,11 @@
         </span>
       </div>
 
-      <!-- Speech Bubble (Response / Notification) -->
+      <!-- Speech Bubble (Response / Notification, non-blocking) -->
       <div
         id="speech-bubble"
         role="status"
-        title="Click to dismiss"
-        class="hidden absolute top-12 z-30 max-w-[304px] cursor-pointer rounded-xl border border-white/[0.10] bg-[#141415]/95 px-3 py-2 text-center text-xs leading-relaxed text-[#ededed] shadow-[0_8px_24px_rgba(0,0,0,0.5)] transition-opacity duration-150"
+        class="hidden pointer-events-none absolute inset-x-3 top-9 z-30 mx-auto max-w-[288px] rounded-xl border border-white/[0.10] bg-[#141415]/95 px-3 py-1.5 text-center text-xs leading-snug text-[#ededed] shadow-[0_8px_24px_rgba(0,0,0,0.5)] transition-opacity duration-150"
       >
         <p id="speech-bubble-text" class="break-words"></p>
         <div
@@ -54,29 +53,21 @@
       </div>
 
       <!-- Darkdev Character Canvas -->
-      <canvas id="darkdev-canvas" width="260" height="260" class="mt-4"></canvas>
+      <canvas id="darkdev-canvas" width="260" height="260"></canvas>
 
-      <!-- Agent Activity Indicator (from Antigravity hooks / MCP / Native Agent) -->
+      <!-- Agent Activity Indicator (non-blocking compact bottom readout) -->
       <div
         id="activity-pill"
-        class="hidden absolute bottom-2 z-20 flex max-w-[312px] items-center gap-2 rounded-lg border border-white/[0.08] bg-[#19191b]/95 px-2.5 py-1 text-[11px] text-[#ededed] shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+        class="hidden pointer-events-none absolute inset-x-3 bottom-2 z-20 mx-auto flex h-6 w-fit max-w-[288px] items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#19191b]/90 px-2 text-[11px] text-[#ededed] shadow-[0_4px_12px_rgba(0,0,0,0.4)]"
       >
         <span class="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[#4cc38a]"></span>
         <span id="activity-text" class="truncate font-mono text-[11px] text-[#a1a1a6]"></span>
-        <button
-          id="agent-stop-btn"
-          type="button"
-          title="Stop agent"
-          class="ml-1 shrink-0 rounded-md border border-white/[0.08] bg-[#232325] px-2 py-0.5 text-[11px] font-medium text-[#e5484d] transition-colors duration-150 hover:bg-[#2c2c2f]"
-        >
-          Stop
-        </button>
       </div>
 
       <!-- Quick Prompt Floating Input (Double-click / Cmd+Shift+D) -->
       <form
         id="quick-prompt-form"
-        class="hidden absolute bottom-2 z-30 flex w-[312px] items-center gap-1 rounded-xl border border-white/[0.10] bg-[#141415]/95 p-1 shadow-[0_12px_32px_rgba(0,0,0,0.55)]"
+        class="hidden absolute inset-x-3 bottom-2 z-30 mx-auto flex max-w-[312px] items-center gap-1 rounded-xl border border-white/[0.10] bg-[#141415]/95 p-1 shadow-[0_12px_32px_rgba(0,0,0,0.55)]"
       >
         <button
           id="ptt-voice-btn"

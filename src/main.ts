@@ -62,14 +62,14 @@ let isBubbleOpen = false;
 let bubbleTimeoutId: number | null = null;
 
 function syncUiInteractive(): void {
+  // Only true interactive overlays capture clicks; passive bubbles/activity/HUD stay click-through
+  // so typing and clicking around the avatar is never interrupted.
   const interactive =
     isContextMenuOpen ||
     isPromptOpen ||
     isSettingsOpen ||
     isFocusOpen ||
-    isApprovalOpen ||
-    isActivityOpen ||
-    isBubbleOpen;
+    isApprovalOpen;
   void invoke("set_ui_interactive", { interactive });
 }
 

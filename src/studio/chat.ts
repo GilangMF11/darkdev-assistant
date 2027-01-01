@@ -68,15 +68,15 @@ const DEFAULT_SLASH_PROMPTS: SlashPromptTemplate[] = [
 
 function modelPlaceholderForProvider(provider: string): string {
   if (provider === "antigravity") {
-    return "Kosongkan = model default Antigravity (agy)";
+    return "Leave blank for Antigravity default (agy)";
   }
   if (provider === "copilot") {
-    return "Kosongkan = default Copilot (mis. claude-sonnet-4.5 / gpt-5)";
+    return "Leave blank for Copilot default (e.g. claude-sonnet-4.5 / gpt-5)";
   }
   if (provider === "commandcode") {
-    return "Kosongkan = default Command Code (mis. claude-sonnet-5)";
+    return "Leave blank for Command Code default (e.g. claude-sonnet-5)";
   }
-  return "Model (opsional, mis. gpt-4o-mini / llama3.2)";
+  return "Model (optional, e.g. gpt-4o-mini / llama3.2)";
 }
 
 function isLocalOllamaModelName(model: string): boolean {
@@ -97,12 +97,12 @@ export async function refreshCommandCodeAuthStatus(showFeedback = false): Promis
   const loginBtn = document.getElementById("commandcode-login-btn") as HTMLButtonElement | null;
 
   if (badge) {
-    badge.textContent = "Memeriksa...";
+    badge.textContent = "Checking";
     badge.className =
-      "shrink-0 rounded-full border border-slate-600 bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-300";
+      "shrink-0 rounded-md border border-white/[0.08] bg-[#141415] px-2 py-0.5 text-[10px] font-medium text-[#a1a1a6]";
   }
   if (detail) {
-    detail.textContent = "Memeriksa Command Code CLI...";
+    detail.textContent = "Checking Command Code CLI";
   }
   if (checkBtn) checkBtn.disabled = true;
   if (loginBtn) loginBtn.disabled = true;
@@ -111,17 +111,17 @@ export async function refreshCommandCodeAuthStatus(showFeedback = false): Promis
     const status = await invoke<CommandCodeAuthStatus>("commandcode_auth_status");
     if (badge) {
       if (status.installed && status.authenticated) {
-        badge.textContent = "Terautentikasi";
+        badge.textContent = "Authenticated";
         badge.className =
-          "shrink-0 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-200";
+          "shrink-0 rounded-md border border-white/[0.08] bg-[#141415] px-2 py-0.5 text-[10px] font-medium text-[#4cc38a]";
       } else if (status.installed) {
-        badge.textContent = "Belum Login";
+        badge.textContent = "Not logged in";
         badge.className =
-          "shrink-0 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200";
+          "shrink-0 rounded-md border border-white/[0.08] bg-[#141415] px-2 py-0.5 text-[10px] font-medium text-[#e5a93c]";
       } else {
-        badge.textContent = "CLI Belum Terpasang";
+        badge.textContent = "CLI not installed";
         badge.className =
-          "shrink-0 rounded-full border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 text-[10px] font-semibold text-rose-200";
+          "shrink-0 rounded-md border border-white/[0.08] bg-[#141415] px-2 py-0.5 text-[10px] font-medium text-[#e5484d]";
       }
     }
     if (detail) {
@@ -131,17 +131,17 @@ export async function refreshCommandCodeAuthStatus(showFeedback = false): Promis
     if (loginBtn) {
       loginBtn.disabled = !status.installed;
       loginBtn.title = status.installed
-        ? "Buka terminal sistem untuk login Command Code CLI"
-        : "Pasang Command Code CLI terlebih dahulu (npm i -g command-code)";
+        ? "Open Terminal for Command Code CLI browser login"
+        : "Install Command Code CLI first (npm i -g command-code)";
     }
     if (showFeedback) {
       showToast(status.detail, !status.installed || !status.authenticated);
     }
   } catch (err) {
     if (badge) {
-      badge.textContent = "Gagal Memeriksa";
+      badge.textContent = "Check failed";
       badge.className =
-        "shrink-0 rounded-full border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 text-[10px] font-semibold text-rose-200";
+        "shrink-0 rounded-md border border-white/[0.08] bg-[#141415] px-2 py-0.5 text-[10px] font-medium text-[#e5484d]";
     }
     if (detail) detail.textContent = String(err);
     if (loginBtn) loginBtn.disabled = false;
@@ -158,7 +158,7 @@ function renderCommandCodeModelOptions(models: CommandCodeModelInfo[], selectedI
 
   const defaultOpt = document.createElement("option");
   defaultOpt.value = "";
-  defaultOpt.textContent = "Default Command Code (otomatis)";
+  defaultOpt.textContent = "Command Code default (auto)";
   select.appendChild(defaultOpt);
 
   for (const m of models) {
@@ -172,13 +172,13 @@ function renderCommandCodeModelOptions(models: CommandCodeModelInfo[], selectedI
   if (cleanSelected && !models.some((m) => m.id === cleanSelected)) {
     const savedOpt = document.createElement("option");
     savedOpt.value = cleanSelected;
-    savedOpt.textContent = `${cleanSelected} (tersimpan)`;
+    savedOpt.textContent = `${cleanSelected} (saved)`;
     select.appendChild(savedOpt);
   }
 
   const manualOpt = document.createElement("option");
   manualOpt.value = COMMANDCODE_CUSTOM_MODEL_VALUE;
-  manualOpt.textContent = "Input manual...";
+  manualOpt.textContent = "Custom model...";
   select.appendChild(manualOpt);
 
   select.value = commandCodeManualModelMode ? COMMANDCODE_CUSTOM_MODEL_VALUE : cleanSelected;
@@ -246,13 +246,13 @@ export function updateChatContextStrip(): void {
   const activeFile = studioState.activeFilePath;
 
   if (!includeCtx) {
-    strip.innerHTML = `<span class="text-slate-500">Tanpa konteks workspace</span>`;
+    strip.innerHTML = `<span class="text-[#85858b]">No workspace context</span>`;
     return;
   }
   if (activeFile) {
-    strip.innerHTML = `<span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background: var(--studio-primary-border)"></span><span class="shrink-0 text-slate-400">Konteks:</span><span class="truncate font-mono text-slate-200" title="${escapeHtml(activeFile)}">${escapeHtml(activeFile)}</span>`;
+    strip.innerHTML = `<span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background: var(--studio-primary-border)"></span><span class="shrink-0 text-[#85858b]">Context:</span><span class="truncate font-mono text-[#ededed]" title="${escapeHtml(activeFile)}">${escapeHtml(activeFile)}</span>`;
   } else {
-    strip.innerHTML = `<span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background: var(--studio-primary-border)"></span><span class="truncate text-slate-400">Konteks: Struktur workspace (belum ada file aktif)</span>`;
+    strip.innerHTML = `<span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background: var(--studio-primary-border)"></span><span class="truncate text-[#85858b]">Context: Workspace structure (no active file)</span>`;
   }
 }
 
@@ -297,25 +297,25 @@ export async function refreshCopilotAuthStatus(showFeedback = false): Promise<vo
   const badge = document.getElementById("copilot-auth-badge");
   const detail = document.getElementById("copilot-auth-detail");
   if (badge) {
-    badge.textContent = "Memeriksa...";
+    badge.textContent = "Checking";
     badge.className =
-      "shrink-0 rounded-full border border-slate-600 bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-300";
+      "shrink-0 rounded-md border border-white/[0.08] bg-[#141415] px-2 py-0.5 text-[10px] font-medium text-[#a1a1a6]";
   }
   try {
     const status = await invoke<CopilotAuthStatus>("copilot_auth_status");
     if (badge) {
       if (status.installed && status.authenticated) {
-        badge.textContent = status.account ? `Login: ${status.account}` : "Terautentikasi";
+        badge.textContent = status.account ? `Signed in: ${status.account}` : "Authenticated";
         badge.className =
-          "shrink-0 rounded-full border border-emerald-500/50 bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-200";
+          "shrink-0 rounded-md border border-white/[0.08] bg-[#141415] px-2 py-0.5 text-[10px] font-medium text-[#4cc38a]";
       } else if (status.installed) {
-        badge.textContent = "Belum Login";
+        badge.textContent = "Not logged in";
         badge.className =
-          "shrink-0 rounded-full border border-amber-500/50 bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-200";
+          "shrink-0 rounded-md border border-white/[0.08] bg-[#141415] px-2 py-0.5 text-[10px] font-medium text-[#e5a93c]";
       } else {
-        badge.textContent = "CLI Belum Terpasang";
+        badge.textContent = "CLI not installed";
         badge.className =
-          "shrink-0 rounded-full border border-rose-500/50 bg-rose-500/20 px-2 py-0.5 text-[10px] font-semibold text-rose-200";
+          "shrink-0 rounded-md border border-white/[0.08] bg-[#141415] px-2 py-0.5 text-[10px] font-medium text-[#e5484d]";
       }
     }
     if (detail) {
@@ -341,7 +341,7 @@ function renderAgyModelOptions(models: AgyModelInfo[], selectedId: string): void
 
   const defaultOpt = document.createElement("option");
   defaultOpt.value = "";
-  defaultOpt.textContent = "Default Antigravity (otomatis)";
+  defaultOpt.textContent = "Antigravity default (auto)";
   select.appendChild(defaultOpt);
 
   for (const m of models) {
@@ -703,7 +703,10 @@ export async function loadStudioChatHistory(): Promise<void> {
     const history = await invoke<StudioChatMessage[]>("studio_chat_history");
     container.innerHTML = "";
     if (history.length === 0) {
-      container.innerHTML = `<div class="rounded-lg border border-slate-700/80 border-l-2 bg-slate-900/80 p-3 text-xs leading-5 text-slate-200" style="border-left-color: var(--studio-primary-border)">Siap membantu analisis proyek, simbol kode, dan file aktifmu. Pilih provider (Gemini, Antigravity, GitHub Copilot, Command Code CLI, OpenAI, Anthropic, atau Ollama) lalu ketik pertanyaan, <code class="rounded bg-slate-800 px-1 py-0.5 font-mono text-[11px]">@file</code>, atau <code class="rounded bg-slate-800 px-1 py-0.5 font-mono text-[11px]">/review</code>.</div>`;
+      container.innerHTML = `<div class="rounded-xl border border-white/[0.08] bg-[#19191b] p-4 text-xs leading-relaxed text-[#a1a1a6]">
+        <p class="mb-1.5 text-xs font-medium text-[#ededed]">AI Workspace Chat</p>
+        <p>Ready to analyze your project, code symbols, and active files. Select a provider (Gemini, Antigravity, GitHub Copilot, Command Code CLI, OpenAI, Anthropic, or Ollama) and enter a prompt, <code class="rounded-md border border-white/[0.08] bg-[#0f0f10] px-1.5 py-0.5 font-mono text-[11px] text-[#ededed]">@file</code>, or <code class="rounded-md border border-white/[0.08] bg-[#0f0f10] px-1.5 py-0.5 font-mono text-[11px] text-[#ededed]">/review</code>.</p>
+      </div>`;
       return;
     }
     for (const msg of history) {
@@ -717,11 +720,14 @@ export async function loadStudioChatHistory(): Promise<void> {
 export function renderAgentLogs(): void {
   const listEl = document.getElementById("agent-log-list");
   const countEl = document.getElementById("agent-log-count");
-  if (countEl) countEl.textContent = `${studioState.agentLogs.length} aksi`;
+  if (countEl) {
+    const n = studioState.agentLogs.length;
+    countEl.textContent = `${n} action${n === 1 ? "" : "s"}`;
+  }
   if (!listEl) return;
 
   if (studioState.agentLogs.length === 0) {
-    listEl.innerHTML = `<div class="text-slate-400">Belum ada aksi tool agent yang tercatat. Aktifkan "Agent Mode (Tools)" di tab AI Workspace Chat atau dari Darkdev Settings.</div>`;
+    listEl.innerHTML = `<div class="text-[#85858b]">No agent tool actions recorded yet. Enable "Agent Mode" in AI Workspace Chat or AI Settings.</div>`;
     return;
   }
 
@@ -853,6 +859,53 @@ export async function setupChatEvents(): Promise<void> {
       showToast(msg);
     } catch (err) {
       showToast(String(err), true);
+    }
+  });
+
+  const saveInlineCommandCodeToken = async () => {
+    const inlineInput = document.getElementById(
+      "commandcode-inline-token-input"
+    ) as HTMLInputElement | null;
+    const inlineSaveBtn = document.getElementById(
+      "commandcode-inline-token-save"
+    ) as HTMLButtonElement | null;
+    const token = inlineInput?.value.trim() ?? "";
+    if (!token) {
+      showToast("Paste your web token or API key first", true);
+      inlineInput?.focus();
+      return;
+    }
+    if (!studioState.aiConfig) await loadAiProviderConfig();
+    if (!studioState.aiConfig) return;
+
+    if (inlineSaveBtn) inlineSaveBtn.disabled = true;
+    try {
+      const nextCfg: AiConfig = {
+        ...studioState.aiConfig,
+        llmProvider: "commandcode",
+        commandcodeApiKey: token,
+      };
+      const saved = await invoke<AiConfig>("save_ai_config", { config: nextCfg });
+      applyAiConfigToUi(saved);
+      if (inlineInput) inlineInput.value = "";
+      showToast("Command Code token saved");
+      await refreshCommandCodeAuthStatus(false);
+      await loadCommandCodeModels(true);
+    } catch (err) {
+      showToast(`Failed to save token: ${String(err)}`, true);
+    } finally {
+      if (inlineSaveBtn) inlineSaveBtn.disabled = false;
+    }
+  };
+
+  document.getElementById("commandcode-inline-token-save")?.addEventListener("click", () => {
+    void saveInlineCommandCodeToken();
+  });
+
+  document.getElementById("commandcode-inline-token-input")?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void saveInlineCommandCodeToken();
     }
   });
 

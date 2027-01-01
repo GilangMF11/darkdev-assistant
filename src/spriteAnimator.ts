@@ -28,6 +28,21 @@ interface SkinPalette {
   hoodieStroke: string;
   headFill: string;
   earInner: string;
+  realistic?: {
+    furMain: string;
+    furShadow: string;
+    furLight: string;
+    stripeColor?: string;
+    patchDark?: string;
+    patchWarm?: string;
+    eyeIris: string;
+    noseColor: string;
+    pawTip: string;
+    laptopLid: string;
+    laptopLidEdge: string;
+    laptopBase: string;
+    laptopScreenBg: string;
+  };
 }
 
 const SKIN_PALETTES: Record<string, SkinPalette> = {
@@ -62,6 +77,89 @@ const SKIN_PALETTES: Record<string, SkinPalette> = {
     hoodieStroke: "#92400e",
     headFill: "#1a130a",
     earInner: "#451a03",
+  },
+  "orange-tabby": {
+    accent: "#e5a93c",
+    accentRgb: "229, 169, 60",
+    hoodieFill: "#c96f2e",
+    hoodieStroke: "#8f491a",
+    headFill: "#d97b34",
+    earInner: "#f2a9a9",
+    realistic: {
+      furMain: "#d97b34",
+      furShadow: "#a9561e",
+      furLight: "#f9e8d2",
+      stripeColor: "#9c4a16",
+      eyeIris: "#7ab648",
+      noseColor: "#e68a8a",
+      pawTip: "#f9e8d2",
+      laptopLid: "#4b5058",
+      laptopLidEdge: "#7c838e",
+      laptopBase: "#353940",
+      laptopScreenBg: "#11161f",
+    },
+  },
+  "british-shorthair": {
+    accent: "#d9822b",
+    accentRgb: "217, 130, 43",
+    hoodieFill: "#697582",
+    hoodieStroke: "#4b5563",
+    headFill: "#7c8997",
+    earInner: "#d49fa5",
+    realistic: {
+      furMain: "#7c8997",
+      furShadow: "#57626e",
+      furLight: "#cbd5e1",
+      eyeIris: "#d9822b",
+      noseColor: "#525b66",
+      pawTip: "#9aa5b1",
+      laptopLid: "#b8c0c8",
+      laptopLidEdge: "#e2e8f0",
+      laptopBase: "#8e97a2",
+      laptopScreenBg: "#12161d",
+    },
+  },
+  calico: {
+    accent: "#4cc38a",
+    accentRgb: "76, 195, 138",
+    hoodieFill: "#ebe5dc",
+    hoodieStroke: "#b8afa3",
+    headFill: "#f4efe6",
+    earInner: "#f3aeb6",
+    realistic: {
+      furMain: "#f4efe6",
+      furShadow: "#d8cfc2",
+      furLight: "#ffffff",
+      patchWarm: "#d97b34",
+      patchDark: "#2b2a2f",
+      eyeIris: "#6aa84f",
+      noseColor: "#ea959b",
+      pawTip: "#ffffff",
+      laptopLid: "#2c2e33",
+      laptopLidEdge: "#565a64",
+      laptopBase: "#1e2024",
+      laptopScreenBg: "#10141c",
+    },
+  },
+  tuxedo: {
+    accent: "#84cc16",
+    accentRgb: "132, 204, 22",
+    hoodieFill: "#1d1f24",
+    hoodieStroke: "#383c46",
+    headFill: "#202228",
+    earInner: "#d99ca4",
+    realistic: {
+      furMain: "#202228",
+      furShadow: "#121317",
+      furLight: "#f4f4f5",
+      eyeIris: "#94c93d",
+      noseColor: "#e89ca5",
+      pawTip: "#f4f4f5",
+      laptopLid: "#aeb6bf",
+      laptopLidEdge: "#dfe5ec",
+      laptopBase: "#858e99",
+      laptopScreenBg: "#12151c",
+    },
   },
 };
 
@@ -176,9 +274,14 @@ export class SpriteAnimator {
 
   private renderProceduralDarkdev(
     ctx: CanvasRenderingContext2D,
-    { state, timeSec, facing, amplitude, petSkin, petAccessory }: RenderParams,
+    params: RenderParams,
   ): void {
-    const palette = getSkinPalette(petSkin);
+    const palette = getSkinPalette(params.petSkin);
+    if (palette.realistic) {
+      this.renderRealisticCat(ctx, params, palette);
+      return;
+    }
+    const { state, timeSec, facing, amplitude, petAccessory } = params;
     const cx = LOGICAL_SIZE / 2;
     const isSleep = state === "sleep";
     const isWorking = state === "working";
@@ -576,6 +679,445 @@ export class SpriteAnimator {
         const zy = cy - 42 - phase * 34;
         const alpha = Math.sin(phase * Math.PI) * 0.9;
         ctx.fillStyle = `rgba(${palette.accentRgb}, ${alpha.toFixed(2)})`;
+        ctx.fillText(char, zx, zy);
+      });
+      ctx.restore();
+    }
+  }
+
+  private renderRealisticCat(
+    ctx: CanvasRenderingContext2D,
+    { state, timeSec, facing, amplitude, petAccessory }: RenderParams,
+    palette: SkinPalette,
+  ): void {
+    const r = palette.realistic!;
+    const cx = LOGICAL_SIZE / 2;
+    const isSleep = state === "sleep";
+    const isWorking = state === "working";
+    const isTalking = state === "talking";
+    const isDragging = state === "dragging";
+
+    const bob = isSleep
+      ? Math.sin(timeSec * 1.3) * 1.2
+      : isDragging
+        ? Math.sin(timeSec * 12) * 2.2
+        : isWorking
+          ? Math.sin(timeSec * 5.2) * 1.4
+          : Math.sin(timeSec * 2.1) * 2.4;
+
+    const cy = (isSleep ? 142 : 128) + bob;
+
+    ctx.save();
+    if (facing === "left") {
+      ctx.translate(LOGICAL_SIZE, 0);
+      ctx.scale(-1, 1);
+    }
+
+    // Grounded soft ambient shadow
+    const shadowGrad = ctx.createRadialGradient(cx, cy + 68, 6, cx, cy + 68, 62);
+    shadowGrad.addColorStop(0, "rgba(0, 0, 0, 0.38)");
+    shadowGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = shadowGrad;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 68, 62, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Plush curved tail with soft tip
+    const tailFreq = isDragging ? 11 : isWorking ? 4.2 : isSleep ? 1.0 : 2.3;
+    const tailAmp = isSleep ? 2.5 : isDragging ? 10 : 7;
+    const tailSwing = Math.sin(timeSec * tailFreq) * tailAmp;
+    ctx.lineCap = "round";
+    ctx.strokeStyle = r.furShadow;
+    ctx.lineWidth = 12;
+    ctx.beginPath();
+    ctx.moveTo(cx + 34, cy + 40);
+    if (isSleep) {
+      ctx.quadraticCurveTo(cx + 62, cy + 52, cx + 22, cy + 58 + tailSwing * 0.4);
+    } else {
+      ctx.quadraticCurveTo(cx + 70, cy + 32 + tailSwing, cx + 62, cy + 2 + tailSwing);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = r.furMain;
+    ctx.lineWidth = 9;
+    ctx.stroke();
+
+    // Soft light tail tip
+    ctx.fillStyle = r.pawTip;
+    ctx.beginPath();
+    if (isSleep) {
+      ctx.arc(cx + 22, cy + 58 + tailSwing * 0.4, 4.5, 0, Math.PI * 2);
+    } else {
+      ctx.arc(cx + 62, cy + 2 + tailSwing, 4.5, 0, Math.PI * 2);
+    }
+    ctx.fill();
+
+    // Dangling paws when dragging
+    if (isDragging) {
+      const pawSwing = Math.sin(timeSec * 12) * 7;
+      for (const side of [-1, 1]) {
+        const px = cx + side * 20 - side * pawSwing;
+        const py = cy + 68;
+        ctx.fillStyle = r.furMain;
+        ctx.beginPath();
+        ctx.ellipse(px, py, 9, 13, side * -0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = r.pawTip;
+        ctx.beginPath();
+        ctx.ellipse(px, py + 7, 7, 5, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Soft furry torso with natural vertical shading
+    const bodyHeight = isSleep ? 48 : 56;
+    const bodyGrad = ctx.createLinearGradient(cx, cy + 6, cx, cy + 8 + bodyHeight);
+    bodyGrad.addColorStop(0, r.furMain);
+    bodyGrad.addColorStop(1, r.furShadow);
+    ctx.fillStyle = bodyGrad;
+    ctx.strokeStyle = r.furShadow;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(cx - 40, cy + 10, 80, bodyHeight, [28, 28, 22, 22]);
+    ctx.fill();
+    ctx.stroke();
+
+    // Soft cream/white chest bib
+    ctx.fillStyle = r.furLight;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 32, 20, 22, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Calico body patches if applicable
+    if (r.patchWarm && r.patchDark) {
+      ctx.fillStyle = r.patchWarm;
+      ctx.beginPath();
+      ctx.ellipse(cx - 26, cy + 32, 12, 16, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = r.patchDark;
+      ctx.beginPath();
+      ctx.ellipse(cx + 26, cy + 36, 11, 14, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Realistic organic curved cat ears with soft inner ear & tufts
+    const earTwitch = isTalking ? Math.sin(timeSec * 9) * 2.5 : Math.sin(timeSec * 1.1) > 0.96 ? 2 : 0;
+    for (const side of [-1, 1]) {
+      const baseOuterX = cx + side * 38;
+      const baseOuterY = cy - 22;
+      const tipX = cx + side * (42 + earTwitch);
+      const tipY = cy - 64;
+      const baseInnerX = cx + side * 12;
+      const baseInnerY = cy - 44;
+
+      // Outer ear
+      ctx.fillStyle =
+        side === -1 && r.patchDark
+          ? r.patchDark
+          : side === 1 && r.patchWarm
+            ? r.patchWarm
+            : r.furMain;
+      ctx.strokeStyle = r.furShadow;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(baseOuterX, baseOuterY);
+      ctx.quadraticCurveTo(cx + side * 46, cy - 48, tipX, tipY);
+      ctx.quadraticCurveTo(cx + side * 24, cy - 58, baseInnerX, baseInnerY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Soft pink inner ear
+      ctx.fillStyle = palette.earInner;
+      ctx.beginPath();
+      ctx.moveTo(cx + side * 33, cy - 26);
+      ctx.quadraticCurveTo(cx + side * 39, cy - 44, cx + side * (36 + earTwitch * 0.6), cy - 54);
+      ctx.quadraticCurveTo(cx + side * 25, cy - 49, cx + side * 18, cy - 40);
+      ctx.closePath();
+      ctx.fill();
+
+      // Delicate inner ear fur tuft
+      ctx.strokeStyle = r.furLight;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(cx + side * 24, cy - 35);
+      ctx.lineTo(cx + side * 30, cy - 39);
+      ctx.moveTo(cx + side * 26, cy - 31);
+      ctx.lineTo(cx + side * 32, cy - 34);
+      ctx.stroke();
+    }
+
+    // Cat Head with gentle 3D radial fur lighting
+    const headGrad = ctx.createRadialGradient(cx - 10, cy - 28, 6, cx, cy - 16, 48);
+    headGrad.addColorStop(0, r.furMain);
+    headGrad.addColorStop(0.85, r.furMain);
+    headGrad.addColorStop(1, r.furShadow);
+    ctx.fillStyle = headGrad;
+    ctx.strokeStyle = r.furShadow;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy - 16, 44, 37, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Calico forehead patches
+    if (r.patchWarm && r.patchDark) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 16, 43, 36, 0, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.fillStyle = r.patchDark;
+      ctx.beginPath();
+      ctx.ellipse(cx - 24, cy - 34, 22, 18, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = r.patchWarm;
+      ctx.beginPath();
+      ctx.ellipse(cx + 26, cy - 32, 20, 17, 0.35, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Tabby forehead "M" stripes & cheek markings
+    if (r.stripeColor) {
+      ctx.strokeStyle = r.stripeColor;
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 48);
+      ctx.lineTo(cx, cy - 38);
+      ctx.moveTo(cx - 9, cy - 46);
+      ctx.lineTo(cx - 6, cy - 37);
+      ctx.moveTo(cx + 9, cy - 46);
+      ctx.lineTo(cx + 6, cy - 37);
+      // Cheek stripes
+      ctx.moveTo(cx - 38, cy - 14);
+      ctx.lineTo(cx - 29, cy - 12);
+      ctx.moveTo(cx - 36, cy - 8);
+      ctx.lineTo(cx - 28, cy - 7);
+      ctx.moveTo(cx + 38, cy - 14);
+      ctx.lineTo(cx + 29, cy - 12);
+      ctx.moveTo(cx + 36, cy - 8);
+      ctx.lineTo(cx + 28, cy - 7);
+      ctx.stroke();
+    }
+
+    // Soft rounded muzzle pads
+    ctx.fillStyle = r.furLight;
+    ctx.beginPath();
+    ctx.ellipse(cx - 7, cy - 4, 11, 8.5, -0.1, 0, Math.PI * 2);
+    ctx.ellipse(cx + 7, cy - 4, 11, 8.5, 0.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Realistic expressive cat eyes
+    const blinkPhase = timeSec % 4.4;
+    const isBlinking = !isDragging && !isSleep && blinkPhase > 4.24;
+    const liveAmp =
+      isTalking && amplitude > 0.02
+        ? amplitude
+        : isTalking
+          ? 0.35 + Math.abs(Math.sin(timeSec * 9)) * 0.55
+          : 0;
+
+    if (isSleep || isBlinking) {
+      ctx.strokeStyle = "#2b2a2f";
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = "round";
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.arc(cx + side * 16, cy - 19, 6.5, 0.15 * Math.PI, 0.85 * Math.PI);
+        ctx.stroke();
+      }
+    } else {
+      const eyeRx = isDragging ? 8 : 7.2;
+      const eyeRy = isDragging ? 8.2 : isWorking ? 6.4 : 7.4;
+      for (const side of [-1, 1]) {
+        const ex = cx + side * 16;
+        const ey = cy - 18;
+        // Eye outline & iris
+        ctx.fillStyle = r.eyeIris;
+        ctx.strokeStyle = "#1a1a1f";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.ellipse(ex, ey, eyeRx, eyeRy, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Vertical almond cat pupil (dilates when dragging/excited)
+        const pupilW = isDragging ? 4.4 : isWorking ? 2.8 : 2.3;
+        const pupilH = isDragging ? 5.6 : 5.2;
+        ctx.fillStyle = "#0b0c10";
+        ctx.beginPath();
+        ctx.ellipse(ex, ey + (isWorking ? 0.8 : 0), pupilW, pupilH, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Crisp white specular catchlight
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(ex - 2.2, ey - 2.4, 2.0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(ex + 2.0, ey + 2.2, 0.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Pink triangle cat nose with subtle highlight
+    ctx.fillStyle = r.noseColor;
+    ctx.beginPath();
+    ctx.moveTo(cx - 4, cy - 9);
+    ctx.quadraticCurveTo(cx, cy - 10.5, cx + 4, cy - 9);
+    ctx.lineTo(cx, cy - 4.5);
+    ctx.closePath();
+    ctx.fill();
+
+    // Cat mouth
+    ctx.strokeStyle = "#3f3a37";
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = "round";
+    if (isDragging) {
+      ctx.fillStyle = "#e07a8a";
+      ctx.beginPath();
+      ctx.arc(cx, cy + 0.5, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (isTalking) {
+      const mouthOpen = 1.8 + liveAmp * 5.2;
+      ctx.fillStyle = "#e07a8a";
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 0.5, 4.4, mouthOpen, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 4.5);
+      ctx.lineTo(cx, cy - 2);
+      ctx.moveTo(cx - 6, cy - 2);
+      ctx.quadraticCurveTo(cx - 3, cy + 1.5, cx, cy - 2);
+      ctx.quadraticCurveTo(cx + 3, cy + 1.5, cx + 6, cy - 2);
+      ctx.stroke();
+    }
+
+    // Delicate cat whiskers (3 per side)
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.72)";
+    ctx.lineWidth = 1.1;
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(cx + side * 20, cy - 7);
+      ctx.quadraticCurveTo(cx + side * 36, cy - 10, cx + side * 52, cy - 8);
+      ctx.moveTo(cx + side * 21, cy - 4);
+      ctx.quadraticCurveTo(cx + side * 37, cy - 4, cx + side * 54, cy - 2);
+      ctx.moveTo(cx + side * 20, cy - 1);
+      ctx.quadraticCurveTo(cx + side * 35, cy + 2, cx + side * 50, cy + 5);
+      ctx.stroke();
+    }
+
+    // Realistic Aluminum Laptop in front of the cat (hidden while dragging)
+    if (!isDragging) {
+      const baseY = cy + 56;
+      const lidH = isSleep ? 10 : 34;
+
+      // Subtle screen glow on cat chest when working
+      if (isWorking) {
+        const glow = ctx.createRadialGradient(cx, baseY - 12, 4, cx, baseY - 12, 46);
+        glow.addColorStop(0, "rgba(186, 230, 253, 0.22)");
+        glow.addColorStop(1, "rgba(186, 230, 253, 0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(cx, baseY - 12, 46, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Laptop keyboard deck (trapezoid perspective)
+      ctx.fillStyle = r.laptopBase;
+      ctx.strokeStyle = r.laptopLidEdge;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(cx - 46, baseY);
+      ctx.lineTo(cx + 46, baseY);
+      ctx.lineTo(cx + 54, baseY + 14);
+      ctx.lineTo(cx - 54, baseY + 14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Dark recessed key rows & trackpad
+      ctx.fillStyle = "#181a1f";
+      ctx.fillRect(cx - 38, baseY + 2.5, 76, 6.5);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
+      for (let col = 0; col < 10; col++) {
+        ctx.fillRect(cx - 36 + col * 7.4, baseY + 3.5, 5.6, 2);
+        ctx.fillRect(cx - 36 + col * 7.4, baseY + 6.3, 5.6, 2);
+      }
+      ctx.fillStyle = "rgba(255, 255, 255, 0.1)";
+      ctx.fillRect(cx - 12, baseY + 10.2, 24, 2.5);
+
+      // Laptop lid / screen back facing viewer slightly tilted
+      const lidGrad = ctx.createLinearGradient(cx - 44, baseY - lidH, cx + 44, baseY);
+      lidGrad.addColorStop(0, r.laptopLidEdge);
+      lidGrad.addColorStop(0.5, r.laptopLid);
+      lidGrad.addColorStop(1, r.laptopBase);
+      ctx.fillStyle = lidGrad;
+      ctx.strokeStyle = r.laptopLidEdge;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(cx - 44, baseY - lidH, 88, lidH, [5, 5, 1, 1]);
+      ctx.fill();
+      ctx.stroke();
+
+      if (!isSleep) {
+        // Screen inner bezel with live code lines
+        ctx.fillStyle = r.laptopScreenBg;
+        ctx.beginPath();
+        ctx.roundRect(cx - 40, baseY - lidH + 3, 80, lidH - 6, 3);
+        ctx.fill();
+
+        const scroll = isWorking ? (timeSec * 14) % 8 : 0;
+        const lineColors = ["#60a5fa", "#4cc38a", "#e5a93c", "#a1a1a6"];
+        for (let i = 0; i < 4; i++) {
+          const ly = baseY - lidH + 8 + i * 5.5 - (isWorking ? scroll * 0.25 : 0);
+          if (ly < baseY - lidH + 5 || ly > baseY - 5) continue;
+          ctx.fillStyle = lineColors[i % lineColors.length]!;
+          const lw = 22 + ((i * 19 + 13) % 34);
+          ctx.fillRect(cx - 35 + (i % 2) * 6, ly, lw, 2);
+        }
+      }
+
+      // Cute realistic paws resting / typing beside the laptop
+      const leftTap = isWorking ? Math.sin(timeSec * 22) * 2.5 : 0;
+      const rightTap = isWorking ? Math.cos(timeSec * 22) * 2.5 : 0;
+      for (const [side, tap] of [
+        [-1, leftTap],
+        [1, rightTap],
+      ] as const) {
+        const px = cx + side * 24;
+        const py = baseY + 3 + tap;
+        ctx.fillStyle = r.pawTip;
+        ctx.strokeStyle = r.furShadow;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.ellipse(px, py, 8.5, 5.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    if (petAccessory && petAccessory !== "none") {
+      this.renderAccessory(ctx, cx, cy, timeSec, petAccessory, palette);
+    }
+
+    ctx.restore();
+
+    // Soft floating "Zzz" in sleep state
+    if (isSleep) {
+      ctx.save();
+      ctx.font = "500 13px ui-monospace, SFMono-Regular, monospace";
+      const zzz = ["Z", "z", "z"];
+      zzz.forEach((char, idx) => {
+        const phase = (timeSec * 0.45 + idx * 0.28) % 1;
+        const zx = cx + 30 + idx * 10 + Math.sin(timeSec * 2 + idx) * 3;
+        const zy = cy - 42 - phase * 32;
+        const alpha = Math.sin(phase * Math.PI) * 0.85;
+        ctx.fillStyle = `rgba(237, 237, 237, ${alpha.toFixed(2)})`;
         ctx.fillText(char, zx, zy);
       });
       ctx.restore();

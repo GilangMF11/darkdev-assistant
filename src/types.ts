@@ -16,7 +16,16 @@ export interface PetSettings {
   agentMode: boolean;
   proactiveReactions: boolean;
   studioTheme: "cyber-cyan" | "matrix-emerald" | "synthwave-violet" | "amber-forge" | string;
-  petSkin: "classic" | "neon-pink" | "emerald-hacker" | "gold-dev" | string;
+  petSkin:
+    | "classic"
+    | "neon-pink"
+    | "emerald-hacker"
+    | "gold-dev"
+    | "orange-tabby"
+    | "british-shorthair"
+    | "calico"
+    | "tuxedo"
+    | string;
   petAccessory: "none" | "glasses" | "crown" | "headphones" | "halo" | string;
   petScale?: number;
   autoCheckUpdates?: boolean;
@@ -165,6 +174,13 @@ export interface WorkspaceInfo {
   root: string;
   gitBranch?: string | null;
   isGitRepo: boolean;
+}
+
+export interface AndroidEmulatorInfo {
+  isAndroidProject: boolean;
+  sdkAvailable: boolean;
+  avds: string[];
+  runningDevices: string[];
 }
 
 export interface StudioWindowInfo {

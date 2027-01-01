@@ -139,13 +139,13 @@ function updateTerminalBadge(status: TerminalStatus): void {
   }
   if (!badge) return;
   if (status.running) {
-    badge.textContent = `Aktif (${shellBasename(status.shell)})`;
+    badge.textContent = `Active (${shellBasename(status.shell)})`;
     badge.className =
-      "shrink-0 rounded bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300";
+      "shrink-0 rounded-md border border-white/[0.08] bg-[#19191b] px-2 py-0.5 font-mono text-[10px] text-[#4cc38a]";
   } else {
-    badge.textContent = "Berhenti";
+    badge.textContent = "Stopped";
     badge.className =
-      "shrink-0 rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-400";
+      "shrink-0 rounded-md border border-white/[0.08] bg-[#19191b] px-2 py-0.5 font-mono text-[10px] text-[#85858b]";
   }
 }
 
@@ -183,20 +183,20 @@ function renderTabStrip(): void {
     item.setAttribute("role", "tab");
     item.setAttribute("aria-selected", isActive ? "true" : "false");
     item.tabIndex = isActive ? 0 : -1;
-    item.className = `group flex h-6 max-w-[140px] shrink-0 cursor-pointer items-center gap-1.5 rounded px-2 text-[11px] font-medium transition ${
-      isActive ? "term-tab-active" : "text-slate-400 hover:bg-white/[0.06] hover:text-slate-200"
+    item.className = `group flex h-6 max-w-[144px] shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-[11px] font-medium transition-colors duration-150 ${
+      isActive ? "term-tab-active" : "text-[#85858b] hover:bg-[#19191b] hover:text-[#ededed]"
     }`;
 
     const dotClass = !tab.running
-      ? "bg-slate-500"
+      ? "bg-[#85858b]"
       : tab.lastHadError
-        ? "bg-rose-400"
-        : "bg-emerald-400";
+        ? "bg-[#e5484d]"
+        : "bg-[#4cc38a]";
 
     item.innerHTML = `
       <span class="h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}" aria-hidden="true"></span>
       <span class="truncate">${escapeHtml(tab.title)}</span>
-      <button type="button" data-close-session="${tab.sessionId}" title="Tutup tab ${escapeHtml(tab.title)}" aria-label="Tutup tab ${escapeHtml(tab.title)}" class="ml-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded text-slate-400 opacity-70 hover:bg-white/10 hover:text-white group-hover:opacity-100">×</button>
+      <button type="button" data-close-session="${tab.sessionId}" title="Close tab ${escapeHtml(tab.title)}" aria-label="Close tab ${escapeHtml(tab.title)}" class="ml-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded text-[#85858b] opacity-70 transition-colors duration-150 hover:bg-white/10 hover:text-[#ededed] group-hover:opacity-100"><svg class="pointer-events-none h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
     `;
 
     item.addEventListener("click", (e) => {
@@ -278,7 +278,7 @@ async function confirmAndWriteCommand(
     const ok = await openConfirmModal(
       "Konfirmasi Perintah Berisiko",
       `${check.reason ?? fallbackReason}\n\n${command}`,
-      execute ? "Tetap Jalankan" : "Tetap Tempel"
+      execute ? "Run Anyway" : "Paste Anyway"
     );
     if (!ok) {
       tab.term.focus();
@@ -606,7 +606,7 @@ async function submitAiAssist(): Promise<void> {
 
   input.disabled = true;
   submitBtn.disabled = true;
-  submitBtn.textContent = "Menyusun...";
+  submitBtn.textContent = "Generating";
   errBox?.classList.add("hidden");
   errBox?.classList.remove("flex");
   preview?.classList.add("hidden");
@@ -626,7 +626,7 @@ async function submitAiAssist(): Promise<void> {
     });
     currentAiSuggestion = res;
     if (cmdEl) cmdEl.textContent = res.command;
-    if (explEl) explEl.textContent = res.explanation || "Perintah siap ditinjau.";
+    if (explEl) explEl.textContent = res.explanation || "Command ready to review";
     preview?.classList.remove("hidden");
     requestAnimationFrame(() => fitActiveTerminal());
   } catch (err) {
@@ -636,7 +636,7 @@ async function submitAiAssist(): Promise<void> {
   } finally {
     input.disabled = false;
     submitBtn.disabled = false;
-    submitBtn.textContent = "Susun";
+    submitBtn.textContent = "Generate";
   }
 }
 
@@ -653,17 +653,17 @@ async function renderScriptsPopover(forceReload = false): Promise<void> {
   const pop = document.getElementById("term-scripts-popover");
   if (!pop) return;
   if (!cachedScripts || forceReload) {
-    pop.innerHTML = `<div class="px-2 py-2 text-[11px] text-slate-400">Membaca skrip proyek...</div>`;
+    pop.innerHTML = `<div class="px-2 py-2 text-[11px] text-[#85858b]">Loading project scripts</div>`;
     try {
       cachedScripts = await invoke<ProjectScript[]>("terminal_project_scripts");
     } catch {
-      pop.innerHTML = `<div class="px-2 py-2 text-[11px] text-rose-300">Gagal membaca berkas skrip proyek.</div>`;
+      pop.innerHTML = `<div class="px-2 py-2 text-[11px] text-[#e5484d]">Failed to read project scripts</div>`;
       return;
     }
   }
 
   if (cachedScripts.length === 0) {
-    pop.innerHTML = `<div class="px-2 py-2.5 text-[11px] text-slate-400">Tidak ada skrip proyek terdeteksi (package.json, Cargo.toml, Makefile).</div>`;
+    pop.innerHTML = `<div class="px-2 py-2 text-[11px] text-[#85858b]">No project scripts detected (package.json, Cargo.toml, Makefile)</div>`;
     return;
   }
 
