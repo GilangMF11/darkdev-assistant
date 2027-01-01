@@ -15,27 +15,27 @@ export interface TerminalFindMatch {
 const DANGEROUS_PATTERNS: Array<{ re: RegExp; reason: string }> = [
   {
     re: /\brm\s+(?:-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*|-[a-zA-Z]*f[a-zA-Z]*r[a-zA-Z]*|-r\s+-f|-f\s+-r)\s+(?:\/(?:\s|$|\*)|~(?:\/|\s|$)|\$HOME(?:\/|\s|$)|\.\.(?:\/|\s|$)|\*(?:\s|$))/i,
-    reason: "Menghapus direktori kritis secara rekursif (rm -rf).",
+    reason: "Recursively deletes critical directories (rm -rf).",
   },
   {
     re: /\bgit\s+reset\s+--hard\b/i,
-    reason: "Membuang seluruh perubahan lokal secara permanen (git reset --hard).",
+    reason: "Permanently discards all local changes (git reset --hard).",
   },
   {
     re: /\bgit\s+push\b[^\n;|&]*(?:\s--force(?:\s|$)|\s-f(?:\s|$))/i,
-    reason: "Menimpa riwayat remote branch secara paksa (git push --force / -f).",
+    reason: "Forcibly overwrites remote branch history (git push --force / -f).",
   },
   {
     re: /\bmkfs(?:\.[a-z0-9]+)?\b/i,
-    reason: "Memformat filesystem / partisi disk (mkfs).",
+    reason: "Formats a filesystem / disk partition (mkfs).",
   },
   {
     re: /\bdd\s+if=/i,
-    reason: "Menulis langsung ke perangkat/disk mentah (dd if=).",
+    reason: "Writes directly to a raw device/disk (dd if=).",
   },
   {
     re: /\bDROP\s+(?:DATABASE|TABLE)\b/i,
-    reason: "Menghapus database atau tabel permanen (DROP DATABASE/TABLE).",
+    reason: "Permanently drops a database or table (DROP DATABASE/TABLE).",
   },
 ];
 

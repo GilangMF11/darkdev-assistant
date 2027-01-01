@@ -7,7 +7,7 @@ import type {
 } from "../types";
 
 export const POSTMAN_AI_CONTEXT_MAX_CHARS = 12_000;
-const TRUNCATION_NOTE = "\n... [dipotong pada batas 12.000 karakter]";
+const TRUNCATION_NOTE = "\n... [truncated at the 12,000 character limit]";
 
 export type HttpMethodFilter = "ALL" | "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "OTHER";
 const KNOWN_METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
@@ -202,7 +202,7 @@ export function formatPostmanRequestContext(
   const lines: string[] = [
     `[Postman Request: ${req.name}]`,
     `Source: ${req.sourceRelPath}`,
-    `${req.method} ${resolve(req.url) || "(URL kosong)"}`,
+    `${req.method} ${resolve(req.url) || "(empty URL)"}`,
   ];
 
   if (req.description) {
@@ -215,21 +215,21 @@ export function formatPostmanRequestContext(
   if (req.pathVariables && req.pathVariables.length > 0) {
     lines.push("Path Variables:");
     for (const p of req.pathVariables) {
-      const state = p.disabled ? " (nonaktif)" : "";
+      const state = p.disabled ? " (disabled)" : "";
       lines.push(`- :${p.key} = ${p.redacted ? "[REDACTED]" : resolve(p.value)}${state}`);
     }
   }
   if (req.queryParams.length > 0) {
     lines.push("Query Params:");
     for (const q of req.queryParams) {
-      const state = q.disabled ? " (nonaktif)" : "";
+      const state = q.disabled ? " (disabled)" : "";
       lines.push(`- ${q.key}: ${q.redacted ? "[REDACTED]" : resolve(q.value)}${state}`);
     }
   }
   if (req.headers.length > 0) {
     lines.push("Headers:");
     for (const h of req.headers) {
-      const state = h.disabled ? " (nonaktif)" : "";
+      const state = h.disabled ? " (disabled)" : "";
       lines.push(`- ${h.key}: ${h.redacted ? "[REDACTED]" : resolve(h.value)}${state}`);
     }
   }
@@ -242,7 +242,7 @@ export function formatPostmanRequestContext(
       lines.push("```");
     } else if (req.body.fields.length > 0) {
       for (const f of req.body.fields) {
-        const state = f.disabled ? " (nonaktif)" : "";
+        const state = f.disabled ? " (disabled)" : "";
         lines.push(`- ${f.key}: ${f.redacted ? "[REDACTED]" : resolve(f.value)}${state}`);
       }
     }
@@ -259,7 +259,7 @@ export function formatPostmanBatchContext(
   if (requests.length === 0) return "";
   const headerLines = [
     `[Postman Batch Context: ${requests.length} endpoint]`,
-    activeEnv ? `Active Environment: ${activeEnv.name}` : "Active Environment: (tidak ada)",
+    activeEnv ? `Active Environment: ${activeEnv.name}` : "Active Environment: (none)",
   ];
   const sections: string[] = [headerLines.join("\n")];
   let includedCount = 0;
@@ -270,7 +270,7 @@ export function formatPostmanBatchContext(
     if (candidate.length > POSTMAN_AI_CONTEXT_MAX_CHARS - 120 && includedCount > 0) {
       const skipped = requests.length - includedCount;
       sections.push(
-        `... [${skipped} endpoint lainnya dipotong pada batas 12.000 karakter; total disertakan ${includedCount}/${requests.length}]`
+        `... [${skipped} more endpoints truncated at the 12,000 character limit; included ${includedCount}/${requests.length} total]`
       );
       return capContextLength(sections.join("\n\n"));
     }
@@ -349,7 +349,7 @@ export function formatPostmanEnvironmentContext(env: PostmanEnvironment): string
     "Variables:",
   ];
   for (const v of env.values) {
-    const state = v.enabled ? "" : " (nonaktif)";
+    const state = v.enabled ? "" : " (disabled)";
     lines.push(`- ${v.key} = ${v.value}${state}`);
   }
   return capContextLength(lines.join("\n"));
@@ -364,7 +364,7 @@ export function formatPostmanCollectionContext(col: PostmanCollection): string {
 
   const appendRequest = (req: PostmanRequestItem, folderTrail: string[]): void => {
     const prefix = folderTrail.length > 0 ? `[${folderTrail.join(" / ")}] ` : "";
-    lines.push(`- ${prefix}${req.method} ${req.url || "(URL kosong)"} — ${req.name}`);
+    lines.push(`- ${prefix}${req.method} ${req.url || "(empty URL)"} — ${req.name}`);
     if (req.headers.length > 0) {
       const hdrs = req.headers
         .filter((h) => !h.disabled)

@@ -109,12 +109,12 @@ pub fn open_screen_recording_settings() -> Result<(), String> {
         .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
         .spawn()
         .map(|_| ())
-        .map_err(|err| format!("Gagal membuka System Settings Screen Recording: {err}"))
+        .map_err(|err| format!("Failed to open System Settings Screen Recording: {err}"))
 }
 
 #[cfg(not(target_os = "macos"))]
 pub fn open_screen_recording_settings() -> Result<(), String> {
-    Err("Pengaturan izin Screen Recording hanya berlaku di macOS.".to_string())
+    Err("Screen Recording permission settings are only available on macOS.".to_string())
 }
 
 struct TempFileGuard(PathBuf);
@@ -134,14 +134,14 @@ pub fn check_capture_privacy(
     if let Some(name) = app_name {
         if is_sensitive_app(name, bundle_id) {
             return Err(
-                "Aku tidak mengambil screenshot di aplikasi sensitif demi privasimu.".to_string(),
+                "I won't capture the screen on sensitive apps to protect your privacy.".to_string(),
             );
         }
     }
     if let Some(title) = window_title {
         if sanitize_window_title(title).is_none() {
             return Err(
-                "Aku tidak mengambil screenshot di halaman/window sensitif demi privasimu."
+                "I won't capture the screen on sensitive pages/windows to protect your privacy."
                     .to_string(),
             );
         }
@@ -154,7 +154,7 @@ pub fn check_capture_privacy(
 pub fn capture_screen_jpeg_base64() -> Result<String, String> {
     if !is_screen_recording_granted() {
         return Err(
-            "Perlu izin Screen Recording di System Settings (buka Darkdev Settings → Buka Settings) lalu restart app."
+            "Screen Recording permission is required in System Settings (open Darkdev Settings → Open Settings), then restart the app."
                 .to_string(),
         );
     }
@@ -187,11 +187,11 @@ pub fn capture_screen_jpeg_base64() -> Result<String, String> {
             .args(["-x", "-t", "jpg"])
             .arg(&temp_path)
             .status()
-            .map_err(|err| format!("Gagal menjalankan screencapture: {err}"))?;
+            .map_err(|err| format!("Failed to run screencapture: {err}"))?;
 
         if !status.success() {
             return Err(
-                "Gagal menangkap layar. Pastikan izin Screen Recording sudah aktif.".to_string(),
+                "Failed to capture the screen. Make sure Screen Recording permission is enabled.".to_string(),
             );
         }
 
@@ -241,9 +241,9 @@ pub fn capture_screen_jpeg_base64() -> Result<String, String> {
         cmd.args(["-NoProfile", "-Command", &ps]);
         let status = crate::platform::hide_console_window(&mut cmd)
             .status()
-            .map_err(|err| format!("Gagal menangkap layar Windows: {err}"))?;
+            .map_err(|err| format!("Failed to capture screen on Windows: {err}"))?;
         if !status.success() {
-            return Err("Gagal menangkap layar Windows via PowerShell.".to_string());
+            return Err("Failed to capture screen on Windows via PowerShell.".to_string());
         }
     }
 
@@ -269,7 +269,7 @@ pub fn capture_screen_jpeg_base64() -> Result<String, String> {
 
         if !captured {
             return Err(
-                "Gagal menangkap layar Linux. Pasang grim (Wayland), scrot, atau imagemagick (import)."
+                "Failed to capture screen on Linux. Install grim (Wayland), scrot, or imagemagick (import)."
                     .to_string(),
             );
         }
@@ -290,9 +290,9 @@ pub fn capture_screen_jpeg_base64() -> Result<String, String> {
     }
 
     let bytes = std::fs::read(&temp_path)
-        .map_err(|err| format!("Gagal membaca hasil screenshot: {err}"))?;
+        .map_err(|err| format!("Failed to read screenshot result: {err}"))?;
     if bytes.is_empty() {
-        return Err("Hasil screenshot kosong.".to_string());
+        return Err("Screenshot result is empty.".to_string());
     }
 
     Ok(base64::engine::general_purpose::STANDARD.encode(bytes))

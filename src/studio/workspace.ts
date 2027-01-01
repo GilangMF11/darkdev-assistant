@@ -14,7 +14,9 @@ import {
   closeFindBar,
   openFileAtLine,
   openFileInEditor,
+  reloadOpenTabsFromDisk,
   renderEditorSidePane,
+  resetEditorRealtimeState,
 } from "./editor";
 import { refreshGitStatus } from "./git";
 import { STUDIO_ICONS } from "./icons";
@@ -28,7 +30,14 @@ import { loadSshProfiles } from "./ssh";
 import { loadWikiPages } from "./wiki";
 import { loadSquadData, stopFigcraftWatch } from "./squad";
 import { loadPostmanData, stopPostmanWatch } from "./postman";
-import { escapeHtml, normalizeWorkspacePath, showToast, studioState, switchTab } from "./state";
+import {
+  escapeHtml,
+  normalizeWorkspacePath,
+  showToast,
+  studioState,
+  switchTab,
+  WORKSPACE_DRAG_MIME,
+} from "./state";
 import { resetTerminalForWorkspace } from "./terminal";
 
 function projectNameFromPath(root: string): string {
@@ -65,6 +74,56 @@ async function confirmDirtyTabsBeforeSwitch(): Promise<boolean> {
   );
 }
 
+interface EditorSessionTab {
+  path: string;
+  content: string;
+  savedContent: string;
+  readOnly?: boolean;
+}
+
+interface WorkspaceEditorSession {
+  tabs: EditorSessionTab[];
+  activePath: string | null;
+}
+
+const workspaceEditorSessions = new Map<string, WorkspaceEditorSession>();
+
+async function restoreEditorSessionForWorkspace(
+  workspaceRoot: string,
+  previousRoot: string
+): Promise<string | null> {
+  studioState.openTabs.clear();
+  const saved = workspaceEditorSessions.get(workspaceRoot);
+  if (saved) {
+    for (const tab of saved.tabs) {
+      studioState.openTabs.set(tab.path, { ...tab });
+    }
+    if (saved.activePath && studioState.openTabs.has(saved.activePath)) {
+      return saved.activePath;
+    }
+    return Array.from(studioState.openTabs.keys()).pop() ?? null;
+  }
+
+  const previous = previousRoot ? workspaceEditorSessions.get(previousRoot) : undefined;
+  if (!previous) return null;
+  let carriedActive: string | null = null;
+  for (const tab of previous.tabs) {
+    if (tab.readOnly) continue;
+    try {
+      const content = await invoke<string>("workspace_read_file", { relPath: tab.path });
+      studioState.openTabs.set(tab.path, {
+        path: tab.path,
+        content,
+        savedContent: content,
+      });
+      if (tab.path === previous.activePath) carriedActive = tab.path;
+    } catch {
+      // File is not present in the newly opened workspace; skip it.
+    }
+  }
+  return carriedActive ?? (Array.from(studioState.openTabs.keys()).pop() ?? null);
+}
+
 export async function applyWorkspaceSwitch(nextCfg: AiConfig, notify = true): Promise<void> {
   applyAiConfigToUi(nextCfg);
 
@@ -78,8 +137,23 @@ export async function applyWorkspaceSwitch(nextCfg: AiConfig, notify = true): Pr
 
   studioState.workspaceSwitchInFlight = normalizedNext;
   try {
+    const previousRoot = studioState.activeWorkspaceRoot;
+    const previousTab = document.querySelector<HTMLButtonElement>(".studio-tab.studio-tab-active")?.dataset.tab;
+    if (previousRoot && previousRoot !== normalizedNext) {
+      workspaceEditorSessions.set(previousRoot, {
+        tabs: Array.from(studioState.openTabs.values()).map((tab) => ({
+          path: tab.path,
+          content: tab.readOnly ? tab.content : tab.savedContent,
+          savedContent: tab.savedContent,
+          readOnly: tab.readOnly,
+        })),
+        activePath: studioState.activeFilePath,
+      });
+    }
+
     studioState.activeWorkspaceRoot = normalizedNext;
     studioState.openTabs.clear();
+    resetEditorRealtimeState();
     studioState.expandedDirs.clear();
     studioState.explorerFilterQuery = "";
     updateProjectTitleUi(normalizedNext);
@@ -97,19 +171,29 @@ export async function applyWorkspaceSwitch(nextCfg: AiConfig, notify = true): Pr
     // Clear stale Search, Diff, and Terminal output from previous workspace
     const searchResultsEl = document.getElementById("global-search-results");
     if (searchResultsEl) {
-      searchResultsEl.innerHTML = `<div class="p-3 text-slate-500">Masukkan kata kunci untuk mencari di seluruh workspace.</div>`;
+      searchResultsEl.innerHTML = `<div class="p-3 text-slate-500">Enter a keyword to search the entire workspace.</div>`;
     }
     const searchCountEl = document.getElementById("global-search-count");
     if (searchCountEl) searchCountEl.textContent = "";
     const diffViewerEl = document.getElementById("diff-viewer");
     if (diffViewerEl) diffViewerEl.innerHTML = "";
     const diffTitleEl = document.getElementById("diff-title");
-    if (diffTitleEl) diffTitleEl.textContent = "Git Diff (Seluruh Workspace)";
+    if (diffTitleEl) diffTitleEl.textContent = "Git Diff (Entire Workspace)";
     const gitReviewBox = document.getElementById("git-review-box");
     if (gitReviewBox) gitReviewBox.classList.add("hidden");
 
-    // Clear active editor without firing an unawaited concurrent renderFileTree()
-    activateEditorTab(null, true);
+    // Restore the editor session for this workspace (or carry over tabs whose files exist there)
+    const restoredActivePath = await restoreEditorSessionForWorkspace(
+      normalizedNext,
+      previousRoot
+    );
+    activateEditorTab(restoredActivePath, true);
+    if (restoredActivePath) {
+      void reloadOpenTabsFromDisk();
+    }
+    if (previousTab && previousTab !== "editor" && restoredActivePath) {
+      switchTab(previousTab);
+    }
 
     // Stop workspace-bound watchers before loading the new workspace
     await Promise.all([stopPostmanWatch(), stopFigcraftWatch()]);
@@ -136,7 +220,7 @@ export async function applyWorkspaceSwitch(nextCfg: AiConfig, notify = true): Pr
 
     restoreStudioViewportAfterModal();
     if (notify) {
-      showToast(`Proyek aktif: ${projectNameFromPath(studioState.activeWorkspaceRoot)}`);
+      showToast(`Active project: ${projectNameFromPath(studioState.activeWorkspaceRoot)}`);
     }
   } finally {
     if (studioState.workspaceSwitchInFlight === normalizedNext) {
@@ -344,17 +428,17 @@ export async function runGlobalSearch(query: string): Promise<void> {
   const trimmed = query.trim();
   if (!trimmed) {
     if (countEl) countEl.textContent = "";
-    resultsEl.innerHTML = `<div class="text-slate-400">Masukkan kata kunci pencarian.</div>`;
+    resultsEl.innerHTML = `<div class="text-slate-400">Enter a search keyword.</div>`;
     return;
   }
 
-  resultsEl.innerHTML = `<div class="text-slate-300">Mencari '${escapeHtml(trimmed)}'...</div>`;
+  resultsEl.innerHTML = `<div class="text-slate-300">Searching for '${escapeHtml(trimmed)}'...</div>`;
   try {
     const matches = await invoke<SearchMatch[]>("workspace_search", {
       query: trimmed,
       maxResults: 200,
     });
-    if (countEl) countEl.textContent = `${matches.length} hasil`;
+    if (countEl) countEl.textContent = `${matches.length} results`;
     if (matches.length === 0) {
       resultsEl.innerHTML = `<div class="text-[#85858b]">No matches found for '${escapeHtml(trimmed)}'.</div>`;
       return;
@@ -396,7 +480,7 @@ export async function renderFileTree(): Promise<void> {
     empty.className = "px-2 py-3 text-center text-[11px] text-slate-500";
     empty.textContent = studioState.explorerFilterQuery.trim()
       ? "No matching files"
-      : "Folder ini kosong";
+      : "This folder is empty";
     treeEl.appendChild(empty);
     return;
   }
@@ -478,6 +562,25 @@ async function appendDirEntries(
       }
     });
 
+    if (!entry.isDir) {
+      row.draggable = true;
+      row.classList.add("file-tree-draggable");
+      row.addEventListener("dragstart", (event) => {
+        if (!event.dataTransfer) return;
+        event.dataTransfer.effectAllowed = "copy";
+        event.dataTransfer.setData(WORKSPACE_DRAG_MIME, entry.path);
+        event.dataTransfer.setData("text/plain", entry.path);
+        studioState.draggedWorkspacePath = entry.path;
+        row.classList.add("dragging");
+        document.body.classList.add("dragging-workspace-file");
+      });
+      row.addEventListener("dragend", () => {
+        studioState.draggedWorkspacePath = null;
+        row.classList.remove("dragging");
+        document.body.classList.remove("dragging-workspace-file");
+      });
+    }
+
     container.appendChild(row);
 
     if (entry.isDir && isExpanded) {
@@ -539,9 +642,9 @@ async function pickFolderForCurrentWindow(): Promise<void> {
     const currentRoot = studioState.activeWorkspaceRoot;
     const nextRoot = await openPromptModal(
       "Select Project Folder",
-      "Masukkan path lengkap folder proyek:",
+      "Enter the full project folder path:",
       currentRoot,
-      "Buka Proyek"
+      "Open Project"
     );
     if (!nextRoot || normalizeWorkspacePath(nextRoot) === currentRoot) return;
     try {

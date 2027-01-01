@@ -4,6 +4,7 @@ pub mod agent;
 pub mod ai;
 pub mod audio;
 pub mod browser;
+pub mod browser_panel;
 pub mod clipboard;
 pub mod database;
 pub mod docker;
@@ -39,12 +40,12 @@ use crate::macros::{CustomMacro, MacroRunResult};
 use crate::memory::{new_shared_chat_memory, SharedChatMemory};
 use crate::platform::StudioChatMessage;
 use crate::postman::{new_shared_postman_watch_manager, SharedPostmanWatchManager};
-use crate::server::{ChatResponsePayload, ServerHub};
+use crate::server::{ActivityChangedPayload, ChatResponsePayload, ServerHub};
 use crate::state::{
     new_shared_state, new_shared_studio_windows, PetSettings, PetState, SharedAppState,
-    SharedStudioWindows, StateChangedPayload, EVENT_AI_CONFIG_CHANGED, EVENT_CHAT_RESPONSE,
-    EVENT_CHAT_STREAM, EVENT_FACING_CHANGED, EVENT_SETTINGS_CHANGED, EVENT_STATE_CHANGED,
-    EVENT_TOGGLE_PROMPT,
+    SharedStudioWindows, StateChangedPayload, EVENT_ACTIVITY_CHANGED, EVENT_AI_CONFIG_CHANGED,
+    EVENT_CHAT_RESPONSE, EVENT_CHAT_STREAM, EVENT_FACING_CHANGED, EVENT_OPEN_EDITOR,
+    EVENT_SETTINGS_CHANGED, EVENT_STATE_CHANGED, EVENT_TOGGLE_PROMPT,
 };
 use crate::terminal::{
     new_shared_terminal_manager, ProjectScript, SharedTerminalManager, TerminalAiAssistResult,
@@ -61,9 +62,28 @@ use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, WindowEvent,
 };
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 const GLOBAL_PROMPT_SHORTCUT: &str = "CommandOrControl+Shift+D";
+const GLOBAL_EDITOR_SHORTCUT: &str = "CommandOrControl+Shift+E";
+
+fn focus_or_open_studio_editor(app: &AppHandle) {
+    let Some(sw) = app.try_state::<SharedStudioWindows>() else {
+        return;
+    };
+    if let Some(label) = find_live_studio_window_label(app, sw.inner()) {
+        if let Some(win) = app.get_webview_window(&label) {
+            let _ = win.unminimize();
+            let _ = win.show();
+            let _ = win.set_focus();
+            sw.set_last_focused(&label);
+            let _ = app.emit_to(&label, EVENT_OPEN_EDITOR, ());
+            return;
+        }
+    }
+    // No Studio window is open yet: spawn one (editor is the default tab).
+    let _ = spawn_studio_window(app, sw.inner(), platform::default_workspace_root());
+}
 
 fn emit_state(app: &AppHandle, pet_state: PetState, reason: Option<String>) -> Result<(), String> {
     app.emit(
@@ -73,7 +93,56 @@ fn emit_state(app: &AppHandle, pet_state: PetState, reason: Option<String>) -> R
             reason,
         },
     )
-    .map_err(|err| format!("Gagal memancarkan event state: {err}"))
+    .map_err(|err| format!("Failed to emit state event: {err}"))
+}
+
+struct StudioChatPetGuard {
+    app: AppHandle,
+    shared: SharedAppState,
+}
+
+impl Drop for StudioChatPetGuard {
+    fn drop(&mut self) {
+        let restored = self
+            .shared
+            .lock()
+            .map(|mut guard| {
+                if guard.current() == PetState::Working || guard.current() == PetState::Talking {
+                    guard.set_state(PetState::Idle)
+                } else {
+                    false
+                }
+            })
+            .unwrap_or(false);
+        if restored {
+            let _ = emit_state(&self.app, PetState::Idle, Some("studio-ai-chat".to_string()));
+        }
+    }
+}
+
+fn begin_studio_chat_pet_activity(
+    app: &AppHandle,
+    shared: &SharedAppState,
+    activity: String,
+) -> StudioChatPetGuard {
+    let working = shared
+        .lock()
+        .map(|mut guard| guard.set_state(PetState::Working))
+        .unwrap_or(false);
+    if working {
+        let _ = emit_state(app, PetState::Working, Some("studio-ai-chat".to_string()));
+    }
+    let _ = app.emit(
+        EVENT_ACTIVITY_CHANGED,
+        ActivityChangedPayload {
+            activity,
+            state: PetState::Working,
+        },
+    );
+    StudioChatPetGuard {
+        app: app.clone(),
+        shared: shared.clone(),
+    }
 }
 
 #[tauri::command]
@@ -131,7 +200,7 @@ fn set_screen_vision_enabled(
     if changed {
         platform::save_persisted_settings(&app, &settings)?;
         app.emit(EVENT_SETTINGS_CHANGED, settings.clone())
-            .map_err(|err| format!("Gagal memancarkan event settings: {err}"))?;
+            .map_err(|err| format!("Failed to emit settings event: {err}"))?;
     }
     Ok(settings)
 }
@@ -153,7 +222,7 @@ fn set_agent_mode(
     if changed {
         platform::save_persisted_settings(&app, &settings)?;
         app.emit(EVENT_SETTINGS_CHANGED, settings.clone())
-            .map_err(|err| format!("Gagal memancarkan event settings: {err}"))?;
+            .map_err(|err| format!("Failed to emit settings event: {err}"))?;
     }
     Ok(settings)
 }
@@ -237,7 +306,7 @@ fn set_window_title_context(
     if changed {
         platform::save_persisted_settings(&app, &settings)?;
         app.emit(EVENT_SETTINGS_CHANGED, settings.clone())
-            .map_err(|err| format!("Gagal memancarkan event settings: {err}"))?;
+            .map_err(|err| format!("Failed to emit settings event: {err}"))?;
     }
     Ok(settings)
 }
@@ -259,7 +328,7 @@ fn set_deep_app_context(
     if changed {
         platform::save_persisted_settings(&app, &settings)?;
         app.emit(EVENT_SETTINGS_CHANGED, settings.clone())
-            .map_err(|err| format!("Gagal memancarkan event settings: {err}"))?;
+            .map_err(|err| format!("Failed to emit settings event: {err}"))?;
     }
     Ok(settings)
 }
@@ -295,7 +364,7 @@ fn save_ai_config(
         EVENT_CHAT_RESPONSE,
         ChatResponsePayload {
             text: format!(
-                "Pengaturan AI disimpan! ({} · {})",
+                "AI settings saved! ({} · {})",
                 saved.llm_provider, active_model
             ),
             duration_ms: 4000,
@@ -342,7 +411,7 @@ fn set_autonomous_movement(
     if changed {
         platform::save_persisted_settings(&app, &settings)?;
         app.emit(EVENT_SETTINGS_CHANGED, settings.clone())
-            .map_err(|err| format!("Gagal memancarkan event settings: {err}"))?;
+            .map_err(|err| format!("Failed to emit settings event: {err}"))?;
     }
     Ok(settings)
 }
@@ -364,7 +433,7 @@ fn set_silent_mode(
     if changed {
         platform::save_persisted_settings(&app, &settings)?;
         app.emit(EVENT_SETTINGS_CHANGED, settings.clone())
-            .map_err(|err| format!("Gagal memancarkan event settings: {err}"))?;
+            .map_err(|err| format!("Failed to emit settings event: {err}"))?;
     }
     Ok(settings)
 }
@@ -457,7 +526,7 @@ fn set_ui_interactive(
     if interactive {
         window
             .set_ignore_cursor_events(false)
-            .map_err(|err| format!("Gagal menonaktifkan click-through: {err}"))?;
+            .map_err(|err| format!("Failed to disable click-through: {err}"))?;
     }
     Ok(())
 }
@@ -481,19 +550,19 @@ fn touch_activity(app: AppHandle, shared: State<'_, SharedAppState>) -> Result<P
 fn execute_local_action(shared: &SharedAppState, action: actions::LocalAction) -> (String, CatSfx) {
     match action {
         actions::LocalAction::OpenUrl { display, url } => match actions::open_url(&url) {
-            Ok(()) => (format!("Meow! Membuka {display}..."), CatSfx::Mew),
+            Ok(()) => (format!("Meow! Opening {display}..."), CatSfx::Mew),
             Err(err) => (format!("Meow? {err}"), CatSfx::Purr),
         },
         actions::LocalAction::OpenApp(app_name) => match actions::open_application(&app_name) {
             Ok(resolved) => (
-                format!("Meow! Membuka {}...", resolved.display_name),
+                format!("Meow! Opening {}...", resolved.display_name),
                 CatSfx::Mew,
             ),
             Err(err) => (format!("Meow? {err}"), CatSfx::Purr),
         },
         actions::LocalAction::CloseApp(app_name) => match actions::close_application(&app_name) {
             Ok(resolved) => (
-                format!("Meow! Menutup {}...", resolved.display_name),
+                format!("Meow! Closing {}...", resolved.display_name),
                 CatSfx::Mew,
             ),
             Err(err) => (format!("Meow? {err}"), CatSfx::Purr),
@@ -512,10 +581,10 @@ fn execute_local_action(shared: &SharedAppState, action: actions::LocalAction) -
         actions::LocalAction::Suggest { input, suggestions } => {
             let message = if suggestions.is_empty() {
                 format!(
-                    "Meow? Aku belum kenal '{input}'. Coba 'buka <nama app>' atau 'buka <url>'."
+                    "Meow? I don't recognize '{input}' yet. Try 'buka <app name>' or 'buka <url>'."
                 )
             } else {
-                format!("Meow? Maksudmu: {}?", suggestions.join(" / "))
+                format!("Meow? Did you mean: {}?", suggestions.join(" / "))
             };
             (message, CatSfx::Purr)
         }
@@ -560,7 +629,7 @@ fn open_app(
     name: String,
 ) -> Result<String, String> {
     let resolved = actions::open_application(&name)?;
-    let message = format!("Meow! Membuka {}...", resolved.display_name);
+    let message = format!("Meow! Opening {}...", resolved.display_name);
     let _ = app.emit(
         EVENT_CHAT_RESPONSE,
         ChatResponsePayload {
@@ -618,9 +687,9 @@ fn dispatch_ai_prompt(
     }
 
     let thinking_msg = if vision_question.is_some() {
-        "Meow... sebentar, aku lihat layarmu dulu ya!"
+        "Meow... one second, let me check your screen first!"
     } else {
-        "Meow... sebentar, aku pikirkan dulu ya!"
+        "Meow... one second, let me think first!"
     };
     let _ = app.emit(
         EVENT_CHAT_RESPONSE,
@@ -636,7 +705,7 @@ fn dispatch_ai_prompt(
 
         if let Some(question) = vision_question {
             if !vision_enabled {
-                let msg = "Meow! Fitur Screen Vision (Level 4) masih nonaktif. Aktifkan dulu di Darkdev Settings ya!".to_string();
+                let msg = "Meow! Screen Vision (Level 4) is still disabled. Enable it first in Darkdev Settings!".to_string();
                 let _ = app.emit(
                     EVENT_CHAT_RESPONSE,
                     ChatResponsePayload {
@@ -712,6 +781,7 @@ fn dispatch_ai_prompt(
 
         let ai_result: Result<(String, bool), String> = if agent_mode {
             let ws_path = std::path::PathBuf::from(platform::default_workspace_root());
+            let _approval_session = approvals.begin_multi_step_session("main");
             agent::run_agent_turn(
                 &app,
                 &approvals,
@@ -724,11 +794,16 @@ fn dispatch_ai_prompt(
             .await
             .map(|r| (r.answer, r.used_tools > 0))
         } else {
-            ai::ask_gemini(
+            // Respect the configured provider (Gemini/OpenAI/Anthropic/Ollama/agy/Copilot/...)
+            // instead of hardcoding Gemini for avatar/desktop-pet chat.
+            ai::ask_llm(
                 &effective_prompt,
                 &history,
                 active_app.as_ref(),
                 image_b64.as_deref(),
+                None,
+                true,
+                None,
             )
             .await
             .map(|ans| (ans, false))
@@ -892,7 +967,7 @@ fn test_cat_voice(
 ) -> Result<(), String> {
     let message = text
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| "Meow! Darkdev siap membantu ngoding hari ini!".to_string());
+        .unwrap_or_else(|| "Meow! Darkdev is ready to help you code today!".to_string());
 
     let _ = app.emit(
         EVENT_CHAT_RESPONSE,
@@ -947,24 +1022,24 @@ fn set_dragging(
 fn set_ignore_cursor_events(window: WebviewWindow, ignore: bool) -> Result<(), String> {
     window
         .set_ignore_cursor_events(ignore)
-        .map_err(|err| format!("Gagal mengatur click-through: {err}"))
+        .map_err(|err| format!("Failed to configure click-through: {err}"))
 }
 
 #[tauri::command]
 fn clamp_window_to_screen(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     let Some(monitor) = window
         .current_monitor()
-        .map_err(|err| format!("Gagal membaca monitor aktif: {err}"))?
+        .map_err(|err| format!("Failed to read active monitor: {err}"))?
     else {
         return Ok(());
     };
 
     let pos = window
         .outer_position()
-        .map_err(|err| format!("Gagal membaca posisi jendela: {err}"))?;
+        .map_err(|err| format!("Failed to read window position: {err}"))?;
     let size = window
         .outer_size()
-        .map_err(|err| format!("Gagal membaca ukuran jendela: {err}"))?;
+        .map_err(|err| format!("Failed to read window size: {err}"))?;
 
     let work_area = monitor.work_area();
     let min_x = work_area.position.x;
@@ -979,7 +1054,7 @@ fn clamp_window_to_screen(app: AppHandle, window: WebviewWindow) -> Result<(), S
     if clamped_x != pos.x || clamped_y != pos.y {
         window
             .set_position(PhysicalPosition::new(clamped_x, clamped_y))
-            .map_err(|err| format!("Gagal mengatur posisi jendela: {err}"))?;
+            .map_err(|err| format!("Failed to set window position: {err}"))?;
     }
 
     platform::save_window_position(&app, &window);
@@ -1327,7 +1402,7 @@ fn set_appearance_and_proactive(
     if changed {
         platform::save_persisted_settings(&app, &settings)?;
         app.emit(EVENT_SETTINGS_CHANGED, settings.clone())
-            .map_err(|err| format!("Gagal memancarkan event settings: {err}"))?;
+            .map_err(|err| format!("Failed to emit settings event: {err}"))?;
     }
     Ok(settings)
 }
@@ -1347,7 +1422,7 @@ async fn open_studio_window(
 
     if let Some(target_root) = trimmed_path {
         if !PathBuf::from(&target_root).is_dir() {
-            return Err(format!("Folder workspace tidak ditemukan: '{target_root}'"));
+            return Err(format!("Workspace folder not found: '{target_root}'"));
         }
         if !force {
             if let Some(existing_label) = studio_windows.find_by_workspace(&target_root) {
@@ -1450,12 +1525,12 @@ fn studio_focus_window(
 ) -> Result<(), String> {
     let Some(win) = app.get_webview_window(&label) else {
         studio_windows.remove(&label);
-        return Err(format!("Window '{label}' sudah tidak aktif."));
+        return Err(format!("Window '{label}' is no longer active."));
     };
     let _ = win.unminimize();
     let _ = win.show();
     win.set_focus()
-        .map_err(|err| format!("Gagal memfokuskan window: {err}"))?;
+        .map_err(|err| format!("Failed to focus window: {err}"))?;
     studio_windows.set_last_focused(&label);
     Ok(())
 }
@@ -1559,10 +1634,10 @@ async fn terminal_ai_assist(
 ) -> Result<TerminalAiAssistResult, String> {
     let inst = instruction.trim();
     if inst.is_empty() {
-        return Err("Instruksi AI Command Assist tidak boleh kosong.".to_string());
+        return Err("AI Command Assist instruction cannot be empty.".to_string());
     }
     if inst.chars().count() > 1000 {
-        return Err("Instruksi AI Command Assist maksimal 1000 karakter.".to_string());
+        return Err("AI Command Assist instruction must be at most 1000 characters.".to_string());
     }
     let ws_root = resolve_window_workspace(&window, studio_windows.inner());
     let project_name = project_name_from_root(&ws_root);
@@ -1597,10 +1672,25 @@ async fn terminal_ai_assist(
 }
 
 #[tauri::command]
+async fn browser_probe_url(url: String) -> browser_panel::BrowserProbeResult {
+    browser_panel::probe_url(&url).await
+}
+
+#[tauri::command]
+async fn browser_start_proxy(url: String) -> Result<String, String> {
+    browser_panel::start_local_proxy(&url).await
+}
+
+#[tauri::command]
+fn browser_open_window(app: AppHandle, url: String) -> Result<(), String> {
+    browser_panel::open_in_app_window(&app, &url)
+}
+
+#[tauri::command]
 fn terminal_open_url(url: String) -> Result<(), String> {
     let trimmed = url.trim();
     if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
-        return Err("Hanya URL http:// atau https:// yang diizinkan.".to_string());
+        return Err("Only http:// or https:// URLs are allowed.".to_string());
     }
     actions::open_url(trimmed)
 }
@@ -1739,7 +1829,7 @@ async fn workspace_pick_folder(
 ) -> Result<Option<platform::AiConfig>, String> {
     let picked = tokio::task::spawn_blocking(workspace::pick_folder_dialog)
         .await
-        .map_err(|err| format!("Gagal menjalankan dialog pilih folder: {err}"))??;
+        .map_err(|err| format!("Failed to run folder picker dialog: {err}"))??;
 
     let Some(folder) = picked else {
         return Ok(None);
@@ -1852,7 +1942,7 @@ async fn workspace_git_generate_commit_message(
     let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
     let diff = tokio::task::spawn_blocking(move || workspace::git_diff_for_commit(&ws))
         .await
-        .map_err(|err| format!("Gagal membaca diff: {err}"))??;
+        .map_err(|err| format!("Failed to read diff: {err}"))??;
 
     let prompt = format!(
         "Berdasarkan git diff berikut, buatkan SATU baris pesan commit singkat bergaya Conventional Commits (contoh: 'feat: tambah fitur pencarian global' atau 'fix: perbaiki sinkronisasi settings'). Kembalikan HANYA teks pesan commit tanpa tanda kutip, tanpa backtick, dan tanpa penjelasan tambahan:\n\n{diff}"
@@ -1886,7 +1976,7 @@ async fn workspace_git_review_diff(
     let ws = PathBuf::from(resolve_window_workspace(&window, studio_windows.inner()));
     let diff = tokio::task::spawn_blocking(move || workspace::git_diff_for_commit(&ws))
         .await
-        .map_err(|err| format!("Gagal membaca diff: {err}"))??;
+        .map_err(|err| format!("Failed to read diff: {err}"))??;
 
     let prompt = format!(
         "Lakukan Pre-Push Code Review yang ringkas, tajam, dan terstruktur dalam Bahasa Indonesia terhadap git diff berikut.\nSoroti:\n1. Potensi bug atau edge case\n2. Keamanan (kebocoran API key/rahasia, validasi input, path traversal)\n3. Saran perbaikan singkat yang paling berdampak\nJika perubahan sudah bersih dan aman untuk di-push, nyatakan secara singkat.\n\n```diff\n{diff}\n```"
@@ -1910,10 +2000,10 @@ async fn studio_ai_refactor(
 ) -> Result<String, String> {
     let inst = instruction.trim();
     if inst.is_empty() {
-        return Err("Instruksi refactor tidak boleh kosong.".to_string());
+        return Err("Refactor instruction cannot be empty.".to_string());
     }
     if code.trim().is_empty() {
-        return Err("Kode yang akan direfactor kosong.".to_string());
+        return Err("Code to refactor is empty.".to_string());
     }
 
     let prompt = format!(
@@ -1944,7 +2034,7 @@ fn workspace_switch_to(
 ) -> Result<platform::AiConfig, String> {
     let expanded = platform::expand_tilde_path(&path);
     if expanded.is_empty() || !PathBuf::from(&expanded).is_dir() {
-        return Err(format!("Folder workspace tidak ditemukan: '{expanded}'"));
+        return Err(format!("Workspace folder not found: '{expanded}'"));
     }
     studio_windows.set_workspace(window.label(), expanded.clone());
     let _ = window.set_title(STUDIO_WINDOW_TITLE);
@@ -1968,7 +2058,7 @@ async fn studio_ai_chat(
 ) -> Result<String, String> {
     let trimmed = prompt.trim();
     if trimmed.is_empty() {
-        return Err("Prompt tidak boleh kosong.".to_string());
+        return Err("Prompt cannot be empty.".to_string());
     }
 
     let active_app = shared.lock().ok().and_then(|g| g.active_app());
@@ -2066,8 +2156,27 @@ async fn studio_ai_chat_stream(
 ) -> Result<String, String> {
     let trimmed = prompt.trim();
     if trimmed.is_empty() {
-        return Err("Prompt tidak boleh kosong.".to_string());
+        return Err("Prompt cannot be empty.".to_string());
     }
+
+    let provider_override = provider
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ai::LlmProvider::parse);
+    let active_provider = provider_override.unwrap_or_else(ai::LlmProvider::from_env);
+    let provider_label = match active_provider {
+        ai::LlmProvider::Antigravity => "Antigravity (agy)",
+        ai::LlmProvider::Copilot => "GitHub Copilot",
+        ai::LlmProvider::CommandCode => "Command Code",
+        ai::LlmProvider::ClaudeCode => "Claude Code",
+        ai::LlmProvider::Codex => "OpenAI Codex",
+        ai::LlmProvider::GeminiCli => "Gemini CLI",
+        ai::LlmProvider::Gemini => "Gemini",
+        ai::LlmProvider::OpenAi => "OpenAI",
+        ai::LlmProvider::Anthropic => "Anthropic",
+        ai::LlmProvider::Ollama => "Ollama",
+    };
 
     let window_label = window.label().to_string();
     let ws_root_str = resolve_window_workspace(&window, studio_windows.inner());
@@ -2099,7 +2208,7 @@ async fn studio_ai_chat_stream(
             reply
         })
         .await
-        .map_err(|err| format!("Gagal menjalankan aksi lokal: {err}"))?;
+        .map_err(|err| format!("Failed to run local action: {err}"))?;
 
         let _ = app.emit_to(
             &window_label,
@@ -2119,6 +2228,13 @@ async fn studio_ai_chat_stream(
     let ws = PathBuf::from(&ws_root_str);
     let active_app = shared.lock().ok().and_then(|g| g.active_app());
 
+    // Reflect AI work on the desktop pet/avatar for every provider (not just Antigravity hooks).
+    let _pet_guard = begin_studio_chat_pet_activity(
+        &app,
+        shared.inner(),
+        format!("{provider_label} is processing in Studio..."),
+    );
+
     // Build compacted history from persisted per-workspace Studio chat
     let persisted = platform::load_studio_chat_history(&app, &ws_root_str);
     let raw_turns: Vec<memory::ChatTurn> = persisted
@@ -2133,12 +2249,6 @@ async fn studio_ai_chat_stream(
         })
         .collect();
     let history = memory::build_compacted_history(&raw_turns, 10, 1_800, 8_000);
-
-    let provider_override = provider
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ai::LlmProvider::parse);
 
     let mentioned_ctx = workspace::build_mentioned_context(&ws, trimmed);
 
@@ -2378,7 +2488,7 @@ async fn macros_run(
     let item = items
         .into_iter()
         .find(|m| m.id == id)
-        .ok_or_else(|| format!("Macro '{id}' tidak ditemukan."))?;
+        .ok_or_else(|| format!("Macro '{id}' not found."))?;
 
     let proactive_enabled = shared
         .lock()
@@ -2392,7 +2502,7 @@ async fn macros_run(
             trigger_proactive_reaction(
                 &app,
                 shared.inner(),
-                format!("Meow! Menjalankan macro '{}' di Terminal...", item.name),
+                format!("Meow! Running macro '{}' in Terminal...", item.name),
                 CatSfx::Mew,
                 false,
             );
@@ -2401,7 +2511,7 @@ async fn macros_run(
             id: item.id,
             name: item.name,
             exit_code: 0,
-            output: format!("Perintah '{}' dikirim ke Darkdev Terminal.", item.command),
+            output: format!("Command '{}' sent to Darkdev Terminal.", item.command),
             sent_to_terminal: true,
         });
     }
@@ -2409,14 +2519,14 @@ async fn macros_run(
     let ws = PathBuf::from(cwd);
     let res = tokio::task::spawn_blocking(move || macros::execute_macro_capture(&ws, &item))
         .await
-        .map_err(|err| format!("Gagal menjalankan macro: {err}"))??;
+        .map_err(|err| format!("Failed to run macro: {err}"))??;
 
     if proactive_enabled {
         if res.exit_code == 0 {
             trigger_proactive_reaction(
                 &app,
                 shared.inner(),
-                format!("Meow! Macro '{}' selesai dengan sukses!", res.name),
+                format!("Meow! Macro '{}' completed successfully!", res.name),
                 CatSfx::Mew,
                 true,
             );
@@ -2425,7 +2535,7 @@ async fn macros_run(
                 &app,
                 shared.inner(),
                 format!(
-                    "Meow! Macro '{}' gagal (exit {}). Cek output-nya ya!",
+                    "Meow! Macro '{}' failed (exit {}). Check its output!",
                     res.name, res.exit_code
                 ),
                 CatSfx::Purr,
@@ -2490,7 +2600,7 @@ fn set_auto_check_updates(
     if changed {
         platform::save_persisted_settings(&app, &settings)?;
         app.emit(EVENT_SETTINGS_CHANGED, settings.clone())
-            .map_err(|err| format!("Gagal memancarkan event settings: {err}"))?;
+            .map_err(|err| format!("Failed to emit settings event: {err}"))?;
     }
     Ok(settings)
 }
@@ -3167,6 +3277,26 @@ fn db_run_query(
 }
 
 #[tauri::command]
+fn db_list_databases(
+    window: WebviewWindow,
+    studio_windows: tauri::State<'_, SharedStudioWindows>,
+    connection: database::DbConnection,
+) -> Result<Vec<String>, String> {
+    let root = resolve_window_workspace(&window, &studio_windows);
+    database::list_databases(Path::new(&root), &connection)
+}
+
+#[tauri::command]
+fn db_test_connection(
+    window: WebviewWindow,
+    studio_windows: tauri::State<'_, SharedStudioWindows>,
+    connection: database::DbConnection,
+) -> Result<String, String> {
+    let root = resolve_window_workspace(&window, &studio_windows);
+    database::test_connection(Path::new(&root), &connection)
+}
+
+#[tauri::command]
 async fn postman_get_workspace_data(
     app: AppHandle,
     window: WebviewWindow,
@@ -3178,7 +3308,7 @@ async fn postman_get_workspace_data(
         None => Ok(postman::unlinked_workspace_data(&ws)),
         Some(folder) => tokio::task::spawn_blocking(move || postman::scan_postman_folder(&ws, &folder))
             .await
-            .map_err(|err| format!("Gagal memindai folder Postman: {err}")),
+            .map_err(|err| format!("Failed to scan Postman folder: {err}")),
     }
 }
 
@@ -3190,10 +3320,10 @@ async fn postman_pick_and_link_folder(
 ) -> Result<Option<postman::PostmanWorkspaceData>, String> {
     let ws = resolve_window_workspace(&window, studio_windows.inner());
     let picked = tokio::task::spawn_blocking(|| {
-        workspace::pick_folder_dialog_with_prompt("Pilih Folder Postman Proyek")
+        workspace::pick_folder_dialog_with_prompt("Select Project Postman Folder")
     })
     .await
-    .map_err(|err| format!("Gagal membuka dialog folder Postman: {err}"))??;
+    .map_err(|err| format!("Failed to open Postman folder dialog: {err}"))??;
 
     let Some(folder) = picked else {
         return Ok(None);
@@ -3202,7 +3332,7 @@ async fn postman_pick_and_link_folder(
     platform::save_postman_folder(&app, &ws, &validated)?;
     let scanned = tokio::task::spawn_blocking(move || postman::scan_postman_folder(&ws, &validated))
         .await
-        .map_err(|err| format!("Gagal memindai folder Postman: {err}"))?;
+        .map_err(|err| format!("Failed to scan Postman folder: {err}"))?;
     Ok(Some(scanned))
 }
 
@@ -3218,7 +3348,7 @@ async fn postman_link_folder(
     platform::save_postman_folder(&app, &ws, &validated)?;
     tokio::task::spawn_blocking(move || postman::scan_postman_folder(&ws, &validated))
         .await
-        .map_err(|err| format!("Gagal memindai folder Postman: {err}"))
+        .map_err(|err| format!("Failed to scan Postman folder: {err}"))
 }
 
 #[tauri::command]
@@ -3268,10 +3398,10 @@ async fn postman_read_source_file(
 ) -> Result<String, String> {
     let ws = resolve_window_workspace(&window, studio_windows.inner());
     let linked = platform::load_postman_folder(&app, &ws)
-        .ok_or_else(|| "Folder Postman belum terhubung untuk proyek ini.".to_string())?;
+        .ok_or_else(|| "Postman folder is not linked for this project yet.".to_string())?;
     tokio::task::spawn_blocking(move || postman::read_postman_source_file(&linked, &source_rel_path))
         .await
-        .map_err(|err| format!("Gagal membaca file Postman: {err}"))?
+        .map_err(|err| format!("Failed to read Postman file: {err}"))?
 }
 
 #[tauri::command]
@@ -3306,18 +3436,33 @@ pub fn run() {
     let setup_clipboard = clipboard_store.clone();
     let setup_updater = updater_manager.clone();
 
+    let prompt_shortcut_id = GLOBAL_PROMPT_SHORTCUT
+        .parse::<Shortcut>()
+        .ok()
+        .map(|s| s.id());
+    let editor_shortcut_id = GLOBAL_EDITOR_SHORTCUT
+        .parse::<Shortcut>()
+        .ok()
+        .map(|s| s.id());
+
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _shortcut, event| {
-                    if event.state() == ShortcutState::Pressed {
+                .with_handler(move |app, shortcut, event| {
+                    if event.state() != ShortcutState::Pressed {
+                        return;
+                    }
+                    let pressed_id = shortcut.id();
+                    if Some(pressed_id) == prompt_shortcut_id {
                         if let Some(window) = app.get_webview_window("main") {
                             let _ = window.set_ignore_cursor_events(false);
                             let _ = window.set_focus();
                         }
                         let _ = app.emit(EVENT_TOGGLE_PROMPT, ());
+                    } else if Some(pressed_id) == editor_shortcut_id {
+                        focus_or_open_studio_editor(app);
                     }
                 })
                 .build(),
@@ -3392,7 +3537,7 @@ pub fn run() {
             {
                 // Keep the pet running even when the tray backend is unavailable.
                 eprintln!(
-                    "Peringatan: gagal membuat tray icon: {err}. Di Linux pastikan libayatana-appindicator3 terpasang dan ekstensi AppIndicator aktif (GNOME)."
+                    "Warning: failed to create tray icon: {err}. On Linux make sure libayatana-appindicator3 is installed and the AppIndicator extension is enabled (GNOME)."
                 );
             }
 
@@ -3402,11 +3547,13 @@ pub fn run() {
             let hub = server::start_local_server(handle.clone(), setup_state.clone());
             app.manage(hub);
 
-            // Register global shortcut (Cmd/Ctrl + Shift + D) for Quick Prompt
-            if let Err(err) = app.global_shortcut().register(GLOBAL_PROMPT_SHORTCUT) {
-                eprintln!(
-                    "Peringatan: gagal mendaftarkan global shortcut {GLOBAL_PROMPT_SHORTCUT}: {err}. Kemungkinan sudah dipakai aplikasi lain; gunakan tray 'Quick Prompt' atau double-click Darkdev. Di Linux, global shortcut hanya bekerja di X11."
-                );
+            // Register global shortcuts (Quick Prompt + Editor)
+            for shortcut in [GLOBAL_PROMPT_SHORTCUT, GLOBAL_EDITOR_SHORTCUT] {
+                if let Err(err) = app.global_shortcut().register(shortcut) {
+                    eprintln!(
+                        "Warning: failed to register global shortcut {shortcut}: {err}. It may already be used by another app. On Linux, global shortcuts only work under X11."
+                    );
+                }
             }
 
             if let Some(window) = app.get_webview_window("main") {
@@ -3484,6 +3631,9 @@ pub fn run() {
             terminal_kill,
             terminal_project_scripts,
             terminal_ai_assist,
+            browser_probe_url,
+            browser_start_proxy,
+            browser_open_window,
             terminal_open_url,
             workspace_get_info,
             workspace_list_tree,
@@ -3577,7 +3727,9 @@ pub fn run() {
             db_save_connection,
             db_delete_connection,
             db_list_tables,
+            db_list_databases,
             db_run_query,
+            db_test_connection,
             postman_get_workspace_data,
             postman_pick_and_link_folder,
             postman_link_folder,
@@ -3589,6 +3741,6 @@ pub fn run() {
         .run(tauri::generate_context!());
 
     if let Err(err) = result {
-        eprintln!("Error menjalankan Darkdev Assistant: {err}");
+        eprintln!("Error running Darkdev Assistant: {err}");
     }
 }

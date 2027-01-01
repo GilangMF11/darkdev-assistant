@@ -40,31 +40,31 @@ const DEFAULT_SLASH_PROMPTS: SlashPromptTemplate[] = [
     command: "/review",
     label: "/review",
     template:
-      "Lakukan code review mendalam untuk file aktif/workspace: soroti potensi bug, edge case, performa, dan saran perbaikan konkret.",
+      "Perform a thorough code review of the active file/workspace: highlight potential bugs, edge cases, performance, and concrete improvement suggestions.",
   },
   {
     command: "/test",
     label: "/test",
     template:
-      "Buatkan unit test yang komprehensif (termasuk happy path dan edge case) untuk kode pada file aktif.",
+      "Write comprehensive unit tests (including happy paths and edge cases) for the code in the active file.",
   },
   {
     command: "/explain",
     label: "/explain",
     template:
-      "Jelaskan alur kerja, arsitektur, dan tanggung jawab utama kode pada file aktif secara ringkas dan terstruktur.",
+      "Explain the workflow, architecture, and main responsibilities of the code in the active file concisely and clearly.",
   },
   {
     command: "/security",
     label: "/security",
     template:
-      "Audit keamanan kode pada file aktif: periksa validasi input, path traversal, injeksi, dan potensi kebocoran kredensial.",
+      "Security audit the active file: check input validation, path traversal, injection, and potential credential leaks.",
   },
   {
     command: "/docs",
     label: "/docs",
     template:
-      "Buatkan dokumentasi ringkas (docstring/komentar & contoh penggunaan) untuk fungsi-fungsi utama pada file aktif.",
+      "Write concise documentation (docstrings/comments and usage examples) for the main functions in the active file.",
   },
 ];
 
@@ -210,7 +210,7 @@ async function loadCommandCodeModels(forceRefresh = false): Promise<void> {
 
   if (select) {
     select.disabled = true;
-    select.innerHTML = '<option value="">Memuat daftar model...</option>';
+    select.innerHTML = '<option value="">Loading models...</option>';
   }
   if (refreshBtn) refreshBtn.disabled = true;
 
@@ -223,7 +223,7 @@ async function loadCommandCodeModels(forceRefresh = false): Promise<void> {
       modelInput.classList.toggle("hidden", models.length > 0);
     }
     if (forceRefresh) {
-      showToast(`Berhasil memuat ${models.length} model Command Code.`);
+      showToast(`Loaded ${models.length} Command Code models.`);
     }
   } catch (err) {
     // Fallback: aktifkan input manual agar pengguna tidak pernah buntu
@@ -232,7 +232,7 @@ async function loadCommandCodeModels(forceRefresh = false): Promise<void> {
     if (modelInput) {
       modelInput.classList.remove("hidden");
     }
-    showToast(`Gagal memuat model Command Code (gunakan input manual): ${String(err)}`, true);
+    showToast(`Failed to load Command Code models (use manual input): ${String(err)}`, true);
   } finally {
     loadingCommandCodeModels = false;
     if (select) select.disabled = false;
@@ -359,7 +359,7 @@ function renderAgyModelOptions(models: AgyModelInfo[], selectedId: string): void
   if (selectedId && !models.some((m) => m.id === selectedId)) {
     const customOpt = document.createElement("option");
     customOpt.value = selectedId;
-    customOpt.textContent = `${selectedId} (tersimpan)`;
+    customOpt.textContent = `${selectedId} (saved)`;
     select.appendChild(customOpt);
   }
   select.value = selectedId;
@@ -379,18 +379,18 @@ async function loadAgyModels(forceRefresh = false): Promise<void> {
 
   if (select) {
     select.disabled = true;
-    select.innerHTML = '<option value="">Memuat daftar model agy...</option>';
+    select.innerHTML = '<option value="">Loading Antigravity models...</option>';
   }
   try {
     const models = await invoke<AgyModelInfo[]>("agy_list_models");
     cachedAgyModels = models;
     renderAgyModelOptions(models, selectedId);
     if (forceRefresh) {
-      showToast(`Berhasil memuat ${models.length} model Antigravity.`);
+      showToast(`Loaded ${models.length} Antigravity models.`);
     }
   } catch (err) {
     renderAgyModelOptions(cachedAgyModels ?? [], selectedId);
-    showToast(`Gagal memuat model Antigravity: ${String(err)}`, true);
+    showToast(`Failed to load Antigravity models: ${String(err)}`, true);
   } finally {
     loadingAgyModels = false;
     if (select) select.disabled = false;
@@ -551,7 +551,7 @@ export async function loadAiProviderConfig(): Promise<void> {
     const cfg = await invoke<AiConfig>("get_ai_config");
     applyAiConfigToUi(cfg);
   } catch (err) {
-    showToast(`Gagal memuat konfigurasi AI: ${String(err)}`, true);
+    showToast(`Failed to load AI configuration: ${String(err)}`, true);
   }
 }
 
@@ -578,9 +578,9 @@ function renderErrorBubble(
     const retryBtn = document.createElement("button");
     retryBtn.type = "button";
     retryBtn.dataset.retryMsg = "1";
-    retryBtn.setAttribute("aria-label", "Coba kirim ulang pesan ini");
-    retryBtn.title = "Kirim ulang prompt ini";
-    retryBtn.textContent = "Coba Lagi";
+    retryBtn.setAttribute("aria-label", "Retry sending this message");
+    retryBtn.title = "Resend this prompt";
+    retryBtn.textContent = "Try Again";
     retryBtn.className = "btn-neutral rounded px-2 py-0.5 text-[11px]";
     actionRow.appendChild(retryBtn);
     bubble.appendChild(actionRow);
@@ -614,9 +614,9 @@ export function appendChatMessage(
     const copyBtn = document.createElement("button");
     copyBtn.type = "button";
     copyBtn.dataset.copyMsg = "1";
-    copyBtn.title = "Salin jawaban";
-    copyBtn.setAttribute("aria-label", "Salin seluruh jawaban");
-    copyBtn.textContent = "Salin";
+    copyBtn.title = "Copy answer";
+    copyBtn.setAttribute("aria-label", "Copy full answer");
+    copyBtn.textContent = "Copy";
     copyBtn.className =
       "btn-neutral float-right ml-2 mb-1 rounded px-1.5 py-0.5 text-[10px] opacity-60 transition group-hover:opacity-100";
     const body = document.createElement("div");
@@ -684,7 +684,7 @@ function expandSlashCommand(rawPrompt: string): string {
   const extra = rest.join(" ").trim();
   const match = loadSlashPrompts().find((p) => p.command.toLowerCase() === cmd);
   if (!match) return trimmed;
-  const fileNote = studioState.activeFilePath ? ` (file aktif: ${studioState.activeFilePath})` : "";
+  const fileNote = studioState.activeFilePath ? ` (active file: ${studioState.activeFilePath})` : "";
   return extra
     ? `${match.template}${fileNote}\nTambahan fokus user: ${extra}`
     : `${match.template}${fileNote}`;
@@ -720,14 +720,14 @@ export function renderSlashPromptBar(): void {
     if (isCustom) {
       const del = document.createElement("button");
       del.type = "button";
-      del.title = `Hapus prompt kustom ${item.command}`;
+      del.title = `Delete custom prompt ${item.command}`;
       del.textContent = "×";
       del.className =
         "btn-neutral rounded-r-full border-l border-slate-700 px-1.5 py-0.5 font-mono text-[10px] text-slate-400 hover:text-rose-300";
       del.addEventListener("click", () => {
         deleteCustomSlashPrompt(item.command);
         renderSlashPromptBar();
-        showToast(`Slash prompt ${item.command} dihapus.`);
+        showToast(`Removed slash prompt ${item.command}.`);
       });
       wrap.appendChild(del);
     }
@@ -738,27 +738,27 @@ export function renderSlashPromptBar(): void {
   const addBtn = document.createElement("button");
   addBtn.type = "button";
   addBtn.textContent = "+ Prompt";
-  addBtn.title = "Simpan slash command prompt kustom";
+  addBtn.title = "Save custom slash command prompt";
   addBtn.className = "btn-accent ml-auto rounded-full px-2.5 py-0.5 text-[10px]";
   addBtn.addEventListener("click", async () => {
     const cmdRaw = await openPromptModal(
-      "Tambah Slash Prompt",
-      "Masukkan nama slash command (contoh: /perf atau /sql):",
+      "Add Slash Prompt",
+      "Enter a slash command name (e.g. /perf or /sql):",
       "/custom",
       "Lanjut"
     );
     if (!cmdRaw) return;
     const cmd = cmdRaw.startsWith("/") ? cmdRaw.toLowerCase() : `/${cmdRaw.toLowerCase()}`;
     const tmpl = await openPromptModal(
-      `Template untuk ${cmd}`,
-      "Masukkan instruksi prompt yang akan digunakan:",
-      "Analisa performa dan optimasi kode pada file aktif.",
-      "Simpan Prompt"
+      `Template for ${cmd}`,
+      "Enter the prompt instructions to use:",
+      "Analyze performance and optimize code in the active file.",
+      "Save Prompt"
     );
     if (!tmpl) return;
     saveCustomSlashPrompt({ command: cmd, label: cmd, template: tmpl });
     renderSlashPromptBar();
-    showToast(`Slash prompt ${cmd} disimpan.`);
+    showToast(`Saved slash prompt ${cmd}.`);
   });
   bar.appendChild(addBtn);
 }
@@ -780,7 +780,7 @@ export async function loadStudioChatHistory(): Promise<void> {
       appendChatMessage(msg.role === "user" ? "user" : "assistant", msg.text, msg.timestamp);
     }
   } catch (err) {
-    showToast(`Gagal memuat riwayat chat: ${String(err)}`, true);
+    showToast(`Failed to load chat history: ${String(err)}`, true);
   }
 }
 
@@ -1046,7 +1046,7 @@ export async function setupChatEvents(): Promise<void> {
 
     if (saveBtn) {
       saveBtn.disabled = true;
-      saveBtn.textContent = "Menyimpan...";
+      saveBtn.textContent = "Saving...";
     }
 
     try {
@@ -1069,13 +1069,13 @@ export async function setupChatEvents(): Promise<void> {
       });
       await applyWorkspaceSwitch(saved, false);
       applyAiConfigToUi(saved);
-      showToast(`Konfigurasi AI & Settings disinkronkan (${saved.llmProvider})`);
+      showToast(`AI configuration & settings synced (${saved.llmProvider})`);
     } catch (err) {
       showToast(String(err), true);
     } finally {
       if (saveBtn) {
         saveBtn.disabled = false;
-        saveBtn.textContent = "Simpan";
+        saveBtn.textContent = "Save";
       }
     }
   });
@@ -1194,7 +1194,7 @@ export async function setupChatEvents(): Promise<void> {
         const note = document.createElement("div");
         note.dataset.stoppedNote = "1";
         note.className = "mt-2 border-t border-slate-800 pt-1.5 text-[11px] text-slate-400";
-        note.textContent = "Respon dihentikan oleh pengguna.";
+        note.textContent = "Response stopped by user.";
         bubble.appendChild(note);
       }
       activeStreams.delete(streamId);
@@ -1209,7 +1209,7 @@ export async function setupChatEvents(): Promise<void> {
   chatStopBtn?.addEventListener("click", async () => {
     if (!activeNonAgentStreamId) return;
     chatStopBtn.disabled = true;
-    chatStopBtn.textContent = "Menghentikan...";
+    chatStopBtn.textContent = "Stopping...";
     try {
       await invoke<boolean>("studio_ai_chat_cancel", { streamId: activeNonAgentStreamId });
     } catch (err) {
@@ -1231,8 +1231,8 @@ export async function setupChatEvents(): Promise<void> {
       activeAgentStepCount += 1;
       if (entry.status === "ok" || entry.status === "running") activeAgentOkCount += 1;
       else activeAgentIssueCount += 1;
-      const issueNote = activeAgentIssueCount > 0 ? ` · ${activeAgentIssueCount} gagal/ditolak` : "";
-      activeAgentStepsSummary.textContent = `Langkah Agent (${activeAgentStepCount} tool · ${activeAgentOkCount} ok${issueNote})`;
+      const issueNote = activeAgentIssueCount > 0 ? ` · ${activeAgentIssueCount} failed/denied` : "";
+      activeAgentStepsSummary.textContent = `Agent Steps (${activeAgentStepCount} tool · ${activeAgentOkCount} ok${issueNote})`;
       const badgeCls =
         entry.status === "ok"
           ? "text-emerald-300"
@@ -1244,7 +1244,7 @@ export async function setupChatEvents(): Promise<void> {
       // ponytail: nested native <details> per tool step for zero-JS expandable output preview
       const stepEl = document.createElement("details");
       stepEl.className = "rounded bg-slate-950/50 px-1.5 py-0.5 font-mono text-[10px]";
-      stepEl.innerHTML = `<summary class="flex cursor-pointer list-none items-center gap-1.5 truncate"><span class="${badgeCls} uppercase">[${escapeHtml(entry.status)}]</span> <span class="text-cyan-300">${escapeHtml(entry.tool)}</span> <span class="truncate text-slate-400">${escapeHtml(entry.argsSummary)}</span></summary><pre class="mt-1 max-h-28 overflow-auto whitespace-pre-wrap border-t border-slate-800/80 pt-1 text-[10px] text-slate-300">${escapeHtml(entry.outputPreview || "(tanpa output)")}</pre>`;
+      stepEl.innerHTML = `<summary class="flex cursor-pointer list-none items-center gap-1.5 truncate"><span class="${badgeCls} uppercase">[${escapeHtml(entry.status)}]</span> <span class="text-cyan-300">${escapeHtml(entry.tool)}</span> <span class="truncate text-slate-400">${escapeHtml(entry.argsSummary)}</span></summary><pre class="mt-1 max-h-28 overflow-auto whitespace-pre-wrap border-t border-slate-800/80 pt-1 text-[10px] text-slate-300">${escapeHtml(entry.outputPreview || "(no output)")}</pre>`;
       activeAgentStepsList.appendChild(stepEl);
       const container = document.getElementById("chat-messages");
       if (container) container.scrollTop = container.scrollHeight;
@@ -1254,11 +1254,11 @@ export async function setupChatEvents(): Promise<void> {
   agentStopBtn?.addEventListener("click", async () => {
     if (agentStopBtn instanceof HTMLButtonElement) {
       agentStopBtn.disabled = true;
-      agentStopBtn.textContent = "Menghentikan...";
+      agentStopBtn.textContent = "Stopping...";
     }
     try {
       await invoke("agent_cancel");
-      showToast("Permintaan stop dikirim ke Agent.");
+      showToast("Stop request sent to Agent.");
     } catch (err) {
       if (agentStopBtn instanceof HTMLButtonElement) {
         agentStopBtn.disabled = false;
@@ -1270,15 +1270,15 @@ export async function setupChatEvents(): Promise<void> {
 
   document.getElementById("clear-chat-btn")?.addEventListener("click", async () => {
     const ok = await openConfirmModal(
-      "Hapus Riwayat Chat",
-      "Bersihkan seluruh riwayat chat AI untuk workspace ini?",
-      "Hapus"
+      "Clear Chat History",
+      "Clear the entire AI chat history for this workspace?",
+      "Clear"
     );
     if (!ok) return;
     try {
       await invoke("studio_chat_clear");
       await loadStudioChatHistory();
-      showToast("Riwayat chat workspace dibersihkan.");
+      showToast("Workspace chat history cleared.");
     } catch (err) {
       showToast(String(err), true);
     }
@@ -1291,7 +1291,7 @@ export async function setupChatEvents(): Promise<void> {
     await invoke("agent_clear_logs");
     studioState.agentLogs = [];
     renderAgentLogs();
-    showToast("Agent Log dibersihkan.");
+    showToast("Agent Log cleared.");
   });
 
   const executeChatPrompt = async (rawPrompt: string): Promise<void> => {
@@ -1311,7 +1311,7 @@ export async function setupChatEvents(): Promise<void> {
     const streamId = `s-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const bubble = appendChatMessage(
       "assistant",
-      useAgent ? "Agent sedang menganalisis & menjalankan tools..." : "Menunggu respon...",
+      useAgent ? "Agent is analyzing & running tools..." : "Waiting for response...",
       undefined,
       trimmedRaw
     );
@@ -1362,12 +1362,12 @@ export async function setupChatEvents(): Promise<void> {
       if (liveStatusBox && liveStatusText) {
         liveStatusText.textContent =
           provider === "antigravity"
-            ? "Antigravity Agent (agy) memulai sesi..."
+            ? "Antigravity Agent (agy) starting session..."
             : provider === "copilot"
-              ? "GitHub Copilot Agent (copilot) memulai sesi..."
+              ? "GitHub Copilot Agent (copilot) starting session..."
               : provider === "commandcode"
-                ? "Command Code Agent memulai sesi..."
-                : "Native Agent sedang menganalisis...";
+                ? "Command Code Agent starting session..."
+                : "Native Agent is analyzing...";
         liveStatusBox.classList.remove("hidden");
         liveStatusBox.classList.add("flex");
       }
@@ -1428,7 +1428,7 @@ export async function setupChatEvents(): Promise<void> {
       if (chatSendBtn) {
         chatSendBtn.classList.remove("hidden");
         chatSendBtn.disabled = false;
-        chatSendBtn.textContent = "Kirim";
+        chatSendBtn.textContent = "Send";
       }
       if (lastStreamWasCancelled && chatInput instanceof HTMLTextAreaElement) {
         chatInput.focus();
@@ -1461,16 +1461,16 @@ export async function setupChatEvents(): Promise<void> {
       if (!codeText) return;
       try {
         await navigator.clipboard.writeText(codeText);
-        copyCodeBtn.textContent = "Tersalin";
-        copyCodeBtn.setAttribute("aria-label", "Kode tersalin");
+        copyCodeBtn.textContent = "Copied";
+        copyCodeBtn.setAttribute("aria-label", "Code copied");
         copyCodeBtn.classList.add("text-emerald-300", "border-emerald-500/40");
         window.setTimeout(() => {
-          copyCodeBtn.textContent = "Salin Kode";
-          copyCodeBtn.setAttribute("aria-label", "Salin potongan kode");
+          copyCodeBtn.textContent = "Copy Code";
+          copyCodeBtn.setAttribute("aria-label", "Copy code block");
           copyCodeBtn.classList.remove("text-emerald-300", "border-emerald-500/40");
         }, 1500);
       } catch {
-        showToast("Gagal menyalin potongan kode ke clipboard.", true);
+        showToast("Failed to copy code block to clipboard.", true);
       }
       return;
     }
@@ -1482,12 +1482,12 @@ export async function setupChatEvents(): Promise<void> {
     if (!raw) return;
     try {
       await navigator.clipboard.writeText(raw);
-      btn.textContent = "Tersalin";
+      btn.textContent = "Copied";
       window.setTimeout(() => {
-        btn.textContent = "Salin";
+        btn.textContent = "Copy";
       }, 1400);
     } catch {
-      showToast("Gagal menyalin ke clipboard.", true);
+      showToast("Failed to copy to clipboard.", true);
     }
   });
 

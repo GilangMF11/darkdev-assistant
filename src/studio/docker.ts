@@ -59,15 +59,16 @@ function renderDockerPanel(): void {
   }
 
   const runningCount = status.containers.filter((c) => c.state === "running").length;
+  const dockerReady = status.dockerAvailable && status.daemonRunning;
   if (countEl) {
     const total = status.containers.length;
-    countEl.textContent = `${runningCount}/${total} running`;
+    countEl.textContent = dockerReady ? `${runningCount}/${total} running` : "Docker offline";
   }
 
   if (composeBar && composeLabel) {
-    const hasCompose = Boolean(status.composeFile);
-    composeBar.classList.toggle("hidden", !hasCompose);
-    composeBar.classList.toggle("flex", hasCompose);
+    const canCompose = Boolean(status.composeFile) && dockerReady;
+    composeBar.classList.toggle("hidden", !canCompose);
+    composeBar.classList.toggle("flex", canCompose);
     if (status.composeFile) composeLabel.textContent = status.composeFile;
   }
 
@@ -81,7 +82,11 @@ function renderDockerPanel(): void {
   }
 
   if (!status.dockerAvailable || !status.daemonRunning) {
-    listEl.innerHTML = "";
+    listEl.innerHTML = `<div class="rounded-lg border border-white/[0.08] bg-[#141415] p-4 text-xs leading-relaxed text-[#85858b]">${
+      status.dockerAvailable
+        ? "Docker daemon is not running. Start Docker Desktop or Colima, then click Refresh."
+        : "Docker CLI is not available yet. Install Docker Desktop or Colima, then click Refresh."
+    }</div>`;
     return;
   }
 

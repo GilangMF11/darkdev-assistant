@@ -82,6 +82,54 @@ function clampPetScale(scale: number | undefined): number {
   return Math.max(MIN_PET_SCALE, Math.min(MAX_PET_SCALE, n));
 }
 
+function syncAvatarOverlayLayout(): void {
+  const canvas = document.getElementById("darkdev-canvas");
+  if (!(canvas instanceof HTMLCanvasElement)) return;
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+  const winW = window.innerWidth;
+  const winH = window.innerHeight;
+
+  // Speech bubble hugs the space just above the avatar's head
+  const bubble = document.getElementById("speech-bubble");
+  if (bubble) {
+    const bubbleBottomY = Math.max(4, rect.top + rect.height * 0.24 - 6);
+    bubble.style.top = "auto";
+    bubble.style.bottom = `${Math.max(4, winH - bubbleBottomY)}px`;
+  }
+
+  // Squad running-role HUD sits near the avatar's upper-right shoulder
+  const squadBadge = document.getElementById("squad-status-badge");
+  if (squadBadge) {
+    squadBadge.style.top = `${Math.max(4, rect.top + rect.height * 0.16)}px`;
+    squadBadge.style.right = `${Math.max(6, winW - rect.right + 24)}px`;
+  }
+
+  const focusBadge = document.getElementById("focus-badge");
+  if (focusBadge) {
+    focusBadge.style.top = `${Math.max(4, rect.top + rect.height * 0.16)}px`;
+    focusBadge.style.left = `${Math.max(6, rect.left - 24)}px`;
+  }
+
+  // Quick prompt + activity readout hug the bottom of the avatar
+  const promptForm = document.getElementById("quick-prompt-form");
+  if (promptForm) {
+    const formH = promptForm.offsetHeight || 42;
+    const idealTop = rect.top + rect.height * 0.86 + 6;
+    const top = Math.min(Math.max(4, winH - formH - 4), Math.max(4, idealTop));
+    promptForm.style.top = `${top}px`;
+    promptForm.style.bottom = "auto";
+  }
+  const activity = document.getElementById("activity-pill");
+  if (activity) {
+    const pillH = activity.offsetHeight || 24;
+    const idealTop = rect.top + rect.height * 0.86 + 6;
+    const top = Math.min(Math.max(4, winH - pillH - 4), Math.max(4, idealTop));
+    activity.style.top = `${top}px`;
+    activity.style.bottom = "auto";
+  }
+}
+
 function setupCanvas(
   canvas: HTMLCanvasElement,
   scalePct = 100,
@@ -248,7 +296,7 @@ function setupQuickPrompt(): {
         await invoke("start_voice_capture");
         setRecordingVisual(true);
       } catch (err) {
-        console.error("Gagal memulai rekaman mic:", err);
+        console.error("Failed to start mic recording:", err);
       }
     });
 
@@ -283,6 +331,7 @@ function setupQuickPrompt(): {
     isPromptOpen = true;
     form.classList.remove("hidden");
     syncUiInteractive();
+    syncAvatarOverlayLayout();
     if (input instanceof HTMLInputElement) {
       input.focus();
       input.select();
@@ -312,7 +361,7 @@ function setupQuickPrompt(): {
     try {
       await invoke("send_user_prompt", { text });
     } catch (err) {
-      console.error("Gagal mengirim prompt:", err);
+      console.error("Failed to send prompt:", err);
     }
   });
 
@@ -383,7 +432,7 @@ function setupSettingsPanel(): {
     try {
       await invoke("open_accessibility_settings");
     } catch (err) {
-      console.error("Gagal membuka System Settings Accessibility:", err);
+      console.error("Failed to open System Settings Accessibility:", err);
     }
   });
 
@@ -391,7 +440,7 @@ function setupSettingsPanel(): {
     try {
       await invoke("open_screen_recording_settings");
     } catch (err) {
-      console.error("Gagal membuka System Settings Screen Recording:", err);
+      console.error("Failed to open System Settings Screen Recording:", err);
     }
   });
 
@@ -449,7 +498,7 @@ function setupSettingsPanel(): {
         agentModeToggle.checked = Boolean(petSettings.agentMode);
       }
     } catch (err) {
-      console.error("Gagal memuat konfigurasi AI:", err);
+      console.error("Failed to load AI configuration:", err);
     }
 
     await refreshPermissionStatus();
@@ -530,7 +579,7 @@ function setupSettingsPanel(): {
       }
       closeSettings();
     } catch (err) {
-      console.error("Gagal menyimpan konfigurasi AI:", err);
+      console.error("Failed to save AI configuration:", err);
     }
   });
 
@@ -612,7 +661,7 @@ function setupApprovalPanel(
         syncUiInteractive();
       }
     } catch (err) {
-      console.error("Gagal menghentikan agent:", err);
+      console.error("Failed to stop agent:", err);
     }
   });
 
@@ -663,7 +712,7 @@ function setupApprovalPanel(
         allowAllSession,
       });
     } catch (err) {
-      console.error("Gagal mengirim respon approval agent:", err);
+      console.error("Failed to send agent approval response:", err);
     }
   };
 
@@ -786,7 +835,7 @@ function setupFocusPanel(): {
       });
       updateStatus(await invoke<FocusStatus>("focus_get_status"));
     } catch (err) {
-      console.error("Gagal memuat konfigurasi fokus:", err);
+      console.error("Failed to load focus configuration:", err);
     }
 
     isFocusOpen = true;
@@ -1032,35 +1081,43 @@ function setupContextMenu(
 async function bootstrap(): Promise<void> {
   const canvas = document.getElementById("darkdev-canvas");
   if (!(canvas instanceof HTMLCanvasElement)) {
-    throw new Error("Element #darkdev-canvas tidak ditemukan.");
+    throw new Error("Element #darkdev-canvas not found.");
   }
 
   let appliedScale = clampPetScale(currentSettings.petScale);
   const initialCtx = setupCanvas(canvas, appliedScale);
   if (!initialCtx) {
-    throw new Error("Gagal membuat CanvasRenderingContext2D.");
+    throw new Error("Failed to create CanvasRenderingContext2D.");
   }
   let ctx: CanvasRenderingContext2D = initialCtx;
 
   const syncCanvasScale = (force = false) => {
     const nextScale = clampPetScale(currentSettings.petScale);
-    if (!force && nextScale === appliedScale) return;
+    if (!force && nextScale === appliedScale) {
+      syncAvatarOverlayLayout();
+      return;
+    }
     appliedScale = nextScale;
     const updated = setupCanvas(canvas, appliedScale);
     if (updated) {
       ctx = updated;
     }
+    syncAvatarOverlayLayout();
   };
+
+  syncAvatarOverlayLayout();
 
   // Re-sync Retina / multi-monitor DPI scaling when moving across displays
   let lastDpr = window.devicePixelRatio || 1;
   window.addEventListener("resize", () => {
+    syncAvatarOverlayLayout();
     const nextDpr = window.devicePixelRatio || 1;
     if (nextDpr !== lastDpr) {
       lastDpr = nextDpr;
       syncCanvasScale(true);
     }
   });
+  window.addEventListener("focus", () => syncAvatarOverlayLayout());
 
   const animator = new SpriteAnimator();
   await animator.preload();
@@ -1097,7 +1154,7 @@ async function bootstrap(): Promise<void> {
     syncCanvasScale();
     updateMenuUI();
   } catch (err) {
-    console.warn("Gagal sinkronisasi state awal:", err);
+    console.warn("Failed to sync initial state:", err);
   }
 
   // Subscribe to backend events
@@ -1166,7 +1223,7 @@ async function bootstrap(): Promise<void> {
   try {
     updateFocusStatus(await invoke<FocusStatus>("focus_get_status"));
   } catch (err) {
-    console.warn("Gagal memuat status fokus awal:", err);
+    console.warn("Failed to load initial focus status:", err);
   }
 
   await listen(EVENT_TOGGLE_PROMPT, () => {

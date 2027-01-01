@@ -207,7 +207,7 @@ pub fn setup_tray(
                             let _ = toggle_silent_hours.set_checked(status.silent_hours_enabled);
                         }
                         Err(err) => {
-                            eprintln!("Gagal menyimpan Silent Hours: {err}");
+                            eprintln!("Failed to save Silent Hours: {err}");
                             let actual = focus_manager.config().silent_hours.enabled;
                             let _ = toggle_silent_hours.set_checked(actual);
                         }
@@ -215,12 +215,12 @@ pub fn setup_tray(
                 }
                 ID_SNOOZE_SILENT_HOURS => {
                     if let Err(err) = focus::snooze(app, &shared_state, &focus_manager, 60) {
-                        eprintln!("Gagal snooze Silent Hours: {err}");
+                        eprintln!("Failed to snooze Silent Hours: {err}");
                     }
                 }
                 ID_SKIP_SILENT_HOURS => {
                     if let Err(err) = focus::skip_tonight(app, &shared_state, &focus_manager) {
-                        eprintln!("Gagal skip Silent Hours: {err}");
+                        eprintln!("Failed to skip Silent Hours: {err}");
                     }
                 }
                 ID_OPEN_PROMPT => {
@@ -234,7 +234,7 @@ pub fn setup_tray(
                     let app_clone = app.clone();
                     tauri::async_runtime::spawn(async move {
                         if let Err(err) = crate::open_studio_window_internal(&app_clone) {
-                            eprintln!("Gagal membuka Darkdev Studio: {err}");
+                            eprintln!("Failed to open Darkdev Studio: {err}");
                         }
                     });
                 }
@@ -268,7 +268,7 @@ pub fn setup_tray(
                     let state_clone = shared_state.clone();
                     tauri::async_runtime::spawn(async move {
                         if let Err(err) = crate::open_studio_window_internal(&app_clone) {
-                            eprintln!("Gagal membuka Darkdev Studio untuk pembaruan: {err}");
+                            eprintln!("Failed to open Darkdev Studio for update: {err}");
                             return;
                         }
                         if !was_open {

@@ -6,6 +6,53 @@ Format mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id-ID/1.1
 
 ---
 
+## [0.1.10] - 2027-01-01
+
+### Ditambahkan
+- **Database Manager Lanjutan (Semua Database, Edit/Hapus, Test Connection, & Input Terstruktur)** (`src-tauri/src/database.rs`, `src-tauri/src/lib.rs`, `src/studio/database.ts`, `src/studio.html`, `src/types.ts`):
+  - Form koneksi terstruktur per engine: **SQLite** cukup path file; **PostgreSQL/MySQL/Redis** memakai field **Host, Port, Database/Kindeks, Username, Password** dengan default port otomatis (koneksi URL lama tetap kompatibel).
+  - Tombol **Edit**, **Delete** (dengan konfirmasi; entri SQLite auto-discovered diabaikan lewat `.darkdev/databases.ignored.json` tanpa menghapus file), dan **Test Connection** (`db_test_connection`) yang mengeksekusi koneksi nyata.
+  - Tree **semua database proyek** di sidebar (koneksi tersimpan + SQLite auto-discovery) yang bisa di-expand ke tabel/keys dengan filter database/tabel; klik tabel langsung preview.
+  - Pemilih **Database di server** (`db_list_databases`) untuk PostgreSQL/MySQL/Redis agar bisa berpindah database tanpa membuat koneksi baru.
+  - **Explain Query** & **Generate SQL** kini berjalan inline di panel Database (tidak mengalihkan ke tab AI Workspace Chat); hasil Generate SQL otomatis dimasukkan ke editor query.
+- **In-app Browser Lebih Andal** (`src-tauri/src/browser_panel.rs`, `src-tauri/src/lib.rs`, `src/studio/browserPanel.ts`, `src/studio.html`):
+  - Probe URL (`browser_probe_url`) mendeteksi server tidak reachable, `X-Frame-Options`, dan `CSP frame-ancestors`.
+  - Local reverse proxy (`browser_start_proxy`) untuk dev server `localhost`/`127.0.0.1` yang memblokir iframe (strip header pemblokir + rewrite redirect).
+  - Fallback **App Window** (`browser_open_window`) membuka URL di jendela webview Tauri native (tidak terkena aturan iframe).
+- **Shortcut Global Editor** (`src-tauri/src/lib.rs`, `src-tauri/src/state.rs`, `src/studio.ts`, `src/studio/terminal.ts`, `src/studio.html`, `src/types.ts`):
+  - Global OS shortcut **`Cmd/Ctrl + Shift + E`** (plus alias `Cmd/Ctrl + 1`) untuk membuka/fokus window Darkdev Studio dan langsung menuju tab **Editor**.
+- **Drag & Drop File Explorer ke Design Canvas** (`src/studio/canvas.ts`, `src/studio/workspace.ts`, `src/studio/state.ts`, `src/studio.html`):
+  - File `.html`/`.htm`/`.svg` di sidebar Explorer bisa di-drag ke tab/panel Design Canvas untuk langsung dipratinjau; item non-preview ditolak dengan toast.
+- **Dropdown Status Cepat di Card Kanban** (`src/studio/kanban.ts`):
+  - Setiap card punya dropdown **Status** (Backlog/In Progress/Review/Done) selain drag & drop antar kolom.
+- **CLI Resolver Lintas Platform** (`src-tauri/src/database.rs`, `src-tauri/src/docker.rs`):
+  - Deteksi binary `psql`, `mysql`, `redis-cli`, `sqlite3`, dan `docker` dari lokasi GUI yang PATH-nya tidak lengkap (Homebrew, keg-only `libpq`/`postgresql@*`, Postgres.app, Docker Desktop, lokasi Windows) plus override env `DARKDEV_PSQL_BIN`, `DARKDEV_MYSQL_BIN`, `DARKDEV_REDIS_CLI_BIN`, `DARKDEV_SQLITE3_BIN`, `DARKDEV_DOCKER_BIN`.
+
+### Diperbaiki
+- **Drag & Drop Kanban Tidak Memindahkan Progres** (`src/studio/kanban.ts`, `src/studio.html`):
+  - Card kini punya `-webkit-user-drag: element` + `user-select: none` dan payload MIME khusus (`application/x-darkdev-kanban-card`) dengan fallback ID yang valid, sehingga drop antar kolom/card berjalan di WKWebView.
+- **SSH Connect Gagal `invalid args 'input'`** (`src/studio/terminal.ts`):
+  - `openTerminalAndRunCommand()` mengirim argumen `input` (bukan `data`) ke `terminal_write`; memperbaiki tombol Connect SSH, Docker Logs/Shell, dan perintah dari AI Chat.
+- **Status Login GitHub Copilot CLI Selalu "Not logged in"** (`src-tauri/src/ai.rs`):
+  - Parser `~/.copilot/config.json` kini mendukung JSONC (komentar `//` / `/* */`) dan key camelCase (`loggedInUsers`, `lastLoggedInUser`) maupun snake_case.
+- **Audit Provider AI & Reaksi Avatar** (`src-tauri/src/lib.rs`, `src/studio/chat.ts`, `src/studio/database.ts`, `src/studio/orchestrator.ts`):
+  - Chat avatar kini memakai provider yang aktif (bukan hardcoded Gemini), approval Agent dipatok ke window `main`, dan request AI Studio/Orchestrator memancarkan state `Working` + activity ke avatar untuk semua provider (bukan hanya Antigravity).
+  - Request AI pada Orchestrator worker memakai argumen `studio_ai_chat` yang benar (`includeWorkspaceContext`, `provider`).
+- **Multi Orchestrator Worktree** (`src-tauri/src/orchestrator.rs`):
+  - Validasi workspace Git, re-attach branch `darkdev/<slug>` lama saat recreate, pengembalian HEAD asli, serta validasi path saat Remove (menolak worktree utama).
+- **Docker Engine Aman Saat Docker Belum Terpasang** (`src-tauri/src/docker.rs`, `src/studio/docker.ts`):
+  - Status offline yang jelas (banner + list + badge footer), bar Compose disembunyikan saat Docker/daemon tidak siap, dan resolusi binary `docker` di luar PATH GUI.
+- **Sidebar Visibility Checkbox Tidak Berpengaruh** (`src/studio.html`):
+  - Menambahkan `.studio-tab.hidden { display: none; }` yang mengalahkan `display: inline-flex` custom sehingga widget sidebar benar-benar menyembunyikan tab.
+- **Editor Tertutup Saat Ganti Folder / Workspace Switch** (`src/studio/workspace.ts`, `src/studio/editor.ts`):
+  - Sesuaikan sesi tab editor per workspace: tab + file aktif disimpan dan di-restore saat kembali ke workspace lama; file yang relatifnya ada di folder baru otomatis dibuka ulang dari disk; state polling realtime di-reset.
+- **Layout Overlay Avatar Terlalu Jauh dari Karakter** (`src/main.ts`):
+  - Speech bubble, quick prompt, activity pill, badge Squad (`Senior PM` dsb.), dan badge Silent Hours kini di-anchor relatif terhadap bounding box canvas avatar (bukan tepi window) dan dihitung ulang saat resize/fokus/perubahan skala.
+- **Seluruh Alert/Pesan UI ke Bahasa Inggris** (`src/studio/*`, `src/main.ts`, `src/petPhysics.ts`, `src/markdownPreview.ts`, `src/index.html`, `src/studio.html`, `src-tauri/src/*`):
+  - Toast, modal, status, label dinamis, dan error backend diterjemahkan ke bahasa Inggris standar; keyword perintah suara Indonesia dan prompt internal AI tetap dipertahankan.
+
+---
+
 ## [0.1.9] - 2027-01-01
 
 ### Ditambahkan

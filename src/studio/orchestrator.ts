@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { renderMarkdownToHtml } from "../markdownPreview";
 import { StudioWindowInfo, WorktreeInfo } from "../types";
-import { escapeHtml, showToast } from "./state";
+import { escapeHtml, showToast, studioState } from "./state";
 
 interface ParallelWorkerRun {
   id: string;
@@ -154,6 +154,12 @@ function renderWorkerRuns(): void {
   }
 }
 
+function activeProviderValue(): string | null {
+  const select = document.getElementById("llm-provider-select") as HTMLSelectElement | null;
+  const value = select?.value?.trim();
+  return value || studioState.aiConfig?.llmProvider || null;
+}
+
 async function launchParallelWorker(title: string, prompt: string): Promise<void> {
   const id = `worker-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const startedAt = new Date().toLocaleTimeString("en-US", {
@@ -177,9 +183,9 @@ async function launchParallelWorker(title: string, prompt: string): Promise<void
   try {
     const reply = await invoke<string>("studio_ai_chat", {
       prompt,
+      includeWorkspaceContext: true,
       activeFilePath: null,
-      activeFileContent: null,
-      useAgentMode: false,
+      provider: activeProviderValue(),
     });
     run.status = "done";
     run.output = reply || "(Empty response)";

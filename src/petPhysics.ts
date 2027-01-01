@@ -70,7 +70,7 @@ export function attachPetPhysics({
       await invoke("set_dragging", { dragging: false });
       await invoke("clamp_window_to_screen");
     } catch (err) {
-      console.error("Gagal menyelesaikan drag:", err);
+      console.error("Failed to finish drag:", err);
     }
   };
 
@@ -99,13 +99,13 @@ export function attachPetPhysics({
 
     // Fire-and-forget state update so OS native startDragging() runs immediately on the active gesture
     void invoke("set_dragging", { dragging: true }).catch((err) => {
-      console.error("Gagal mengubah status drag:", err);
+      console.error("Failed to change drag state:", err);
     });
 
     void appWindow
       .startDragging()
       .catch((err) => {
-        console.error("Gagal memulai drag jendela:", err);
+        console.error("Failed to start window drag:", err);
       })
       .finally(() => {
         void endDrag();

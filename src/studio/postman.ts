@@ -235,7 +235,7 @@ function renderRequestRow(req: PostmanRequestItem): string {
         type="checkbox"
         data-postman-check-req="${escapeHtml(req.id)}"
         ${checked ? "checked" : ""}
-        aria-label="Pilih endpoint ${escapeHtml(req.name)}"
+        aria-label="Select endpoint ${escapeHtml(req.name)}"
         class="h-3.5 w-3.5 shrink-0 cursor-pointer accent-cyan-400"
       />
       <button
@@ -273,7 +273,7 @@ function renderFolderNode(
           data-postman-check-folder="${escapeHtml(nodeKey)}"
           data-postman-tri="${tri}"
           ${tri === "all" ? "checked" : ""}
-          aria-label="Pilih semua endpoint di folder ${escapeHtml(node.name)}"
+          aria-label="Select all endpoints in folder ${escapeHtml(node.name)}"
           class="h-3.5 w-3.5 shrink-0 cursor-pointer accent-cyan-400"
         />
         <span class="truncate">${escapeHtml(node.name)}</span>
@@ -328,7 +328,7 @@ function renderBatchBar(): void {
   const visible = activeSubTab === "collections" && count > 0;
   bar.classList.toggle("hidden", !visible);
   if (visible) {
-    countEl.textContent = `${count} endpoint dipilih`;
+    countEl.textContent = `${count} endpoints selected`;
     if (envCb) {
       envCb.checked = includeEnvInBatch;
       envCb.disabled = !activeEnvRelPath;
@@ -369,8 +369,8 @@ function renderTree(): void {
     if (filtered.length === 0) {
       treeEl.innerHTML = `<p class="p-2 text-[11px] text-slate-500">${
         searchQuery || activeMethodFilter !== "ALL"
-          ? "Tidak ada endpoint yang cocok dengan filter."
-          : "Tidak ada koleksi Postman."
+          ? "No endpoints match the filter."
+          : "No Postman collections."
       }</p>`;
       return;
     }
@@ -398,7 +398,7 @@ function renderTree(): void {
                   data-postman-check-col="${escapeHtml(col.sourceRelPath)}"
                   data-postman-tri="${tri}"
                   ${tri === "all" ? "checked" : ""}
-                  aria-label="Pilih semua endpoint di koleksi ${escapeHtml(col.name)}"
+                  aria-label="Select all endpoints in collection ${escapeHtml(col.name)}"
                   class="h-3.5 w-3.5 shrink-0 cursor-pointer accent-cyan-400"
                 />
                 <span class="truncate">${escapeHtml(col.name)}</span>
@@ -406,13 +406,13 @@ function renderTree(): void {
               <button
                 type="button"
                 data-postman-col-path="${escapeHtml(col.sourceRelPath)}"
-                title="Pilih ringkasan koleksi untuk dilampirkan ke AI"
+                title="Select collection summary to attach to AI"
                 class="shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] font-normal ${colBtnCls}"
               >
                 ${col.requestCount} ep
               </button>
             </summary>
-            <div class="mt-1 space-y-0.5">${itemsHtml || '<p class="px-2 py-1 text-[11px] text-slate-500">Koleksi kosong.</p>'}</div>
+            <div class="mt-1 space-y-0.5">${itemsHtml || '<p class="px-2 py-1 text-[11px] text-slate-500">Collection is empty.</p>'}</div>
           </details>
         `;
       })
@@ -422,7 +422,7 @@ function renderTree(): void {
     const filtered = filterPostmanEnvironments(currentData.environments, searchQuery);
     if (filtered.length === 0) {
       treeEl.innerHTML = `<p class="p-2 text-[11px] text-slate-500">${
-        searchQuery ? "Tidak ada environment yang cocok dengan filter." : "Tidak ada file environment Postman."
+        searchQuery ? "No environments match the filter." : "No Postman environment files."
       }</p>`;
       return;
     }
@@ -464,7 +464,7 @@ function renderInspector(): void {
           summaryLines.push(
             `<li class="flex items-center gap-2 border-t border-white/[0.06] px-2.5 py-1.5 text-[11px]">
               <span class="w-11 shrink-0 rounded border px-1 py-0.5 text-center font-mono text-[9px] font-semibold ${methodBadgeClass(r.method)}">${escapeHtml(r.method)}</span>
-              <span class="min-w-0 flex-1 truncate font-mono text-slate-200">${escapeHtml(r.url || "(URL kosong)")}</span>
+              <span class="min-w-0 flex-1 truncate font-mono text-slate-200">${escapeHtml(r.url || "(empty URL)")}</span>
               <span class="shrink-0 text-slate-400">${escapeHtml(prefix ? `${prefix} / ${r.name}` : r.name)}</span>
             </li>`
           );
@@ -481,10 +481,10 @@ function renderInspector(): void {
           <div class="space-y-4">
             <div class="space-y-1">
               <h3 class="text-sm font-semibold text-slate-100">${escapeHtml(col.name)}</h3>
-              <p class="font-mono text-[11px] text-slate-400">${escapeHtml(col.sourceRelPath)} • ${col.requestCount} endpoint (siap dilampirkan ke AI dengan redaksi otomatis)</p>
+              <p class="font-mono text-[11px] text-slate-400">${escapeHtml(col.sourceRelPath)} • ${col.requestCount} endpoints (ready to attach to AI with automatic redaction)</p>
             </div>
             <ul class="overflow-hidden rounded border border-white/10 bg-[#0b1120]">
-              ${summaryLines.join("") || '<li class="p-3 text-[11px] text-slate-500">Koleksi belum memiliki endpoint.</li>'}
+              ${summaryLines.join("") || '<li class="p-3 text-[11px] text-slate-500">Collection has no endpoints yet.</li>'}
             </ul>
           </div>
         `;
@@ -494,7 +494,7 @@ function renderInspector(): void {
         return;
       }
 
-      bodyEl.innerHTML = `<p class="text-xs text-slate-400">Pilih endpoint atau koleksi di panel kiri untuk melihat detail.</p>`;
+      bodyEl.innerHTML = `<p class="text-xs text-slate-400">Select an endpoint or collection in the left panel to view details.</p>`;
       footerEl.classList.add("hidden");
       footerEl.classList.remove("flex");
       return;
@@ -506,7 +506,7 @@ function renderInspector(): void {
         ? resolveTemplateVariables(req.url || "", activeEnv)
         : req.url || "";
 
-    let bodySection = `<p class="text-[11px] text-slate-500">Tidak ada payload body.</p>`;
+    let bodySection = `<p class="text-[11px] text-slate-500">No body payload.</p>`;
     if (req.body.mode !== "none") {
       const langBadge = req.body.language
         ? `<span class="ml-1.5 rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-slate-300">${escapeHtml(req.body.language)}</span>`
@@ -526,11 +526,11 @@ function renderInspector(): void {
         bodySection = `
           <div class="space-y-1.5">
             <div class="text-[11px] text-slate-400">Mode: <span class="font-mono text-slate-200">${escapeHtml(req.body.mode)}</span></div>
-            ${renderKeyValueTable(req.body.fields, "Tidak ada field body.", activeEnv)}
+            ${renderKeyValueTable(req.body.fields, "No body fields.", activeEnv)}
           </div>
         `;
       } else {
-        bodySection = `<p class="text-[11px] text-slate-500">Mode body: ${escapeHtml(req.body.mode)} (kosong).</p>`;
+        bodySection = `<p class="text-[11px] text-slate-500">Body mode: ${escapeHtml(req.body.mode)} (empty).</p>`;
       }
     }
 
@@ -562,7 +562,7 @@ function renderInspector(): void {
       req.pathVariables && req.pathVariables.length > 0
         ? `<div class="space-y-1.5">
             <h4 class="text-xs font-medium text-slate-200">Path Variables (${req.pathVariables.length})</h4>
-            ${renderKeyValueTable(req.pathVariables, "Tidak ada path variable.", activeEnv)}
+            ${renderKeyValueTable(req.pathVariables, "No path variables.", activeEnv)}
           </div>`
         : "";
 
@@ -573,15 +573,15 @@ function renderInspector(): void {
             <h3 class="text-sm font-semibold text-slate-100">${escapeHtml(req.name)}</h3>
             <div class="flex flex-wrap items-center gap-1.5">
               ${resolveToggleHtml}
-              <button type="button" data-postman-copy-curl class="btn-neutral h-6 rounded px-2 text-[10px]">Salin cURL</button>
-              <button type="button" data-postman-copy-md class="btn-neutral h-6 rounded px-2 text-[10px]">Salin MD</button>
+              <button type="button" data-postman-copy-curl class="btn-neutral h-6 rounded px-2 text-[10px]">Copy cURL</button>
+              <button type="button" data-postman-copy-md class="btn-neutral h-6 rounded px-2 text-[10px]">Copy MD</button>
             </div>
           </div>
           <div class="flex items-center gap-2 rounded border border-white/10 bg-[#0b1120] px-2.5 py-2">
             <span class="shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${methodBadgeClass(req.method)}">
               ${escapeHtml(req.method)}
             </span>
-            <code class="min-w-0 flex-1 break-all font-mono text-[11px] text-slate-100">${escapeHtml(displayUrl || "(URL kosong)")}</code>
+            <code class="min-w-0 flex-1 break-all font-mono text-[11px] text-slate-100">${escapeHtml(displayUrl || "(empty URL)")}</code>
           </div>
           ${descriptionHtml}
           ${authHtml}
@@ -589,11 +589,11 @@ function renderInspector(): void {
         ${pathVarsHtml}
         <div class="space-y-1.5">
           <h4 class="text-xs font-medium text-slate-200">Query Params (${req.queryParams.length})</h4>
-          ${renderKeyValueTable(req.queryParams, "Tidak ada query parameter.", activeEnv)}
+          ${renderKeyValueTable(req.queryParams, "No query parameters.", activeEnv)}
         </div>
         <div class="space-y-1.5">
           <h4 class="text-xs font-medium text-slate-200">Headers (${req.headers.length})</h4>
-          ${renderKeyValueTable(req.headers, "Tidak ada header.", activeEnv)}
+          ${renderKeyValueTable(req.headers, "No headers.", activeEnv)}
         </div>
         <div class="space-y-1.5">
           <h4 class="text-xs font-medium text-slate-200">Body</h4>
@@ -608,7 +608,7 @@ function renderInspector(): void {
   } else {
     const env = currentData.environments.find((e) => e.sourceRelPath === selectedEnvRelPath) ?? null;
     if (!env) {
-      bodyEl.innerHTML = `<p class="text-xs text-slate-400">Pilih environment di panel kiri untuk melihat daftar variabel.</p>`;
+      bodyEl.innerHTML = `<p class="text-xs text-slate-400">Select an environment in the left panel to view its variables.</p>`;
       footerEl.classList.add("hidden");
       footerEl.classList.remove("flex");
       return;
@@ -625,9 +625,9 @@ function renderInspector(): void {
       <div class="space-y-4">
         <div class="space-y-1">
           <h3 class="text-sm font-semibold text-slate-100">${escapeHtml(env.name)}</h3>
-          <p class="font-mono text-[11px] text-slate-400">${escapeHtml(env.sourceRelPath)} • ${env.values.length} variabel (nilai sensitif disamarkan otomatis)</p>
+          <p class="font-mono text-[11px] text-slate-400">${escapeHtml(env.sourceRelPath)} • ${env.values.length} variables (sensitive values redacted automatically)</p>
         </div>
-        ${renderKeyValueTable(kvRows, "Environment belum memiliki variabel.")}
+        ${renderKeyValueTable(kvRows, "Environment has no variables yet.")}
       </div>
     `;
 
@@ -650,11 +650,11 @@ function renderIssuesStrip(data: PostmanWorkspaceData): void {
   }
 
   strip.classList.remove("hidden");
-  summary.textContent = `${data.issues.length} file Postman dilewati karena error parsing atau melebihi batas 5 MB.`;
+  summary.textContent = `${data.issues.length} Postman files skipped due to parse errors or exceeding the 5 MB limit.`;
   list.innerHTML = data.issues
     .map((issue) => {
       const openBtn = issue.canOpenInEditor
-        ? `<button type="button" data-postman-issue-open="${escapeHtml(issue.sourceRelPath)}" class="shrink-0 rounded border border-amber-400/40 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-200 hover:bg-amber-500/20">Buka JSON</button>`
+        ? `<button type="button" data-postman-issue-open="${escapeHtml(issue.sourceRelPath)}" class="shrink-0 rounded border border-amber-400/40 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-200 hover:bg-amber-500/20">Open JSON</button>`
         : "";
       return `
         <li class="flex items-center justify-between gap-2 rounded border border-amber-500/20 bg-slate-950/60 px-2 py-1">
@@ -694,15 +694,15 @@ function renderPostmanPanel(data: PostmanWorkspaceData): void {
 
   const statusMeta: Record<PostmanWorkspaceData["status"], { label: string; cls: string }> = {
     unlinked: {
-      label: "Belum terhubung",
+      label: "Not connected",
       cls: "border-slate-700 bg-slate-900 text-slate-300",
     },
     missing: {
-      label: "Folder tidak ditemukan",
+      label: "Folder not found",
       cls: "border-rose-500/40 bg-rose-500/10 text-rose-300",
     },
     empty: {
-      label: "Folder kosong",
+      label: "Empty folder",
       cls: "border-amber-500/40 bg-amber-500/10 text-amber-300",
     },
     ready: {
@@ -748,9 +748,9 @@ function renderPostmanPanel(data: PostmanWorkspaceData): void {
     if (detail) {
       detail.textContent =
         data.errorMessage ??
-        "Folder Postman yang terhubung tidak ditemukan. Pilih ulang folder atau putuskan tautan.";
+        "The linked Postman folder was not found. Select the folder again or unlink it.";
     }
-    announce("Folder Postman tidak ditemukan.");
+    announce("Postman folder not found.");
     return;
   }
 
@@ -800,18 +800,18 @@ function renderPostmanPanel(data: PostmanWorkspaceData): void {
       updateAutoSyncChip(true, data.scannedAtMs);
     }
     announce(
-      `Postman siap: ${data.collections.length} koleksi dan ${data.environments.length} environment.`
+      `Postman ready: ${data.collections.length} collections and ${data.environments.length} environments.`
     );
   } else if (data.status === "empty") {
     selectedBatchIds.clear();
     if (postmanWatchActive) {
       updateAutoSyncChip(true, data.scannedAtMs);
     }
-    announce("Folder Postman terhubung tetapi belum ada file koleksi atau environment valid.");
+    announce("Postman folder linked, but no valid collection or environment files found.");
   } else {
     selectedBatchIds.clear();
     void stopPostmanWatch();
-    announce("Folder Postman belum terhubung.");
+    announce("Postman folder is not linked yet.");
   }
 }
 
@@ -819,7 +819,7 @@ async function openSourceJsonReadOnly(sourceRelPath: string): Promise<void> {
   try {
     const content = await invoke<string>("postman_read_source_file", { sourceRelPath });
     openReadOnlyBufferInEditor(`postman://${sourceRelPath}`, content);
-    showToast(`Dibuka (read-only): ${sourceRelPath}`);
+    showToast(`Opened (read-only): ${sourceRelPath}`);
   } catch (err) {
     showToast(String(err), true);
   }
@@ -840,7 +840,7 @@ function getSelectedAiContext(): { text: string; label: string } | null {
     if (col) {
       return {
         text: formatPostmanCollectionContext(col),
-        label: `Koleksi ${col.name}`,
+        label: `Collection ${col.name}`,
       };
     }
     return null;
@@ -883,7 +883,7 @@ function attachTextToChat(text: string, label: string): void {
     appendToInput(chatInput, text);
     showToast(`Konteks Postman (${label}) dilampirkan ke AI Chat.`);
   } else {
-    showToast("Input AI Chat tidak tersedia.", true);
+    showToast("AI Chat input is not available.", true);
   }
 }
 
@@ -907,7 +907,7 @@ function attachTextToSquad(text: string, label: string): void {
   if (attached) {
     showToast(`Konteks Postman (${label}) dilampirkan ke Senior Squad.`);
   } else {
-    showToast("Input Senior Squad tidak tersedia.", true);
+    showToast("Senior Squad input is not available.", true);
   }
 }
 
@@ -916,7 +916,7 @@ async function copyTextToClipboard(text: string, successMsg: string): Promise<vo
     await navigator.clipboard.writeText(text);
     showToast(successMsg);
   } catch {
-    showToast("Gagal menyalin ke clipboard.", true);
+    showToast("Failed to copy to clipboard.", true);
   }
 }
 
@@ -948,7 +948,7 @@ async function handlePickAndLink(): Promise<void> {
     loadSeq++;
     renderPostmanPanel(result);
     void startPostmanWatch();
-    showToast("Folder Postman berhasil dihubungkan.");
+    showToast("Postman folder linked successfully.");
   } catch (err) {
     showToast(String(err), true);
   }
@@ -959,7 +959,7 @@ async function handleUnlink(): Promise<void> {
     const data = await invoke<PostmanWorkspaceData>("postman_unlink_folder");
     loadSeq++;
     renderPostmanPanel(data);
-    showToast("Tautan folder Postman diputuskan.");
+    showToast("Postman folder unlinked.");
   } catch (err) {
     showToast(String(err), true);
   }
@@ -1010,7 +1010,7 @@ export function setupPostmanEvents(): void {
     const input = document.getElementById("postman-manual-input") as HTMLInputElement | null;
     const folderPath = input?.value.trim() ?? "";
     if (!folderPath) {
-      showToast("Masukkan path folder Postman terlebih dahulu.", true);
+      showToast("Enter the Postman folder path first.", true);
       input?.focus();
       return;
     }
@@ -1021,7 +1021,7 @@ export function setupPostmanEvents(): void {
         renderPostmanPanel(data);
         void startPostmanWatch();
         if (input) input.value = "";
-        showToast("Folder Postman berhasil dihubungkan.");
+        showToast("Postman folder linked successfully.");
       } catch (err) {
         showToast(String(err), true);
       }
@@ -1197,7 +1197,7 @@ export function setupPostmanEvents(): void {
       const req = findRequestById(currentData.collections, selectedRequestId);
       if (req) {
         const curl = formatPostmanCurl(req, resolveMode === "resolved" ? getActiveEnvironment() : null);
-        void copyTextToClipboard(curl, "Perintah cURL (teredaksi) disalin ke clipboard.");
+        void copyTextToClipboard(curl, "cURL command (redacted) copied to clipboard.");
       }
       return;
     }
@@ -1208,7 +1208,7 @@ export function setupPostmanEvents(): void {
           req,
           resolveMode === "resolved" ? getActiveEnvironment() : null
         );
-        void copyTextToClipboard(md, "Ringkasan Markdown endpoint disalin ke clipboard.");
+        void copyTextToClipboard(md, "Endpoint Markdown summary copied to clipboard.");
       }
     }
   });
@@ -1242,7 +1242,7 @@ export function setupPostmanEvents(): void {
     if (!batch) return;
     void copyTextToClipboard(
       batch.text,
-      `Konteks batch (${batch.count} endpoint) disalin ke clipboard.`
+      `Batch context (${batch.count} endpoints) copied to clipboard.`
     );
   });
 

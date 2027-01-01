@@ -86,7 +86,7 @@ pub fn clamp_pty_size(cols: Option<u16>, rows: Option<u16>) -> (u16, u16) {
 pub fn check_session_capacity(active_count: usize) -> Result<(), String> {
     if active_count >= MAX_SESSIONS_PER_WINDOW {
         return Err(format!(
-            "Batas maksimal {MAX_SESSIONS_PER_WINDOW} tab terminal per window tercapai."
+            "Maximum of {MAX_SESSIONS_PER_WINDOW} terminal tabs per window reached."
         ));
     }
     Ok(())
@@ -191,7 +191,7 @@ impl TerminalManager {
     ) -> Result<TerminalStatus, String> {
         let dir = PathBuf::from(cwd);
         if !dir.is_dir() {
-            return Err(format!("Direktori terminal tidak ditemukan: {cwd}"));
+            return Err(format!("Terminal directory not found: {cwd}"));
         }
 
         {
@@ -220,7 +220,7 @@ impl TerminalManager {
                 pixel_width: 0,
                 pixel_height: 0,
             })
-            .map_err(|err| format!("Gagal membuka PTY: {err}"))?;
+            .map_err(|err| format!("Failed to open PTY: {err}"))?;
 
         let (shell_bin, shell_args) = default_shell();
         let mut cmd = CommandBuilder::new(&shell_bin);
@@ -235,7 +235,7 @@ impl TerminalManager {
         let child = pair
             .slave
             .spawn_command(cmd)
-            .map_err(|err| format!("Gagal menjalankan shell '{shell_bin}': {err}"))?;
+            .map_err(|err| format!("Failed to start shell '{shell_bin}': {err}"))?;
         // Drop slave handle in parent so EOF propagates cleanly when child exits
         drop(pair.slave);
 
@@ -243,11 +243,11 @@ impl TerminalManager {
         let reader = pair
             .master
             .try_clone_reader()
-            .map_err(|err| format!("Gagal mengambil reader PTY: {err}"))?;
+            .map_err(|err| format!("Failed to get PTY reader: {err}"))?;
         let writer = pair
             .master
             .take_writer()
-            .map_err(|err| format!("Gagal mengambil writer PTY: {err}"))?;
+            .map_err(|err| format!("Failed to get PTY writer: {err}"))?;
 
         let session_id = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
         let cwd_str = dir.to_string_lossy().to_string();
@@ -315,11 +315,11 @@ impl TerminalManager {
                 .and_then(|a| a.get(window_label).copied())
         });
         let Some(id) = target_id else {
-            return Err("Sesi terminal belum berjalan.".to_string());
+            return Err("Terminal session is not running yet.".to_string());
         };
         let session = sessions
             .get_mut(&(window_label.to_string(), id))
-            .ok_or_else(|| "Sesi terminal belum berjalan.".to_string())?;
+            .ok_or_else(|| "Terminal session is not running yet.".to_string())?;
         if session_id.is_some() {
             if let Ok(mut active) = self.active_by_window.lock() {
                 active.insert(window_label.to_string(), id);
@@ -330,7 +330,7 @@ impl TerminalManager {
             .writer
             .write_all(data.as_bytes())
             .and_then(|_| session.writer.flush())
-            .map_err(|err| format!("Gagal menulis ke terminal: {err}"))
+            .map_err(|err| format!("Failed to write to terminal: {err}"))
     }
 
     pub fn resize(
@@ -359,7 +359,7 @@ impl TerminalManager {
                 pixel_width: 0,
                 pixel_height: 0,
             })
-            .map_err(|err| format!("Gagal mengubah ukuran PTY: {err}"))
+            .map_err(|err| format!("Failed to resize PTY: {err}"))
     }
 
     pub fn run_command(
@@ -372,7 +372,7 @@ impl TerminalManager {
     ) -> Result<TerminalStatus, String> {
         let trimmed = command.trim();
         if trimmed.is_empty() {
-            return Err("Perintah tidak boleh kosong.".to_string());
+            return Err("Command cannot be empty.".to_string());
         }
 
         let current = self.status(window_label, session_id, cwd);
@@ -686,15 +686,15 @@ pub fn parse_ai_command_json(raw: &str) -> Result<TerminalAiAssistResult, String
     };
 
     let mut parsed: TerminalAiAssistResult = serde_json::from_str(candidate)
-        .map_err(|err| format!("Format respons AI tidak valid: {err}"))?;
+        .map_err(|err| format!("Invalid AI response format: {err}"))?;
     parsed.command = parsed.command.trim().to_string();
     parsed.explanation = parsed.explanation.trim().to_string();
     if parsed.command.is_empty() {
-        return Err("AI tidak mengembalikan perintah shell yang valid.".to_string());
+        return Err("AI did not return a valid shell command.".to_string());
     }
     if parsed.command.contains('\n') || parsed.command.contains('\r') {
         return Err(
-            "Perintah AI tidak boleh mengandung baris baru demi keamanan eksekusi.".to_string(),
+            "AI command must not contain newlines for execution safety.".to_string(),
         );
     }
     Ok(parsed)

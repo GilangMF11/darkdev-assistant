@@ -486,12 +486,12 @@ pub fn open_accessibility_settings() -> Result<(), String> {
         .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
         .spawn()
         .map(|_| ())
-        .map_err(|err| format!("Gagal membuka System Settings Accessibility: {err}"))
+        .map_err(|err| format!("Failed to open System Settings Accessibility: {err}"))
 }
 
 #[cfg(not(target_os = "macos"))]
 pub fn open_accessibility_settings() -> Result<(), String> {
-    Err("Pengaturan izin Accessibility hanya berlaku di macOS.".to_string())
+    Err("Accessibility permission settings are only available on macOS.".to_string())
 }
 
 /// Reads the current OS frontmost application.
@@ -956,12 +956,12 @@ pub fn spawn_active_window_monitor(app: AppHandle, shared_state: SharedAppState)
                             let (msg, sfx) = match reaction {
                                 ProactiveReaction::MeetingStarted(app_name) => (
                                     format!(
-                                        "Meow! Meeting dimulai di {app_name} — aku bakal tenang dulu ya. Semangat!"
+                                        "Meow! Meeting started in {app_name} — I'll stay quiet for now. Good luck!"
                                     ),
                                     crate::audio::voice_fx::CatSfx::Purr,
                                 ),
                                 ProactiveReaction::CodingBreakReminder => (
-                                    "Meow! Sudah 50 menit coding terus-terusan. Istirahat mata & minum air dulu yuk!"
+                                    "Meow! You've been coding for 50 minutes straight. Take an eye break and drink some water!"
                                         .to_string(),
                                     crate::audio::voice_fx::CatSfx::Mew,
                                 ),

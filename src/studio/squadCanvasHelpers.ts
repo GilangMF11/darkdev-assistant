@@ -100,7 +100,7 @@ export function analyzeAntiSlop(html: string, activeTheme?: string): SlopWarning
   while ((m = interactiveRe.exec(html)) !== null) {
     const innerText = (m[2] ?? m[3] ?? "").replace(/<[^>]+>/g, " ").trim();
     if (/\p{Extended_Pictographic}/u.test(innerText)) {
-      pushOnce("emoji-label", "Emoji dekoratif pada tombol/navigasi/tab", innerText);
+      pushOnce("emoji-label", "Decorative emoji on buttons/navigation/tabs", innerText);
       break;
     }
   }
@@ -112,7 +112,7 @@ export function analyzeAntiSlop(html: string, activeTheme?: string): SlopWarning
     /(?:new\s*✨|\b(?:ai[\s-]*powered|supercharged|magic|next-gen|unlock the power)\b)/iu
   );
   if (clicheMatch) {
-    pushOnce("cliche-copy", "Badge atau copy klise generik AI", clicheMatch[0]);
+    pushOnce("cliche-copy", "Generic AI cliché badge or copy", clicheMatch[0]);
   }
 
   // 3. off-theme-glow: generic purple-neon gradient/glow (exempt when activeTheme is synthwave-violet)
@@ -121,7 +121,7 @@ export function analyzeAntiSlop(html: string, activeTheme?: string): SlopWarning
       /(?:(?:from|via|to)-(?:purple|fuchsia|violet)-\d{3}|#(?:a855f7|c026d3|9333ea|d946ef)\b|box-shadow\s*:[^;{}]*rgba\(\s*(?:168|139|192|217)\s*,)/i
     );
     if (glowMatch) {
-      pushOnce("off-theme-glow", "Gradien atau glow ungu-neon di luar tema aktif", glowMatch[0]);
+      pushOnce("off-theme-glow", "Purple-neon gradient or glow outside the active theme", glowMatch[0]);
     }
   }
 
@@ -132,7 +132,7 @@ export function analyzeAntiSlop(html: string, activeTheme?: string): SlopWarning
     if (!/\b(skeleton|loading|loader)\b/i.test(tag)) {
       pushOnce(
         "decorative-motion",
-        "Animasi pulse/bounce dekoratif di luar loading skeleton",
+        "Decorative pulse/bounce animation outside a loading skeleton",
         m[1] ?? tag
       );
       break;
@@ -144,7 +144,7 @@ export function analyzeAntiSlop(html: string, activeTheme?: string): SlopWarning
     /\b(?:lorem ipsum|dolor sit amet|sample text|card title\s*\d+|placeholder text)\b/i
   );
   if (placeholderMatch) {
-    pushOnce("placeholder-copy", "Teks placeholder generik (Lorem ipsum / sample)", placeholderMatch[0]);
+    pushOnce("placeholder-copy", "Generic placeholder text (Lorem ipsum / sample)", placeholderMatch[0]);
   }
 
   return warnings;
@@ -159,7 +159,7 @@ export function formatCanvasModeBadge(
   if (mode === "figcraft:cli") {
     return {
       label: "FigCraft · CLI",
-      title: "Artefak desain lokal (.figcraft & ekspor visual deterministik) dihasilkan via figcraft-cli.",
+      title: "Local design artifact (.figcraft & deterministic visual export) generated via figcraft-cli.",
       isMcp: true,
       isFigcraft: true,
     };
@@ -167,7 +167,7 @@ export function formatCanvasModeBadge(
   if (mode === "figcraft:mcp") {
     return {
       label: "FigCraft · MCP",
-      title: "Artefak desain lokal (.figcraft) dihasilkan melalui FigCraft MCP.",
+      title: "Local design artifact (.figcraft) generated through FigCraft MCP.",
       isMcp: true,
       isFigcraft: true,
     };
@@ -176,22 +176,22 @@ export function formatCanvasModeBadge(
     const prov = mode.slice(4) || effectiveProvider || "agent";
     return {
       label: `MCP · ${prov}`,
-      title: `Dijalankan dengan dukungan Design MCP pada provider ${prov}.`,
+      title: `Running with Design MCP support on provider ${prov}.`,
       isMcp: true,
     };
   }
   if (mode === "local_canvas_fallback") {
-    const reasonSuffix = fallbackReason?.trim() ? ` Alasan: ${fallbackReason.trim()}` : "";
+    const reasonSuffix = fallbackReason?.trim() ? ` Reason: ${fallbackReason.trim()}` : "";
     return {
       label: "Local Canvas",
-      title: `Berjalan tanpa Design MCP / FigCraft (fallback otomatis).${reasonSuffix} Menggunakan token workspace & skill unslop.`,
+      title: `Running without Design MCP / FigCraft (automatic fallback).${reasonSuffix} Using workspace tokens & unslop skill.`,
       isMcp: false,
     };
   }
   const provNote = effectiveProvider ? ` (${effectiveProvider})` : "";
   return {
     label: "Local Canvas",
-    title: `Berjalan tanpa Design MCP${provNote}. Menggunakan token workspace & skill unslop.`,
+    title: `Running without Design MCP${provNote}. Using workspace tokens & unslop skill.`,
     isMcp: false,
   };
 }
@@ -213,9 +213,9 @@ export function prepareSandboxedFigcraftDoc(content: string, mime?: string | nul
   if (isPng) {
     const trimmed = content.trim();
     if (!VALID_PNG_DATA_URI_RE.test(trimmed)) {
-      return `<!DOCTYPE html><html><head>${cspMeta}${style}</head><body><p>Pratinjau PNG tidak valid.</p></body></html>`;
+      return `<!DOCTYPE html><html><head>${cspMeta}${style}</head><body><p>Invalid PNG preview.</p></body></html>`;
     }
-    return `<!DOCTYPE html><html><head>${cspMeta}${style}</head><body><img src="${trimmed}" alt="Pratinjau render FigCraft" /></body></html>`;
+    return `<!DOCTYPE html><html><head>${cspMeta}${style}</head><body><img src="${trimmed}" alt="FigCraft render preview" /></body></html>`;
   }
   const cleanedSvg = content
     .replace(/<!--[\s\S]*?-->/g, "")
@@ -250,39 +250,39 @@ export function validateFigcraftLoopbackUrl(
   } catch {
     return {
       valid: false,
-      error: "URL tidak valid. Gunakan format http://127.0.0.1:<port> atau http://localhost:<port>.",
+      error: "Invalid URL. Use http://127.0.0.1:<port> or http://localhost:<port>.",
     };
   }
   if (parsed.protocol !== "http:") {
     return {
       valid: false,
-      error: "Hanya protokol http:// loopback lokal yang diizinkan.",
+      error: "Only local loopback http:// URLs are allowed.",
     };
   }
   if (parsed.username || parsed.password) {
     return {
       valid: false,
-      error: "URL loopback tidak boleh mengandung kredensial (user@).",
+      error: "Loopback URL must not contain credentials (user@).",
     };
   }
   const host = parsed.hostname.toLowerCase();
   if (host !== "127.0.0.1" && host !== "localhost") {
     return {
       valid: false,
-      error: "Hanya host loopback 127.0.0.1 atau localhost yang diizinkan.",
+      error: "Only loopback hosts 127.0.0.1 or localhost are allowed.",
     };
   }
   const portNum = Number(parsed.port);
   if (!parsed.port || !Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
     return {
       valid: false,
-      error: "Port eksplisit (1–65535) wajib dicantumkan pada URL loopback.",
+      error: "An explicit port (1–65535) is required in the loopback URL.",
     };
   }
   if (currentOrigin && parsed.origin === currentOrigin) {
     return {
       valid: false,
-      error: "URL loopback tidak boleh menunjuk ke origin Darkdev Studio sendiri.",
+      error: "Loopback URL must not point to Darkdev Studio's own origin.",
     };
   }
   return { valid: true, url: parsed.toString() };
@@ -309,13 +309,13 @@ export function formatFigcraftLiveStatus(
   switch (normalized) {
     case "ready":
     case "active":
-      return { label: `Live Sync: Aktif${timeSuffix}`, tone: "ok" };
+      return { label: `Live Sync: Active${timeSuffix}`, tone: "ok" };
     case "exporting":
-      return { label: "Live Sync: Mengekspor...", tone: "warn" };
+      return { label: "Live Sync: Exporting...", tone: "warn" };
     case "error":
-      return { label: "Live Sync: Gagal ekspor", tone: "err" };
+      return { label: "Live Sync: Export failed", tone: "err" };
     case "paused":
-      return { label: "Live Sync: Jeda", tone: "neutral" };
+      return { label: "Live Sync: Paused", tone: "neutral" };
     default:
       return { label: "Live Sync: Offline", tone: "neutral" };
   }

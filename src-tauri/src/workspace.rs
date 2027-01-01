@@ -94,15 +94,15 @@ pub fn get_workspace_info(workspace: &Path) -> WorkspaceInfo {
 pub fn list_entries(workspace: &Path, rel_path: &str) -> Result<Vec<WorkspaceEntry>, String> {
     let target = resolve_workspace_path(workspace, rel_path)?;
     if !target.is_dir() {
-        return Err(format!("'{}' bukan direktori.", rel_path));
+        return Err(format!("'{}' is not a directory.", rel_path));
     }
 
     let canonical_root = workspace
         .canonicalize()
-        .map_err(|err| format!("Workspace tidak valid: {err}"))?;
+        .map_err(|err| format!("Invalid workspace: {err}"))?;
 
     let read_dir = std::fs::read_dir(&target)
-        .map_err(|err| format!("Gagal membaca folder '{}': {err}", rel_path))?;
+        .map_err(|err| format!("Failed to read folder '{}': {err}", rel_path))?;
 
     let mut entries: Vec<WorkspaceEntry> = Vec::new();
     for entry in read_dir.flatten() {
@@ -150,7 +150,7 @@ pub fn list_entries(workspace: &Path, rel_path: &str) -> Result<Vec<WorkspaceEnt
 pub fn list_all_paths(workspace: &Path, max_entries: usize) -> Result<Vec<WorkspaceEntry>, String> {
     let canonical_root = workspace
         .canonicalize()
-        .map_err(|err| format!("Workspace tidak valid: {err}"))?;
+        .map_err(|err| format!("Invalid workspace: {err}"))?;
     let limit = max_entries.clamp(1, 2000);
     let mut out: Vec<WorkspaceEntry> = Vec::new();
 
@@ -219,20 +219,20 @@ pub fn list_all_paths(workspace: &Path, max_entries: usize) -> Result<Vec<Worksp
 pub fn read_workspace_file(workspace: &Path, rel_path: &str) -> Result<String, String> {
     let target = resolve_workspace_path(workspace, rel_path)?;
     if !target.is_file() {
-        return Err(format!("File '{}' tidak ditemukan.", rel_path));
+        return Err(format!("File '{}' not found.", rel_path));
     }
     let meta = std::fs::metadata(&target)
-        .map_err(|err| format!("Gagal membaca metadata '{}': {err}", rel_path))?;
+        .map_err(|err| format!("Failed to read metadata for '{}': {err}", rel_path))?;
     if meta.len() > MAX_EDITABLE_FILE_BYTES {
         return Err(format!(
-            "File terlalu besar untuk dibuka di editor ({} KB > {} KB).",
+            "File is too large to open in the editor ({} KB > {} KB).",
             meta.len() / 1024,
             MAX_EDITABLE_FILE_BYTES / 1024
         ));
     }
 
     std::fs::read_to_string(&target)
-        .map_err(|err| format!("Gagal membaca '{}' sebagai teks UTF-8: {err}", rel_path))
+        .map_err(|err| format!("Failed to read '{}' as UTF-8 text: {err}", rel_path))
 }
 
 pub fn write_workspace_file(
@@ -243,10 +243,10 @@ pub fn write_workspace_file(
     let target = resolve_workspace_path(workspace, rel_path)?;
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent)
-            .map_err(|err| format!("Gagal membuat direktori induk: {err}"))?;
+            .map_err(|err| format!("Failed to create parent directory: {err}"))?;
     }
     std::fs::write(&target, content)
-        .map_err(|err| format!("Gagal menyimpan '{}': {err}", rel_path))?;
+        .map_err(|err| format!("Failed to save '{}': {err}", rel_path))?;
     Ok(content.len())
 }
 
@@ -257,48 +257,48 @@ pub fn create_workspace_entry(
 ) -> Result<(), String> {
     let trimmed = rel_path.trim();
     if trimmed.is_empty() || trimmed == "." {
-        return Err("Nama path tidak boleh kosong.".to_string());
+        return Err("Path name cannot be empty.".to_string());
     }
     let target = resolve_workspace_path(workspace, trimmed)?;
     if target.exists() {
-        return Err(format!("'{}' sudah ada.", trimmed));
+        return Err(format!("'{}' already exists.", trimmed));
     }
 
     if is_dir {
         std::fs::create_dir_all(&target)
-            .map_err(|err| format!("Gagal membuat folder '{}': {err}", trimmed))
+            .map_err(|err| format!("Failed to create folder '{}': {err}", trimmed))
     } else {
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent)
-                .map_err(|err| format!("Gagal membuat direktori induk: {err}"))?;
+                .map_err(|err| format!("Failed to create parent directory: {err}"))?;
         }
         std::fs::write(&target, "")
-            .map_err(|err| format!("Gagal membuat file '{}': {err}", trimmed))
+            .map_err(|err| format!("Failed to create file '{}': {err}", trimmed))
     }
 }
 
 pub fn delete_workspace_entry(workspace: &Path, rel_path: &str) -> Result<(), String> {
     let trimmed = rel_path.trim();
     if trimmed.is_empty() || trimmed == "." || trimmed == "/" {
-        return Err("Tidak diizinkan menghapus root workspace.".to_string());
+        return Err("Deleting the workspace root is not allowed.".to_string());
     }
     let canonical_root = workspace
         .canonicalize()
-        .map_err(|err| format!("Workspace tidak valid: {err}"))?;
+        .map_err(|err| format!("Invalid workspace: {err}"))?;
     let target = resolve_workspace_path(workspace, trimmed)?;
     if target == canonical_root {
-        return Err("Tidak diizinkan menghapus root workspace.".to_string());
+        return Err("Deleting the workspace root is not allowed.".to_string());
     }
     if !target.exists() {
-        return Err(format!("'{}' tidak ditemukan.", trimmed));
+        return Err(format!("'{}' not found.", trimmed));
     }
 
     if target.is_dir() {
         std::fs::remove_dir_all(&target)
-            .map_err(|err| format!("Gagal menghapus folder '{}': {err}", trimmed))
+            .map_err(|err| format!("Failed to delete folder '{}': {err}", trimmed))
     } else {
         std::fs::remove_file(&target)
-            .map_err(|err| format!("Gagal menghapus file '{}': {err}", trimmed))
+            .map_err(|err| format!("Failed to delete file '{}': {err}", trimmed))
     }
 }
 
@@ -311,31 +311,31 @@ pub fn rename_workspace_entry(
     let new_trimmed = new_rel_path.trim();
     if old_trimmed.is_empty() || old_trimmed == "." || new_trimmed.is_empty() || new_trimmed == "."
     {
-        return Err("Path asal dan tujuan tidak boleh kosong.".to_string());
+        return Err("Source and destination paths cannot be empty.".to_string());
     }
 
     let canonical_root = workspace
         .canonicalize()
-        .map_err(|err| format!("Workspace tidak valid: {err}"))?;
+        .map_err(|err| format!("Invalid workspace: {err}"))?;
     let src = resolve_workspace_path(workspace, old_trimmed)?;
     let dst = resolve_workspace_path(workspace, new_trimmed)?;
 
     if src == canonical_root || dst == canonical_root {
-        return Err("Tidak diizinkan memindahkan root workspace.".to_string());
+        return Err("Moving the workspace root is not allowed.".to_string());
     }
     if !src.exists() {
-        return Err(format!("'{}' tidak ditemukan.", old_trimmed));
+        return Err(format!("'{}' not found.", old_trimmed));
     }
     if dst.exists() {
-        return Err(format!("'{}' sudah ada.", new_trimmed));
+        return Err(format!("'{}' already exists.", new_trimmed));
     }
     if let Some(parent) = dst.parent() {
         std::fs::create_dir_all(parent)
-            .map_err(|err| format!("Gagal membuat direktori tujuan: {err}"))?;
+            .map_err(|err| format!("Failed to create destination directory: {err}"))?;
     }
 
     std::fs::rename(&src, &dst)
-        .map_err(|err| format!("Gagal mengganti nama '{}' ke '{}': {err}", old_trimmed, new_trimmed))
+        .map_err(|err| format!("Failed to rename '{}' to '{}': {err}", old_trimmed, new_trimmed))
 }
 
 /// Opens a native OS folder picker dialog with a custom prompt title. Returns `Ok(None)` if cancelled.
@@ -345,7 +345,7 @@ pub fn pick_folder_dialog_with_prompt(prompt: &str) -> Result<Option<String>, St
         .filter(|c| !c.is_control() && *c != '"' && *c != '\'' && *c != '\\')
         .collect();
     let title = if clean_prompt.trim().is_empty() {
-        "Pilih Folder"
+        "Select Folder"
     } else {
         clean_prompt.trim()
     };
@@ -356,7 +356,7 @@ pub fn pick_folder_dialog_with_prompt(prompt: &str) -> Result<Option<String>, St
         let output = Command::new("/usr/bin/osascript")
             .args(["-e", &script])
             .output()
-            .map_err(|err| format!("Gagal membuka dialog Finder: {err}"))?;
+            .map_err(|err| format!("Failed to open Finder dialog: {err}"))?;
 
         if output.status.success() {
             let raw = String::from_utf8_lossy(&output.stdout).trim().to_string();
@@ -375,7 +375,7 @@ pub fn pick_folder_dialog_with_prompt(prompt: &str) -> Result<Option<String>, St
             if stderr.contains("-128") || stderr.to_ascii_lowercase().contains("cancel") {
                 Ok(None)
             } else {
-                Err(format!("Gagal memilih folder: {}", stderr.trim()))
+                Err(format!("Failed to select folder: {}", stderr.trim()))
             }
         }
     }
@@ -390,7 +390,7 @@ pub fn pick_folder_dialog_with_prompt(prompt: &str) -> Result<Option<String>, St
         ps_cmd.args(["-NoProfile", "-STA", "-Command", &ps_script]);
         let output = crate::platform::hide_console_window(&mut ps_cmd)
             .output()
-            .map_err(|err| format!("Gagal membuka dialog folder Windows: {err}"))?;
+            .map_err(|err| format!("Failed to open Windows folder dialog: {err}"))?;
 
         if output.status.success() {
             let raw = String::from_utf8_lossy(&output.stdout).trim().to_string();
@@ -401,7 +401,7 @@ pub fn pick_folder_dialog_with_prompt(prompt: &str) -> Result<Option<String>, St
             }
         } else {
             let stderr = String::from_utf8_lossy(&output.stderr);
-            Err(format!("Gagal memilih folder: {}", stderr.trim()))
+            Err(format!("Failed to select folder: {}", stderr.trim()))
         }
     }
 
@@ -433,20 +433,20 @@ pub fn pick_folder_dialog_with_prompt(prompt: &str) -> Result<Option<String>, St
                         return Ok(None);
                     }
                     let stderr = String::from_utf8_lossy(&output.stderr);
-                    return Err(format!("Gagal memilih folder via {bin}: {}", stderr.trim()));
+                    return Err(format!("Failed to select folder via {bin}: {}", stderr.trim()));
                 }
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(err) => return Err(format!("Gagal menjalankan {bin}: {err}")),
+                Err(err) => return Err(format!("Failed to run {bin}: {err}")),
             }
         }
 
-        Err("Dialog pilih folder membutuhkan zenity atau kdialog di Linux.".to_string())
+        Err("Folder picker dialog requires zenity or kdialog on Linux.".to_string())
     }
 }
 
 /// Opens a native OS folder picker dialog. Returns `Ok(None)` if the user cancels.
 pub fn pick_folder_dialog() -> Result<Option<String>, String> {
-    pick_folder_dialog_with_prompt("Pilih Folder Workspace Darkdev")
+    pick_folder_dialog_with_prompt("Select Darkdev Workspace Folder")
 }
 
 pub fn git_status(workspace: &Path) -> Result<Vec<GitFileStatus>, String> {
@@ -454,12 +454,12 @@ pub fn git_status(workspace: &Path) -> Result<Vec<GitFileStatus>, String> {
     cmd.args(["status", "--porcelain"]).current_dir(workspace);
     let output = crate::platform::hide_console_window(&mut cmd)
         .output()
-        .map_err(|err| format!("Gagal menjalankan git status: {err}"))?;
+        .map_err(|err| format!("Failed to run git status: {err}"))?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         return Err(if stderr.is_empty() {
-            "Workspace bukan repositori git.".to_string()
+            "Workspace is not a git repository.".to_string()
         } else {
             stderr
         });
@@ -499,7 +499,7 @@ pub fn git_stage(workspace: &Path, rel_path: Option<&str>) -> Result<(), String>
     } else {
         cmd.arg("-A");
     }
-    run_git_status_cmd(cmd, "Gagal melakukan git add")
+    run_git_status_cmd(cmd, "Failed to run git add")
 }
 
 pub fn git_unstage(workspace: &Path, rel_path: Option<&str>) -> Result<(), String> {
@@ -509,35 +509,35 @@ pub fn git_unstage(workspace: &Path, rel_path: Option<&str>) -> Result<(), Strin
         let _ = resolve_workspace_path(workspace, p)?;
         cmd.arg("--").arg(p);
     }
-    run_git_status_cmd(cmd, "Gagal melakukan unstage")
+    run_git_status_cmd(cmd, "Failed to unstage")
 }
 
 pub fn git_discard(workspace: &Path, rel_path: &str) -> Result<(), String> {
     let p = rel_path.trim();
     if p.is_empty() {
-        return Err("Path file tidak boleh kosong.".to_string());
+        return Err("File path cannot be empty.".to_string());
     }
     let _ = resolve_workspace_path(workspace, p)?;
     let mut cmd = Command::new("git");
     cmd.args(["checkout", "--", p]).current_dir(workspace);
-    run_git_status_cmd(cmd, "Gagal membatalkan perubahan file")
+    run_git_status_cmd(cmd, "Failed to discard file changes")
 }
 
 pub fn git_commit(workspace: &Path, message: &str) -> Result<String, String> {
     let msg = message.trim();
     if msg.is_empty() {
-        return Err("Pesan commit tidak boleh kosong.".to_string());
+        return Err("Commit message cannot be empty.".to_string());
     }
     let mut cmd = Command::new("git");
     cmd.args(["commit", "-m", msg]).current_dir(workspace);
     let output = crate::platform::hide_console_window(&mut cmd)
         .output()
-        .map_err(|err| format!("Gagal menjalankan git commit: {err}"))?;
+        .map_err(|err| format!("Failed to run git commit: {err}"))?;
 
     if output.status.success() {
         let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
         Ok(if stdout.is_empty() {
-            "Commit berhasil dibuat.".to_string()
+            "Commit created successfully.".to_string()
         } else {
             stdout
         })
@@ -549,7 +549,7 @@ pub fn git_commit(workspace: &Path, message: &str) -> Result<String, String> {
         } else if !stdout.is_empty() {
             stdout
         } else {
-            "Commit gagal. Pastikan ada file yang sudah di-stage.".to_string()
+            "Commit failed. Make sure files are staged.".to_string()
         })
     }
 }
@@ -560,10 +560,10 @@ pub fn git_branches(workspace: &Path) -> Result<GitBranchesInfo, String> {
         .current_dir(workspace);
     let output = crate::platform::hide_console_window(&mut cmd)
         .output()
-        .map_err(|err| format!("Gagal membaca daftar branch: {err}"))?;
+        .map_err(|err| format!("Failed to read branch list: {err}"))?;
 
     if !output.status.success() {
-        return Err("Workspace bukan repositori git.".to_string());
+        return Err("Workspace is not a git repository.".to_string());
     }
 
     let mut current = String::new();
@@ -585,12 +585,12 @@ pub fn git_branches(workspace: &Path) -> Result<GitBranchesInfo, String> {
 pub fn git_checkout(workspace: &Path, branch: &str) -> Result<String, String> {
     let b = branch.trim();
     if b.is_empty() || b.starts_with('-') {
-        return Err("Nama branch tidak valid.".to_string());
+        return Err("Invalid branch name.".to_string());
     }
     let mut cmd = Command::new("git");
     cmd.args(["checkout", b]).current_dir(workspace);
-    run_git_status_cmd(cmd, &format!("Gagal pindah ke branch '{b}'"))?;
-    Ok(format!("Berpindah ke branch '{b}'."))
+    run_git_status_cmd(cmd, &format!("Failed to switch to branch '{b}'"))?;
+    Ok(format!("Switched to branch '{b}'."))
 }
 
 /// Returns staged diff if present, otherwise falls back to working tree diff (capped for LLM prompt).
@@ -599,7 +599,7 @@ pub fn git_diff_for_commit(workspace: &Path) -> Result<String, String> {
     staged_cmd.args(["diff", "--cached"]).current_dir(workspace);
     let staged = crate::platform::hide_console_window(&mut staged_cmd)
         .output()
-        .map_err(|err| format!("Gagal membaca staged diff: {err}"))?;
+        .map_err(|err| format!("Failed to read staged diff: {err}"))?;
     let staged_text = String::from_utf8_lossy(&staged.stdout).to_string();
     let raw = if !staged_text.trim().is_empty() {
         staged_text
@@ -608,12 +608,12 @@ pub fn git_diff_for_commit(workspace: &Path) -> Result<String, String> {
         unstaged_cmd.args(["diff"]).current_dir(workspace);
         let unstaged = crate::platform::hide_console_window(&mut unstaged_cmd)
             .output()
-            .map_err(|err| format!("Gagal membaca git diff: {err}"))?;
+            .map_err(|err| format!("Failed to read git diff: {err}"))?;
         String::from_utf8_lossy(&unstaged.stdout).to_string()
     };
 
     if raw.trim().is_empty() {
-        return Err("Tidak ada perubahan diff untuk dibuatkan pesan commit.".to_string());
+        return Err("No diff changes to generate a commit message from.".to_string());
     }
     Ok(raw.chars().take(8000).collect())
 }
@@ -646,7 +646,7 @@ pub fn search_workspace(
     }
     let canonical_root = workspace
         .canonicalize()
-        .map_err(|err| format!("Workspace tidak valid: {err}"))?;
+        .map_err(|err| format!("Invalid workspace: {err}"))?;
     let needle_lc = needle.to_ascii_lowercase();
     let limit = max_results.clamp(1, 300);
     let mut matches = Vec::new();
@@ -744,12 +744,12 @@ pub fn git_diff(workspace: &Path, rel_path: Option<&str>) -> Result<String, Stri
 
     let output = crate::platform::hide_console_window(&mut cmd)
         .output()
-        .map_err(|err| format!("Gagal menjalankan git diff: {err}"))?;
+        .map_err(|err| format!("Failed to run git diff: {err}"))?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         return Err(if stderr.is_empty() {
-            "Gagal membaca git diff.".to_string()
+            "Failed to read git diff.".to_string()
         } else {
             stderr
         });
@@ -757,7 +757,7 @@ pub fn git_diff(workspace: &Path, rel_path: Option<&str>) -> Result<String, Stri
 
     let diff = String::from_utf8_lossy(&output.stdout).to_string();
     if diff.trim().is_empty() {
-        Ok("Tidak ada perubahan (working tree bersih atau file belum dilacak git).".to_string())
+        Ok("No changes (working tree is clean or files are untracked).".to_string())
     } else {
         Ok(diff)
     }
@@ -859,7 +859,7 @@ pub fn build_workspace_context(workspace: &Path, active_file: Option<&str>) -> S
     let header_budget = MAX_CONTEXT_CHARS.saturating_sub(active_len);
     if header.chars().count() > header_budget {
         let truncated: String = header.chars().take(header_budget).collect();
-        format!("{truncated}\n... [daftar dipotong]{active_section}")
+        format!("{truncated}\n... [list truncated]{active_section}")
     } else {
         format!("{header}{active_section}")
     }
@@ -1023,7 +1023,7 @@ pub fn build_mentioned_context(workspace: &Path, prompt: &str) -> Option<String>
                 "\nFolder yang di-tag (@{norm_rel}/, {} item):\n{}\n",
                 dir_files.len(),
                 if dir_files.is_empty() {
-                    "(kosong)".to_string()
+                    "(empty)".to_string()
                 } else {
                     dir_files.join("\n")
                 }

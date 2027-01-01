@@ -50,7 +50,7 @@ import {
 } from "./studio/terminal";
 import { loadUpdaterStatus, setupUpdaterEvents } from "./studio/updater";
 import { refreshWorkspace, setupWorkspaceEvents } from "./studio/workspace";
-import { AiConfig, EVENT_AI_CONFIG_CHANGED, StudioWindowInfo } from "./types";
+import { AiConfig, EVENT_AI_CONFIG_CHANGED, EVENT_OPEN_EDITOR, StudioWindowInfo } from "./types";
 
 const LS_SIDEBAR_OPEN = "darkdev.studio.sidebarOpen";
 const LS_SIDEBAR_WIDTH = "darkdev.studio.sidebarWidth";
@@ -163,6 +163,99 @@ async function bootstrap(): Promise<void> {
 
   const toggleSidebar = setupSidebarErgonomics();
 
+  // Global OS shortcut (Cmd/Ctrl+Shift+E) opens the Editor tab in this Studio window.
+  void listen(EVENT_OPEN_EDITOR, () => {
+    switchTab("editor");
+    const textarea = document.getElementById("editor-textarea") as HTMLTextAreaElement | null;
+    if (textarea && !textarea.disabled) {
+      textarea.focus({ preventScroll: true });
+    }
+  });
+
+  // Global Studio keyboard shortcuts (capture phase so focused widgets/terminals can't swallow them)
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      const key = event.key.toLowerCase();
+      if ((event.metaKey || event.ctrlKey) && event.shiftKey && key === "n") {
+        event.preventDefault();
+        void openNewStudioWindow();
+        return;
+      }
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && key === "b") {
+        event.preventDefault();
+        toggleSidebar();
+        return;
+      }
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && key === "j") {
+        event.preventDefault();
+        toggleTerminalDrawer();
+        return;
+      }
+      if ((event.metaKey || event.ctrlKey) && key === "s") {
+        event.preventDefault();
+        void saveActiveFile();
+        return;
+      }
+      if ((event.metaKey || event.ctrlKey) && event.shiftKey && key === "f") {
+        event.preventDefault();
+        switchTab("search");
+        const gsInput = document.getElementById("global-search-input") as HTMLInputElement | null;
+        gsInput?.focus();
+        gsInput?.select();
+        return;
+      }
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        event.shiftKey &&
+        (key === "e" || event.code === "KeyE")
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        switchTab("editor");
+        return;
+      }
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && key === "1") {
+        event.preventDefault();
+        event.stopPropagation();
+        switchTab("editor");
+        return;
+      }
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && key === "k" && isTerminalFocused()) {
+        event.preventDefault();
+        toggleAiAssistBar();
+        return;
+      }
+      if ((event.metaKey || event.ctrlKey) && key === "f") {
+        event.preventDefault();
+        if (isTerminalFocused()) {
+          openTerminalFindBar();
+        } else {
+          openFindBar();
+        }
+        return;
+      }
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        key === "w" &&
+        !isTerminalFocused() &&
+        studioState.activeFilePath
+      ) {
+        event.preventDefault();
+        void closeEditorTab(studioState.activeFilePath);
+        return;
+      }
+      for (const m of studioState.macrosList) {
+        if (m.shortcut && matchesShortcut(event, m.shortcut)) {
+          event.preventDefault();
+          void runMacroById(m.id);
+          return;
+        }
+      }
+    },
+    true
+  );
+
   // Tab switching (Activity Bar)
   document.querySelectorAll<HTMLButtonElement>(".studio-tab").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -217,70 +310,6 @@ async function bootstrap(): Promise<void> {
   // Live sync provider/model/API key across windows without hijacking per-window workspace
   await listen<AiConfig>(EVENT_AI_CONFIG_CHANGED, (event) => {
     applyAiConfigToUi(event.payload);
-  });
-
-  // Global Studio keyboard shortcuts
-  window.addEventListener("keydown", (event) => {
-    const key = event.key.toLowerCase();
-    if ((event.metaKey || event.ctrlKey) && event.shiftKey && key === "n") {
-      event.preventDefault();
-      void openNewStudioWindow();
-      return;
-    }
-    if ((event.metaKey || event.ctrlKey) && !event.shiftKey && key === "b") {
-      event.preventDefault();
-      toggleSidebar();
-      return;
-    }
-    if ((event.metaKey || event.ctrlKey) && !event.shiftKey && key === "j") {
-      event.preventDefault();
-      toggleTerminalDrawer();
-      return;
-    }
-    if ((event.metaKey || event.ctrlKey) && key === "s") {
-      event.preventDefault();
-      void saveActiveFile();
-      return;
-    }
-    if ((event.metaKey || event.ctrlKey) && event.shiftKey && key === "f") {
-      event.preventDefault();
-      switchTab("search");
-      const gsInput = document.getElementById("global-search-input") as HTMLInputElement | null;
-      gsInput?.focus();
-      gsInput?.select();
-      return;
-    }
-    if ((event.metaKey || event.ctrlKey) && !event.shiftKey && key === "k" && isTerminalFocused()) {
-      event.preventDefault();
-      toggleAiAssistBar();
-      return;
-    }
-    if ((event.metaKey || event.ctrlKey) && key === "f") {
-      event.preventDefault();
-      if (isTerminalFocused()) {
-        openTerminalFindBar();
-      } else {
-        openFindBar();
-      }
-      return;
-    }
-    if (
-      (event.metaKey || event.ctrlKey) &&
-      key === "w" &&
-      !isTerminalFocused() &&
-      studioState.activeFilePath
-    ) {
-      event.preventDefault();
-      void closeEditorTab(studioState.activeFilePath);
-      return;
-    }
-    for (const m of studioState.macrosList) {
-      if (m.shortcut && matchesShortcut(event, m.shortcut)) {
-        event.preventDefault();
-        void runMacroById(m.id);
-        return;
-      }
-    }
   });
 
   renderSlashPromptBar();

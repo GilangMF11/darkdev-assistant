@@ -72,7 +72,7 @@ function parseTableAlignments(line: string): string[] | null {
 function renderCodeBlock(code: string, lang: string): string {
   const safeLang = escapeHtml(lang.trim());
   const safeCode = escapeHtml(code);
-  return `<div class="chat-code-block my-2 overflow-hidden rounded-lg border border-slate-800 bg-slate-950/90"><div class="flex items-center justify-between border-b border-slate-800/80 bg-slate-900/80 px-2.5 py-1"><span class="font-mono text-[10px] text-slate-400">${safeLang || "kode"}</span><button type="button" data-copy-code="1" aria-label="Salin potongan kode" title="Salin potongan kode" class="btn-neutral rounded px-1.5 py-0.5 text-[10px]">Salin Kode</button></div><pre class="overflow-x-auto p-2.5 font-mono text-[11px] leading-5 text-emerald-200"><code>${safeCode}</code></pre></div>`;
+  return `<div class="chat-code-block my-2 overflow-hidden rounded-lg border border-slate-800 bg-slate-950/90"><div class="flex items-center justify-between border-b border-slate-800/80 bg-slate-900/80 px-2.5 py-1"><span class="font-mono text-[10px] text-slate-400">${safeLang || "code"}</span><button type="button" data-copy-code="1" aria-label="Copy code block" title="Copy code block" class="btn-neutral rounded px-1.5 py-0.5 text-[10px]">Copy Code</button></div><pre class="overflow-x-auto p-2.5 font-mono text-[11px] leading-5 text-emerald-200"><code>${safeCode}</code></pre></div>`;
 }
 
 export function renderMarkdownToHtml(markdown: string): string {

@@ -276,7 +276,7 @@ export function openApprovalModal(
 export function openConfirmModal(
   title: string,
   desc: string,
-  okLabel = "Lanjutkan"
+  okLabel = "Continue"
 ): Promise<boolean> {
   if (activeModalCancel) {
     activeModalCancel();

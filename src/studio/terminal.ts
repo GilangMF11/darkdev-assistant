@@ -241,10 +241,10 @@ async function confirmAndWriteCommand(
   const check = detectDangerousCommand(command);
   if (check.dangerous) {
     const fallbackReason = execute
-      ? "Perintah ini berpotensi merusak data."
-      : "Teks yang ditempel mengandung perintah berisiko.";
+      ? "This command may be destructive."
+      : "Pasted text contains a risky command.";
     const ok = await openConfirmModal(
-      "Konfirmasi Perintah Berisiko",
+      "Confirm Risky Command",
       `${check.reason ?? fallbackReason}\n\n${command}`,
       execute ? "Run Anyway" : "Paste Anyway"
     );
@@ -271,7 +271,7 @@ async function confirmAndWriteCommand(
 
 async function createTerminalTab(cwd: string | null = null): Promise<TerminalTab | null> {
   if (tabs.size >= MAX_TABS) {
-    showToast(`Batas maksimal ${MAX_TABS} tab terminal per window tercapai.`, true);
+    showToast(`Maximum of ${MAX_TABS} terminal tabs per window reached.`, true);
     return null;
   }
 
@@ -346,7 +346,7 @@ async function createTerminalTab(cwd: string | null = null): Promise<TerminalTab
     if (mod && !event.shiftKey && (key === "j" || key === "b" || key === "s")) {
       return false;
     }
-    if (mod && event.shiftKey && (key === "f" || key === "n")) {
+    if (mod && event.shiftKey && (key === "f" || key === "n" || key === "e")) {
       return false;
     }
     if (mod && !event.shiftKey && key === "f") {
@@ -484,7 +484,7 @@ export async function openTerminalAndRunCommand(command: string): Promise<void> 
   }
   const tab = await createTerminalTab(null);
   if (!tab) return;
-  await invoke("terminal_write", { sessionId: tab.sessionId, data: `${command}\r` });
+  await invoke("terminal_write", { sessionId: tab.sessionId, input: `${command}\r` });
   tab.term.focus();
 }
 
@@ -530,7 +530,7 @@ function maybeNotifyLongCommandDone(tab: TerminalTab, failed: boolean): void {
   pendingLongNotification = true;
   updateToggleDot();
   showToast(
-    failed ? `Perintah gagal (${dur}) — ${tab.title}` : `Perintah selesai (${dur}) — ${tab.title}`,
+    failed ? `Command failed (${dur}) — ${tab.title}` : `Command finished (${dur}) — ${tab.title}`,
     failed
   );
 }
@@ -700,7 +700,7 @@ function collectTerminalBufferLines(tab: TerminalTab): string[] {
 function triggerErrorDiagnosis(): void {
   const tab = getActiveTab();
   if (!tab) {
-    showToast("Belum ada output terminal untuk didiagnosa.");
+    showToast("No terminal output to diagnose yet.");
     return;
   }
 
@@ -713,17 +713,17 @@ function triggerErrorDiagnosis(): void {
 
   const safeExcerpt = redactSensitiveOutput(rawExcerpt).trim();
   if (!safeExcerpt) {
-    showToast("Belum ada output terminal untuk didiagnosa.");
+    showToast("No terminal output to diagnose yet.");
     return;
   }
 
   const prompt =
-    `Tolong diagnosa error / output terminal berikut di workspace (${tab.cwd}). ` +
-    `Jelaskan akar masalah secara ringkas dan berikan saran perintah atau perbaikan kode yang spesifik:\n\n` +
+    `Please diagnose the following terminal error / output in the workspace (${tab.cwd}). ` +
+    `Explain the root cause briefly and give specific command or code fix suggestions:\n\n` +
     `\`\`\`text\n${safeExcerpt}\n\`\`\``;
 
   triggerChatPromptImmediately(prompt);
-  showToast("Log error dikirim ke Darkdev Chat");
+  showToast("Error log sent to Darkdev Chat");
 }
 
 // --- Local Find Bar (Cmd/Ctrl+F inside terminal) ---

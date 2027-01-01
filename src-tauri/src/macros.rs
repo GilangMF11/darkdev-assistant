@@ -63,14 +63,14 @@ pub fn load_macros(app: &AppHandle) -> Vec<CustomMacro> {
 
 pub fn save_all_macros(app: &AppHandle, items: &[CustomMacro]) -> Result<(), String> {
     let path = macros_file_path(app)
-        .ok_or_else(|| "Gagal menentukan direktori konfigurasi.".to_string())?;
+        .ok_or_else(|| "Failed to determine configuration directory.".to_string())?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
-            .map_err(|err| format!("Gagal membuat direktori konfigurasi: {err}"))?;
+            .map_err(|err| format!("Failed to create configuration directory: {err}"))?;
     }
     let json = serde_json::to_string_pretty(items)
-        .map_err(|err| format!("Gagal serialisasi macros: {err}"))?;
-    std::fs::write(path, json).map_err(|err| format!("Gagal menyimpan macros: {err}"))
+        .map_err(|err| format!("Failed to serialize macros: {err}"))?;
+    std::fs::write(path, json).map_err(|err| format!("Failed to save macros: {err}"))
 }
 
 pub fn upsert_macro(
@@ -83,10 +83,10 @@ pub fn upsert_macro(
     item.description = item.description.trim().to_string();
 
     if item.name.is_empty() {
-        return Err("Nama macro tidak boleh kosong.".to_string());
+        return Err("Macro name cannot be empty.".to_string());
     }
     if item.command.is_empty() {
-        return Err("Perintah macro tidak boleh kosong.".to_string());
+        return Err("Macro command cannot be empty.".to_string());
     }
     if item.id.trim().is_empty() {
         item.id = slugify_id(&item.name);
@@ -127,7 +127,7 @@ pub fn execute_macro_capture(workspace: &Path, item: &CustomMacro) -> Result<Mac
         .arg(&item.command)
         .current_dir(workspace)
         .output()
-        .map_err(|err| format!("Gagal menjalankan macro '{}': {err}", item.name))?;
+        .map_err(|err| format!("Failed to run macro '{}': {err}", item.name))?;
 
     let exit_code = output.status.code().unwrap_or(-1);
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -143,7 +143,7 @@ pub fn execute_macro_capture(workspace: &Path, item: &CustomMacro) -> Result<Mac
         combined.push_str(stderr.trim());
     }
     if combined.is_empty() {
-        combined = format!("Selesai dengan exit code {exit_code}.");
+        combined = format!("Finished with exit code {exit_code}.");
     }
 
     Ok(MacroRunResult {

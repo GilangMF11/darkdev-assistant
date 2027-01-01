@@ -96,7 +96,7 @@ test("formatPostmanRequestContext preserves [REDACTED] and enforces 12k char cap
   };
   const capped = formatPostmanRequestContext(hugeReq);
   assert.ok(capped.length <= POSTMAN_AI_CONTEXT_MAX_CHARS);
-  assert.match(capped, /dipotong pada batas 12\.000 karakter/);
+  assert.match(capped, /truncated at the 12,000 character limit/);
 });
 
 test("formatPostmanEnvironmentContext formats redacted variables cleanly", () => {
@@ -124,7 +124,7 @@ test("formatPostmanCollectionContext summarizes nested endpoints, preserves [RED
   };
   const capped = formatPostmanCollectionContext(hugeCol);
   assert.ok(capped.length <= POSTMAN_AI_CONTEXT_MAX_CHARS);
-  assert.match(capped, /dipotong pada batas 12\.000 karakter/);
+  assert.match(capped, /truncated at the 12,000 character limit/);
 });
 
 test("filterPostmanCollections combines methodFilter (GET/POST/OTHER) with text query", () => {
@@ -204,7 +204,7 @@ test("formatPostmanBatchContext includes multiple endpoints, optional env, and e
   }));
   const capped = formatPostmanBatchContext(hugeReqs, sampleEnvironments[0], false);
   assert.ok(capped.length <= POSTMAN_AI_CONTEXT_MAX_CHARS);
-  assert.match(capped, /endpoint lainnya dipotong pada batas 12\.000 karakter/);
+  assert.match(capped, /more endpoints truncated at the 12,000 character limit/);
 });
 
 test("formatPostmanCurl produces redacted shell-safe cURL with resolved URL and inherited auth", () => {

@@ -64,37 +64,37 @@ pub fn now_ms() -> u64 {
 pub fn validate_figcraft_loopback_url(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err("URL pratinjau lokal FigCraft tidak boleh kosong.".to_string());
+        return Err("FigCraft local preview URL cannot be empty.".to_string());
     }
     if trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
-        return Err("URL pratinjau lokal FigCraft tidak boleh mengandung spasi atau karakter kontrol.".to_string());
+        return Err("FigCraft local preview URL must not contain spaces or control characters.".to_string());
     }
     let lower = trimmed.to_ascii_lowercase();
     let rest = lower
         .strip_prefix("http://")
         .ok_or_else(|| {
-            "Hanya URL skema http://127.0.0.1:<port> atau http://localhost:<port> yang diizinkan."
+            "Only http://127.0.0.1:<port> or http://localhost:<port> URLs are allowed."
                 .to_string()
         })?;
     let authority = rest.split('/').next().unwrap_or_default();
     if authority.contains('@') {
-        return Err("URL pratinjau lokal tidak boleh mengandung userinfo ('@').".to_string());
+        return Err("Local preview URL must not contain userinfo ('@').".to_string());
     }
     let (host, port_str) = authority.split_once(':').ok_or_else(|| {
-        "URL pratinjau lokal wajib menyertakan port eksplisit (mis. http://127.0.0.1:4321)."
+        "Local preview URL must include an explicit port (e.g. http://127.0.0.1:4321)."
             .to_string()
     })?;
     if host != "127.0.0.1" && host != "localhost" {
         return Err(
-            "Hanya host loopback 127.0.0.1 atau localhost yang diizinkan untuk pratinjau FigCraft."
+            "Only loopback hosts 127.0.0.1 or localhost are allowed for FigCraft preview."
                 .to_string(),
         );
     }
     let port: u16 = port_str
         .parse()
-        .map_err(|_| "Port pada URL pratinjau lokal tidak valid (harus 1-65535).".to_string())?;
+        .map_err(|_| "Port in local preview URL is invalid (must be 1-65535).".to_string())?;
     if port == 0 {
-        return Err("Port pada URL pratinjau lokal harus antara 1 hingga 65535.".to_string());
+        return Err("Port in local preview URL must be between 1 and 65535.".to_string());
     }
     Ok(trimmed.to_string())
 }
@@ -103,17 +103,17 @@ pub fn validate_figcraft_loopback_url(raw: &str) -> Result<String, String> {
 pub fn validate_custom_bin_path(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err("Path binary figcraft-cli tidak boleh kosong.".to_string());
+        return Err("figcraft-cli binary path cannot be empty.".to_string());
     }
     if trimmed.chars().any(|c| c.is_control()) {
-        return Err("Path binary figcraft-cli mengandung karakter kontrol tidak valid.".to_string());
+        return Err("figcraft-cli binary path contains invalid control characters.".to_string());
     }
     let path = Path::new(trimmed);
     if !path.exists() {
-        return Err(format!("Binary figcraft-cli tidak ditemukan: {trimmed}"));
+        return Err(format!("figcraft-cli binary not found: {trimmed}"));
     }
     if !path.is_file() {
-        return Err(format!("Path figcraft-cli bukan file executable: {trimmed}"));
+        return Err(format!("figcraft-cli path is not an executable file: {trimmed}"));
     }
     Ok(trimmed.to_string())
 }
@@ -133,7 +133,7 @@ pub fn validate_design_ref_path(workspace: &Path, raw_ref: &str) -> Result<Optio
         return Ok(None);
     }
     if trimmed.chars().any(|c| c.is_control()) {
-        return Err("Referensi .figcraft mengandung karakter kontrol tidak valid.".to_string());
+        return Err(".figcraft reference contains invalid control characters.".to_string());
     }
     let resolved = crate::agent::resolve_workspace_path(workspace, trimmed)?;
     Ok(Some(resolved))
@@ -219,8 +219,8 @@ pub async fn detect_figcraft(custom_bin_path: Option<&str>) -> FigcraftStatus {
                     binary_path: Some(bin),
                     version: version.clone(),
                     detail: version
-                        .map(|v| format!("FigCraft siap ({v})."))
-                        .unwrap_or_else(|| "FigCraft CLI tersedia.".to_string()),
+                        .map(|v| format!("FigCraft ready ({v})."))
+                        .unwrap_or_else(|| "FigCraft CLI available.".to_string()),
                     install_url: FIGCRAFT_INSTALL_URL.to_string(),
                 };
             }
@@ -231,9 +231,9 @@ pub async fn detect_figcraft(custom_bin_path: Option<&str>) -> FigcraftStatus {
                     binary_path: Some(bin),
                     version: None,
                     detail: format!(
-                        "figcraft-cli keluar dengan status {} ({}). Fallback ke Local Canvas aktif.",
+                        "figcraft-cli exited with status {} ({}). Local Canvas fallback is active.",
                         output.status,
-                        if stderr.is_empty() { "tanpa pesan" } else { &stderr }
+                        if stderr.is_empty() { "no message" } else { &stderr }
                     ),
                     install_url: FIGCRAFT_INSTALL_URL.to_string(),
                 });
@@ -245,7 +245,7 @@ pub async fn detect_figcraft(custom_bin_path: Option<&str>) -> FigcraftStatus {
                     binary_path: Some(bin),
                     version: None,
                     detail: format!(
-                        "Deteksi figcraft-cli melewati batas {DETECT_TIMEOUT_SECS} detik. Fallback ke Local Canvas aktif."
+                        "figcraft-cli detection exceeded {DETECT_TIMEOUT_SECS} seconds. Local Canvas fallback is active."
                     ),
                     install_url: FIGCRAFT_INSTALL_URL.to_string(),
                 });
@@ -258,7 +258,7 @@ pub async fn detect_figcraft(custom_bin_path: Option<&str>) -> FigcraftStatus {
         binary_path: None,
         version: None,
         detail: format!(
-            "figcraft-cli belum terpasang di PATH. Tahap UI/UX tetap berjalan dengan Local Canvas. Pasang dari {FIGCRAFT_INSTALL_URL}"
+            "figcraft-cli is not installed in PATH. The UI/UX stage will continue with Local Canvas. Install from {FIGCRAFT_INSTALL_URL}"
         ),
         install_url: FIGCRAFT_INSTALL_URL.to_string(),
     })
@@ -287,7 +287,7 @@ pub fn extract_figcraft_json_block(raw_stdout: &str) -> (String, Option<String>)
     if !cleaned.is_empty() {
         cleaned.push_str("\n\n");
     }
-    cleaned.push_str("> Skrip desain FigCraft tersimpan ke artefak sesi (`02_design.figcraft`).");
+    cleaned.push_str("> FigCraft design script saved to the session artifact (`02_design.figcraft`).");
     let tail = raw_stdout[after_close..].trim_start();
     if !tail.is_empty() {
         cleaned.push_str("\n\n");
@@ -310,15 +310,15 @@ async fn run_figcraft_cmd(bin: &str, args: &[&str]) -> Result<String, String> {
 
     let output = tokio::time::timeout(Duration::from_secs(RUN_TIMEOUT_SECS), cmd.output())
         .await
-        .map_err(|_| format!("Eksekusi figcraft-cli melewati batas {RUN_TIMEOUT_SECS} detik."))?
-        .map_err(|err| format!("Gagal menjalankan figcraft-cli: {err}"))?;
+        .map_err(|_| format!("figcraft-cli execution exceeded {RUN_TIMEOUT_SECS} seconds."))?
+        .map_err(|err| format!("Failed to run figcraft-cli: {err}"))?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         return Err(format!(
-            "figcraft-cli gagal ({}): {}",
+            "figcraft-cli failed ({}): {}",
             output.status,
-            if stderr.is_empty() { "tanpa pesan" } else { &stderr }
+            if stderr.is_empty() { "no message" } else { &stderr }
         ));
     }
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
@@ -361,18 +361,18 @@ pub async fn export_existing_figcraft(
 ) -> Result<FigcraftArtifactsMeta, String> {
     let design_path = session_dir.join(FIGCRAFT_DESIGN_FILE);
     let meta = std::fs::metadata(&design_path)
-        .map_err(|_| "File 02_design.figcraft tidak ditemukan di direktori sesi.".to_string())?;
+        .map_err(|_| "File 02_design.figcraft not found in the session directory.".to_string())?;
     if meta.len() == 0 {
-        return Err("File 02_design.figcraft kosong.".to_string());
+        return Err("File 02_design.figcraft is empty.".to_string());
     }
     if meta.len() > MAX_DESIGN_FILE_BYTES {
-        return Err("File 02_design.figcraft melebihi batas ukuran 10 MB.".to_string());
+        return Err("File 02_design.figcraft exceeds the 10 MB size limit.".to_string());
     }
 
     let seq = EXPORT_TMP_SEQ.fetch_add(1, Ordering::SeqCst);
     let tmp_dir = session_dir.join(format!(".figcraft_export_tmp_{}_{}", std::process::id(), seq));
     std::fs::create_dir_all(&tmp_dir)
-        .map_err(|err| format!("Gagal membuat folder sementara ekspor FigCraft: {err}"))?;
+        .map_err(|err| format!("Failed to create temporary FigCraft export folder: {err}"))?;
 
     let design_str = design_path.to_string_lossy().to_string();
     let tmp_dir_str = tmp_dir.to_string_lossy().to_string();
@@ -400,7 +400,7 @@ pub async fn export_existing_figcraft(
             if let Ok(m) = std::fs::metadata(&tmp_svg_file) {
                 if m.len() > 0 && m.len() <= MAX_SVG_PREVIEW_BYTES {
                     std::fs::rename(&tmp_svg_file, &svg_target)
-                        .map_err(|err| format!("Gagal menyimpan 02_design_preview.svg: {err}"))?;
+                        .map_err(|err| format!("Failed to save 02_design_preview.svg: {err}"))?;
                     let _ = std::fs::remove_file(&png_target);
                     return Ok(());
                 }
@@ -426,7 +426,7 @@ pub async fn export_existing_figcraft(
                 if let Ok(m) = std::fs::metadata(&exported) {
                     if m.len() > 0 && m.len() <= MAX_SVG_PREVIEW_BYTES {
                         std::fs::rename(&exported, &svg_target)
-                            .map_err(|err| format!("Gagal menyimpan 02_design_preview.svg: {err}"))?;
+                            .map_err(|err| format!("Failed to save 02_design_preview.svg: {err}"))?;
                         let _ = std::fs::remove_file(&png_target);
                         return Ok(());
                     }
@@ -448,7 +448,7 @@ pub async fn export_existing_figcraft(
                 .unwrap_or(false)
         {
             std::fs::rename(&tmp_png_file, &png_target)
-                .map_err(|err| format!("Gagal menyimpan 02_design_preview.png: {err}"))?;
+                .map_err(|err| format!("Failed to save 02_design_preview.png: {err}"))?;
             let _ = std::fs::remove_file(&svg_target);
             return Ok(());
         }
@@ -476,12 +476,12 @@ pub async fn export_existing_figcraft(
         if let Some(exported) = pick_newest_exported_file(&tmp_dir, "png") {
             if std::fs::metadata(&exported).map(|m| m.len() > 0).unwrap_or(false) {
                 std::fs::rename(&exported, &png_target)
-                    .map_err(|err| format!("Gagal menyimpan 02_design_preview.png: {err}"))?;
+                    .map_err(|err| format!("Failed to save 02_design_preview.png: {err}"))?;
                 let _ = std::fs::remove_file(&svg_target);
                 return Ok(());
             }
         }
-        Err("figcraft-cli export tidak menghasilkan file pratinjau SVG atau PNG yang valid.".to_string())
+        Err("figcraft-cli export did not produce a valid SVG or PNG preview file.".to_string())
     }
     .await;
 
@@ -504,7 +504,7 @@ pub async fn run_and_export_figcraft(
     script_json: &str,
 ) -> Result<FigcraftArtifactsMeta, String> {
     let _: Value = serde_json::from_str(script_json)
-        .map_err(|err| format!("Blok figcraft-json tidak valid: {err}"))?;
+        .map_err(|err| format!("Invalid figcraft-json block: {err}"))?;
 
     let tmp_script = session_dir.join(".figcraft_script.tmp.json");
     let design_out = session_dir.join(FIGCRAFT_DESIGN_FILE);
@@ -533,12 +533,12 @@ pub async fn run_and_export_figcraft(
     let _ = std::fs::remove_file(&backup_path);
 
     let meta = std::fs::metadata(&design_out)
-        .map_err(|_| "figcraft-cli tidak menghasilkan file 02_design.figcraft.".to_string())?;
+        .map_err(|_| "figcraft-cli did not produce file 02_design.figcraft.".to_string())?;
     if meta.len() == 0 {
-        return Err("File 02_design.figcraft yang dihasilkan kosong.".to_string());
+        return Err("Generated file 02_design.figcraft is empty.".to_string());
     }
     if meta.len() > MAX_DESIGN_FILE_BYTES {
-        return Err("File 02_design.figcraft melebihi batas ukuran 10 MB.".to_string());
+        return Err("File 02_design.figcraft exceeds the 10 MB size limit.".to_string());
     }
 
     // Export visual preview atomically; if export fails, still cache summary from script_json
@@ -613,7 +613,7 @@ pub fn summarize_figcraft_file_sync(
         let mut names = Vec::new();
         collect_names_from_json(&val, &mut names, 24);
         if !names.is_empty() {
-            lines.push(format!("Frame/Node terdeteksi: {}", names.join(", ")));
+            lines.push(format!("Detected Frame/Node: {}", names.join(", ")));
         }
     }
 

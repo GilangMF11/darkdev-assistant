@@ -141,7 +141,7 @@ test("formatIssuesAsMarkdown formats issues into unified markdown document", () 
     },
   ]);
   assert.match(md, /^# Issues Log — Auth/m);
-  assert.match(md, /1 terbuka · 1 selesai/);
+  assert.match(md, /1 open · 1 resolved/);
   assert.match(md, /## ISS-1 · Validasi token kurang ketat/);
   assert.match(md, /\*\*Reporter:\*\* `@reviewer`/);
   assert.match(md, /- Cek `expiry`/);

@@ -10,10 +10,25 @@ const KANBAN_COLUMNS: { id: KanbanColumnId; label: string }[] = [
   { id: "done", label: "Done" },
 ];
 
+const KANBAN_CARD_MIME = "application/x-darkdev-kanban-card";
+
 let boardState: KanbanBoard = { cards: [] };
 let searchQuery = "";
 let draggingCardId: string | null = null;
 let editingCardId: string | null = null;
+
+function resolveDraggedCardId(event: DragEvent): string {
+  const dt = event.dataTransfer;
+  const candidates = [
+    draggingCardId || "",
+    dt?.getData(KANBAN_CARD_MIME) || "",
+    dt?.getData("text/plain") || "",
+  ];
+  for (const id of candidates) {
+    if (id && boardState.cards.some((c) => c.id === id)) return id;
+  }
+  return "";
+}
 
 function priorityDotClass(priority: KanbanPriority): string {
   if (priority === "high") return "bg-[#e5484d]";
@@ -72,13 +87,17 @@ function buildCardElement(card: KanbanCard): HTMLElement {
   el.draggable = true;
   el.dataset.cardId = card.id;
   el.className =
-    "group space-y-2 rounded-lg border border-white/[0.08] bg-[#141415] p-2.5 transition-colors duration-150 hover:border-white/20 cursor-grab active:cursor-grabbing";
+    "kanban-card-draggable group space-y-2 rounded-lg border border-white/[0.08] bg-[#141415] p-2.5 transition-colors duration-150 hover:border-white/20 cursor-grab active:cursor-grabbing";
 
   el.addEventListener("dragstart", (event) => {
     draggingCardId = card.id;
     el.classList.add("opacity-50");
+    event.dataTransfer?.setData(KANBAN_CARD_MIME, card.id);
     event.dataTransfer?.setData("text/plain", card.id);
-    if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.dropEffect = "move";
+    }
   });
 
   el.addEventListener("dragend", () => {
@@ -190,6 +209,37 @@ function buildCardElement(card: KanbanCard): HTMLElement {
     el.appendChild(tagRow);
   }
 
+  const statusRow = document.createElement("div");
+  statusRow.className = "flex items-center gap-1.5";
+  const statusLabel = document.createElement("span");
+  statusLabel.className = "font-mono text-[10px] text-[#85858b]";
+  statusLabel.textContent = "Status";
+  const statusSel = document.createElement("select");
+  statusSel.setAttribute("aria-label", "Change card status");
+  statusSel.title = "Change status";
+  statusSel.className =
+    "h-6 flex-1 rounded-md border border-white/[0.08] bg-[#0f0f10] px-1.5 font-mono text-[10px] text-[#a1a1a6] outline-none focus:border-white/25";
+  for (const col of KANBAN_COLUMNS) {
+    const opt = document.createElement("option");
+    opt.value = col.id;
+    opt.textContent = col.label;
+    opt.selected = col.id === card.column;
+    statusSel.appendChild(opt);
+  }
+  statusSel.addEventListener("click", (event) => event.stopPropagation());
+  statusSel.addEventListener("change", async (event) => {
+    const targetCol = (event.target as HTMLSelectElement).value as KanbanColumnId;
+    if (!targetCol || targetCol === card.column) return;
+    try {
+      boardState = await invoke<KanbanBoard>("kanban_move_card", { id: card.id, column: targetCol });
+      renderKanbanBoard();
+    } catch (err) {
+      showToast(String(err), true);
+    }
+  });
+  statusRow.append(statusLabel, statusSel);
+  el.appendChild(statusRow);
+
   return el;
 }
 
@@ -228,7 +278,7 @@ export function renderKanbanBoard(): void {
     colEl.addEventListener("drop", async (event) => {
       event.preventDefault();
       colEl.classList.remove("kanban-drop-active", "border-white/30");
-      const id = event.dataTransfer?.getData("text/plain") || draggingCardId;
+      const id = resolveDraggedCardId(event);
       if (!id) return;
       const existing = boardState.cards.find((c) => c.id === id);
       if (!existing || existing.column === col.id) return;

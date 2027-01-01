@@ -84,13 +84,13 @@ test("analyzeAntiSlop passes clean design and exempts purple on synthwave-violet
 test("formatCanvasModeBadge formats MCP and Local Canvas fallback badges accurately", () => {
   assert.deepEqual(formatCanvasModeBadge("mcp:antigravity", "antigravity"), {
     label: "MCP · antigravity",
-    title: "Dijalankan dengan dukungan Design MCP pada provider antigravity.",
+    title: "Running with Design MCP support on provider antigravity.",
     isMcp: true,
   });
   const fallback = formatCanvasModeBadge("local_canvas_fallback", "antigravity");
   assert.equal(fallback.label, "Local Canvas");
   assert.equal(fallback.isMcp, false);
-  assert.ok(fallback.title.includes("tanpa Design MCP"));
+  assert.ok(fallback.title.includes("without Design MCP"));
 
   const local = formatCanvasModeBadge("local_canvas", "gemini");
   assert.equal(local.label, "Local Canvas");
@@ -129,7 +129,7 @@ test("prepareSandboxedFigcraftDoc wraps SVG and PNG with strict no-script CSP", 
 
   const badPngDoc = prepareSandboxedFigcraftDoc('data:image/png;base64," onerror="alert(1)', "image/png");
   assert.ok(!badPngDoc.includes("<img"));
-  assert.ok(badPngDoc.includes("tidak valid"));
+  assert.ok(badPngDoc.includes("Invalid PNG preview"));
 });
 
 test("validateFigcraftLoopbackUrl allows loopback http with port and rejects unsafe/public URLs", () => {
@@ -149,21 +149,21 @@ test("validateFigcraftLoopbackUrl allows loopback http with port and rejects uns
   );
 });
 
-test("formatFigcraftLiveStatus maps live sync states to expected Indonesian badges and tones", () => {
+test("formatFigcraftLiveStatus maps live sync states to expected badges and tones", () => {
   const ready = formatFigcraftLiveStatus("ready", 1700000000000);
   assert.equal(ready.tone, "ok");
-  assert.match(ready.label, /^Live Sync: Aktif/);
+  assert.match(ready.label, /^Live Sync: Active/);
 
   assert.deepEqual(formatFigcraftLiveStatus("exporting"), {
-    label: "Live Sync: Mengekspor...",
+    label: "Live Sync: Exporting...",
     tone: "warn",
   });
   assert.deepEqual(formatFigcraftLiveStatus("error"), {
-    label: "Live Sync: Gagal ekspor",
+    label: "Live Sync: Export failed",
     tone: "err",
   });
   assert.deepEqual(formatFigcraftLiveStatus("paused"), {
-    label: "Live Sync: Jeda",
+    label: "Live Sync: Paused",
     tone: "neutral",
   });
   assert.deepEqual(formatFigcraftLiveStatus("stopped"), {

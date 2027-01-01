@@ -136,6 +136,9 @@
         border-radius: 2px;
         background: var(--studio-primary-border);
       }
+      .studio-tab.hidden {
+        display: none;
+      }
       .btn-success {
         background-color: rgba(76, 195, 138, 0.16);
         border: 1px solid rgba(76, 195, 138, 0.35);
@@ -235,6 +238,28 @@
       #terminal-resizer:hover,
       #terminal-resizer.dragging {
         background: var(--studio-primary-border);
+      }
+      .file-tree-draggable {
+        -webkit-user-drag: element;
+      }
+      .file-tree-draggable.dragging {
+        opacity: 0.55;
+      }
+      .kanban-card-draggable {
+        -webkit-user-drag: element;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      .canvas-drop-active {
+        outline: 1px solid var(--studio-primary-border);
+        outline-offset: -1px;
+      }
+      .studio-tab.canvas-drop-active {
+        background: var(--studio-surface-hover);
+        color: #ededed;
+      }
+      body.dragging-workspace-file #standalone-canvas-frame {
+        pointer-events: none;
       }
     </style>
   </head>
@@ -366,7 +391,7 @@
             data-tab="editor"
             aria-selected="true"
             aria-controls="panel-editor"
-            title="Editor"
+            title="Editor (Cmd/Ctrl+Shift+E or Cmd/Ctrl+1)"
             aria-label="Editor"
             class="studio-tab studio-tab-active"
           >
@@ -1425,7 +1450,7 @@
                   />
                 </div>
                 <div class="md:col-span-3">
-                  <label for="studio-workspace-input" class="mb-0.5 block text-[10px] text-slate-300">Workspace Root (sinkron dengan Settings)</label>
+                  <label for="studio-workspace-input" class="mb-0.5 block text-[10px] text-slate-300">Workspace Root (synced with Settings)</label>
                   <input
                     id="studio-workspace-input"
                     type="text"
@@ -1979,6 +2004,9 @@
               <button id="browser-ask-ai-btn" type="button" class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium">
                 Ask AI
               </button>
+              <button id="browser-open-window-btn" type="button" class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium" title="Open in a native Darkdev browser window">
+                App Window
+              </button>
               <button id="browser-open-external-btn" type="button" class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium" title="Open in OS Browser">
                 External
               </button>
@@ -1995,7 +2023,22 @@
             <div class="flex min-h-0 flex-1 flex-col bg-[#0f0f10]">
               <div id="inapp-browser-empty" class="flex flex-1 flex-col items-center justify-center gap-1.5 p-6 text-center">
                 <p class="text-xs font-medium text-[#ededed]">In-app Browser</p>
-                <p class="max-w-md text-[11px] text-[#85858b]">Enter a URL or pick a localhost dev server above. If a site blocks embedding via X-Frame-Options, click External to open it in your system browser.</p>
+                <p class="max-w-md text-[11px] text-[#85858b]">Enter a URL or pick a localhost dev server above. If a site blocks embedding via X-Frame-Options or CSP, use App Window to open it in a native Darkdev browser window.</p>
+              </div>
+              <div id="inapp-browser-blocked" class="hidden flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
+                <p id="inapp-browser-blocked-title" class="text-xs font-medium text-[#ededed]">This page can't be embedded</p>
+                <p id="inapp-browser-blocked-reason" class="max-w-lg text-[11px] leading-relaxed text-[#85858b]"></p>
+                <div class="mt-1 flex flex-wrap items-center justify-center gap-1.5">
+                  <button id="inapp-browser-blocked-window-btn" type="button" class="btn-primary h-7 rounded-lg px-3 text-[11px] font-medium">
+                    Open in App Window
+                  </button>
+                  <button id="inapp-browser-blocked-external-btn" type="button" class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                    Open in System Browser
+                  </button>
+                  <button id="inapp-browser-blocked-retry-btn" type="button" class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                    Retry
+                  </button>
+                </div>
               </div>
               <iframe
                 id="inapp-browser-frame"
@@ -2017,12 +2060,23 @@
                 >
                   <option value="">No database connections</option>
                 </select>
+                <div id="db-server-db-wrap" class="hidden items-center gap-1.5">
+                  <label for="db-server-db-select" class="text-[11px] text-[#85858b]">Database</label>
+                  <select
+                    id="db-server-db-select"
+                    aria-label="Server database"
+                    class="h-7 max-w-[180px] rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 font-mono text-[11px] text-[#ededed] outline-none focus:border-white/25"
+                  ></select>
+                </div>
               </div>
               <div class="flex flex-wrap items-center gap-1.5">
                 <button id="db-refresh-tables-btn" type="button" class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium">
                   Refresh
                 </button>
-                <button id="db-delete-conn-btn" type="button" class="btn-danger hidden h-7 rounded-lg px-2 text-[11px] font-medium">
+                <button id="db-edit-conn-btn" type="button" disabled class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium disabled:opacity-40">
+                  Edit
+                </button>
+                <button id="db-delete-conn-btn" type="button" disabled class="btn-danger h-7 rounded-lg px-2.5 text-[11px] font-medium disabled:opacity-40">
                   Delete
                 </button>
                 <button id="db-add-conn-btn" type="button" class="btn-primary h-7 rounded-lg px-2.5 text-[11px] font-medium">
@@ -2031,58 +2085,139 @@
               </div>
             </div>
 
-            <!-- Inline Add Connection Form -->
+            <!-- Inline Add / Edit Connection Form -->
             <div id="db-conn-form-wrap" class="hidden border-b border-white/[0.08] bg-[#141415] px-3 py-2.5">
-              <form id="db-conn-form" class="mx-auto flex max-w-4xl flex-wrap items-center gap-2">
-                <input
-                  id="db-conn-name"
-                  type="text"
-                  required
-                  placeholder="Label (e.g. Local App DB)"
-                  class="h-7 w-44 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 text-xs text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
-                />
-                <select
-                  id="db-conn-engine"
-                  aria-label="Database engine"
-                  class="h-7 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 text-xs text-[#ededed] outline-none focus:border-white/25"
-                >
-                  <option value="sqlite">SQLite</option>
-                  <option value="postgres">PostgreSQL</option>
-                  <option value="mysql">MySQL</option>
-                  <option value="redis">Redis</option>
-                </select>
-                <input
-                  id="db-conn-target"
-                  type="text"
-                  required
-                  placeholder="data/app.db or postgres://user:pass@localhost:5432/db"
-                  class="h-7 min-w-[240px] flex-1 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 font-mono text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
-                />
-                <button type="submit" class="btn-primary h-7 rounded-lg px-3 text-[11px] font-medium">
-                  Save
-                </button>
-                <button id="db-conn-cancel-btn" type="button" class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium">
-                  Cancel
-                </button>
+              <form id="db-conn-form" class="mx-auto max-w-4xl space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <span id="db-conn-form-heading" class="text-xs font-medium text-[#ededed]">Add Connection</span>
+                  <button id="db-conn-cancel-btn" type="button" class="btn-neutral h-6 rounded-md px-2 text-[11px] font-medium">
+                    Cancel
+                  </button>
+                </div>
+
+                <div class="grid grid-cols-1 gap-2 md:grid-cols-12">
+                  <div class="md:col-span-6">
+                    <label for="db-conn-name" class="mb-0.5 block text-[10px] text-[#85858b]">Connection label</label>
+                    <input
+                      id="db-conn-name"
+                      type="text"
+                      required
+                      placeholder="e.g. Local App DB"
+                      class="h-7 w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 text-xs text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
+                    />
+                  </div>
+                  <div class="md:col-span-3">
+                    <label for="db-conn-engine" class="mb-0.5 block text-[10px] text-[#85858b]">Engine</label>
+                    <select
+                      id="db-conn-engine"
+                      class="h-7 w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 text-xs text-[#ededed] outline-none focus:border-white/25"
+                    >
+                      <option value="sqlite">SQLite</option>
+                      <option value="postgres">PostgreSQL</option>
+                      <option value="mysql">MySQL</option>
+                      <option value="redis">Redis</option>
+                    </select>
+                  </div>
+                </div>
+
+                <!-- SQLite fields -->
+                <div id="db-conn-sqlite-fields" class="space-y-1.5">
+                  <div>
+                    <label for="db-conn-target" class="mb-0.5 block text-[10px] text-[#85858b]">SQLite database file</label>
+                    <input
+                      id="db-conn-target"
+                      type="text"
+                      placeholder="data/app.db"
+                      class="h-7 w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 font-mono text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
+                    />
+                    <p class="mt-1 text-[10px] text-[#85858b]">Path relative to the workspace root, or an absolute file path.</p>
+                  </div>
+                </div>
+
+                <!-- Server database fields -->
+                <div id="db-conn-server-fields" class="hidden space-y-1.5">
+                  <div class="grid grid-cols-2 gap-2 md:grid-cols-12">
+                    <div class="md:col-span-5">
+                      <label for="db-conn-host" class="mb-0.5 block text-[10px] text-[#85858b]">Host</label>
+                      <input
+                        id="db-conn-host"
+                        type="text"
+                        placeholder="localhost"
+                        class="h-7 w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 font-mono text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
+                      />
+                    </div>
+                    <div class="md:col-span-2">
+                      <label for="db-conn-port" class="mb-0.5 block text-[10px] text-[#85858b]">Port</label>
+                      <input
+                        id="db-conn-port"
+                        type="number"
+                        min="1"
+                        max="65535"
+                        placeholder="5432"
+                        class="h-7 w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 font-mono text-[11px] tabular-nums text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
+                      />
+                    </div>
+                    <div class="md:col-span-5">
+                      <label for="db-conn-database" id="db-conn-database-label" class="mb-0.5 block text-[10px] text-[#85858b]">Database</label>
+                      <input
+                        id="db-conn-database"
+                        type="text"
+                        placeholder="app_db"
+                        class="h-7 w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 font-mono text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
+                      />
+                    </div>
+                    <div id="db-conn-username-field" class="md:col-span-4">
+                      <label for="db-conn-username" class="mb-0.5 block text-[10px] text-[#85858b]">Username</label>
+                      <input
+                        id="db-conn-username"
+                        type="text"
+                        autocomplete="off"
+                        placeholder="postgres"
+                        class="h-7 w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 font-mono text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
+                      />
+                    </div>
+                    <div class="md:col-span-4">
+                      <label for="db-conn-password" class="mb-0.5 block text-[10px] text-[#85858b]">Password</label>
+                      <input
+                        id="db-conn-password"
+                        type="password"
+                        autocomplete="off"
+                        placeholder="Optional"
+                        class="h-7 w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2.5 font-mono text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
+                      />
+                    </div>
+                  </div>
+                  <p class="text-[10px] text-[#85858b]">Leave password blank if your database allows passwordless/local auth.</p>
+                </div>
+
+                <div class="flex flex-wrap items-center justify-end gap-1.5">
+                  <button id="db-test-conn-btn" type="button" class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                    Test Connection
+                  </button>
+                  <button id="db-conn-save-btn" type="submit" class="btn-primary h-7 rounded-lg px-3 text-[11px] font-medium">
+                    Save Connection
+                  </button>
+                </div>
               </form>
             </div>
 
             <div class="flex min-h-0 flex-1 overflow-hidden bg-[#0f0f10]">
-              <!-- Left Schema / Tables Sidebar -->
-              <aside class="flex w-52 shrink-0 flex-col border-r border-white/[0.08] bg-[#141415]">
+              <!-- Left Databases / Tables Sidebar -->
+              <aside class="flex w-56 shrink-0 flex-col border-r border-white/[0.08] bg-[#141415]">
                 <div class="flex items-center justify-between border-b border-white/[0.08] px-2.5 py-1.5">
-                  <span id="db-schema-heading" class="text-[11px] font-medium text-[#a1a1a6]">Tables</span>
+                  <span id="db-schema-heading" class="text-[11px] font-medium text-[#a1a1a6]">Databases</span>
+                  <span id="db-connection-count" class="font-mono text-[10px] tabular-nums text-[#85858b]">0</span>
                 </div>
                 <div class="border-b border-white/[0.08] p-2">
                   <input
                     id="db-table-filter"
                     type="text"
                     autocomplete="off"
-                    placeholder="Filter tables"
+                    placeholder="Filter databases or tables"
                     class="h-7 w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
                   />
                 </div>
-                <div id="db-table-list" class="min-h-0 flex-1 overflow-y-auto p-1.5"></div>
+                <div id="db-database-tree" class="min-h-0 flex-1 overflow-y-auto p-1.5"></div>
               </aside>
 
               <!-- Right Query Editor + Tabular Results -->
@@ -2109,6 +2244,20 @@
                     </div>
                     <span id="db-result-meta" class="font-mono text-[10px] tabular-nums text-[#85858b]">Ready</span>
                   </div>
+                </div>
+                <div id="db-ai-panel" class="hidden border-b border-white/[0.08] bg-[#141415] p-3">
+                  <div class="mb-1.5 flex items-center justify-between gap-2">
+                    <span id="db-ai-title" class="text-[11px] font-medium text-[#ededed]">AI Assistant</span>
+                    <div class="flex items-center gap-1.5">
+                      <button id="db-ai-insert-btn" type="button" class="btn-primary hidden h-6 rounded-md px-2 text-[10px] font-medium">
+                        Use SQL
+                      </button>
+                      <button id="db-ai-close-btn" type="button" class="btn-neutral h-6 rounded-md px-2 text-[10px] font-medium">
+                        Close
+                      </button>
+                    </div>
+                  </div>
+                  <div id="db-ai-output" class="max-h-52 overflow-y-auto rounded-lg border border-white/[0.08] bg-[#0f0f10] p-2.5 text-[11px] leading-relaxed text-[#d4d4d8]"></div>
                 </div>
                 <div id="db-result-host" class="min-h-0 flex-1 overflow-auto bg-[#0f0f10]"></div>
               </div>
@@ -2429,15 +2578,15 @@
                   <div
                     id="squad-handoff-mode"
                     role="radiogroup"
-                    aria-label="Mode handoff Squad"
-                    class="hidden inline-flex h-7 items-center rounded border border-slate-700 bg-slate-950 p-0.5"
+                    aria-label="Squad handoff mode"
+                    class="hidden inline-flex h-7 items-center rounded-lg border border-white/[0.08] bg-[#0f0f10] p-0.5"
                   >
                     <button
                       type="button"
                       role="radio"
                       aria-checked="true"
                       data-mode="auto"
-                      class="squad-mode-btn h-6 rounded px-2 text-[11px] font-medium transition"
+                      class="squad-mode-btn h-6 rounded-md px-2 text-[11px] font-medium transition-colors duration-150"
                     >
                       Auto
                     </button>
@@ -2446,21 +2595,21 @@
                       role="radio"
                       aria-checked="false"
                       data-mode="manual_gate"
-                      class="squad-mode-btn h-6 rounded px-2 text-[11px] font-medium transition"
+                      class="squad-mode-btn h-6 rounded-md px-2 text-[11px] font-medium transition-colors duration-150"
                     >
                       Manual Gate
                     </button>
                   </div>
                   <div
                     id="squad-loop-control"
-                    class="hidden inline-flex h-7 items-center gap-1 rounded border border-slate-700 bg-slate-950 px-2 font-mono text-[11px] tabular-nums text-slate-300"
+                    class="hidden inline-flex h-7 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 font-mono text-[11px] tabular-nums text-[#a1a1a6]"
                   >
                     <span id="squad-loop-label">Loop 0/5</span>
                     <select
                       id="squad-max-loops-select"
-                      aria-label="Batas maksimal loop revisi"
-                      title="Batas maksimal loop revisi"
-                      class="h-5 rounded border border-slate-700 bg-slate-900 px-1 font-mono text-[10px] tabular-nums text-slate-200 outline-none focus:border-[var(--studio-primary-border)]"
+                      aria-label="Max revision loops"
+                      title="Max revision loops"
+                      class="h-5 rounded border border-white/[0.08] bg-[#19191b] px-1 font-mono text-[10px] tabular-nums text-[#ededed] outline-none focus:border-white/25"
                     >
                       <option value="1">1</option>
                       <option value="2">2</option>
@@ -2474,8 +2623,8 @@
                       <option value="10">10</option>
                     </select>
                   </div>
-                  <button id="squad-stop-btn" type="button" class="btn-danger hidden h-7 rounded px-3 text-[11px] font-medium">
-                    Hentikan
+                  <button id="squad-stop-btn" type="button" class="btn-danger hidden h-7 rounded-lg px-3 text-[11px] font-medium">
+                    Stop
                   </button>
                 </div>
               </div>
@@ -2483,19 +2632,20 @@
               <!-- Collapsible New Session Form -->
               <form
                 id="squad-create-form"
-                class="hidden space-y-2 rounded-lg border border-slate-700 bg-slate-950/90 p-3"
+                class="hidden space-y-2.5 rounded-xl border border-white/[0.08] bg-[#19191b] p-3"
               >
                 <div class="grid grid-cols-1 gap-2 md:grid-cols-3">
                   <input
                     id="squad-new-title"
                     type="text"
                     required
-                    placeholder="Judul fitur / aplikasi (mis. Sistem Autentikasi OAuth)"
-                    class="h-8 rounded border border-slate-700 bg-slate-900 px-3 text-xs text-slate-100 outline-none focus:border-[var(--studio-primary-border)] md:col-span-2"
+                    placeholder="Feature or app title (e.g. OAuth Authentication System)"
+                    class="h-8 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-3 text-xs text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25 md:col-span-2"
                   />
                   <select
                     id="squad-new-preset"
-                    class="h-8 rounded border border-slate-700 bg-slate-900 px-2 text-xs text-slate-100 outline-none focus:border-[var(--studio-primary-border)]"
+                    aria-label="Squad preset"
+                    class="h-8 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 text-xs text-[#ededed] outline-none focus:border-white/25"
                   >
                     <option value="full">Full Professional Squad (PM → QA)</option>
                     <option value="backend">Backend / API Squad (Skip UI/UX)</option>
@@ -2505,39 +2655,39 @@
                 <div class="relative">
                   <div
                     id="squad-new-brief-mention-menu"
-                    class="hidden absolute left-0 right-0 top-full z-30 mt-1 max-h-56 overflow-y-auto rounded-lg border border-cyan-500/40 bg-slate-950/95 p-1 font-mono text-[11px] shadow-xl"
+                    class="hidden absolute left-0 right-0 top-full z-30 mt-1 max-h-56 overflow-y-auto rounded-lg border border-white/10 bg-[#141415] p-1 font-mono text-[11px] shadow-xl"
                   ></div>
                   <textarea
                     id="squad-new-brief"
                     rows="2"
                     required
-                    placeholder="Jelaskan tujuan, konteks, dan batasan fitur secara singkat... (ketik @ untuk tag file/folder)"
-                    class="w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100 outline-none focus:border-[var(--studio-primary-border)]"
+                    placeholder="Describe the goal, context, and constraints briefly (type @ to tag files or folders)"
+                    class="w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-3 py-2 text-xs text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
                   ></textarea>
                 </div>
                 <input
                   id="squad-new-design-ref"
                   type="text"
                   maxlength="500"
-                  placeholder="Referensi Desain / MCP / .figcraft (opsional): path design/app.figcraft, URL Figma, atau ID Stitch..."
-                  aria-label="Referensi Desain, path .figcraft lokal, atau MCP opsional"
-                  class="h-8 w-full rounded border border-slate-700 bg-slate-900 px-3 text-xs text-slate-100 outline-none focus:border-[var(--studio-primary-border)]"
+                  placeholder="Design reference / MCP / .figcraft (optional): design/app.figcraft, Figma URL, or Stitch ID"
+                  aria-label="Optional design reference, local .figcraft path, or MCP"
+                  class="h-8 w-full rounded-lg border border-white/[0.08] bg-[#0f0f10] px-3 text-xs text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
                 />
-                <div class="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800 bg-slate-900/60 px-2.5 py-2">
+                <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-[#141415] px-2.5 py-2">
                   <div class="flex flex-wrap items-center gap-2">
-                    <span class="text-[11px] text-slate-400">Engine UI/UX</span>
+                    <span class="text-[11px] text-[#85858b]">UI/UX Engine</span>
                     <div
                       id="squad-new-engine-group"
                       role="radiogroup"
-                      aria-label="Mode Engine Desain UI/UX"
-                      class="inline-flex h-7 items-center rounded border border-slate-700 bg-slate-950 p-0.5"
+                      aria-label="UI/UX design engine mode"
+                      class="inline-flex h-7 items-center rounded-lg border border-white/[0.08] bg-[#0f0f10] p-0.5"
                     >
                       <button
                         type="button"
                         role="radio"
                         aria-checked="true"
                         data-engine="auto"
-                        class="squad-new-engine-btn btn-primary h-6 rounded px-2 text-[11px] font-medium"
+                        class="squad-new-engine-btn btn-primary h-6 rounded-md px-2 text-[11px] font-medium transition-colors duration-150"
                       >
                         Auto
                       </button>
@@ -2546,7 +2696,7 @@
                         role="radio"
                         aria-checked="false"
                         data-engine="figcraft"
-                        class="squad-new-engine-btn h-6 rounded px-2 text-[11px] font-medium text-slate-400 hover:text-slate-100"
+                        class="squad-new-engine-btn h-6 rounded-md px-2 text-[11px] font-medium text-[#85858b] transition-colors duration-150 hover:text-[#ededed]"
                       >
                         FigCraft
                       </button>
@@ -2555,7 +2705,7 @@
                         role="radio"
                         aria-checked="false"
                         data-engine="local_canvas"
-                        class="squad-new-engine-btn h-6 rounded px-2 text-[11px] font-medium text-slate-400 hover:text-slate-100"
+                        class="squad-new-engine-btn h-6 rounded-md px-2 text-[11px] font-medium text-[#85858b] transition-colors duration-150 hover:text-[#ededed]"
                       >
                         Local Canvas
                       </button>
@@ -2572,32 +2722,32 @@
                       id="squad-new-figcraft-bin"
                       type="text"
                       autocomplete="off"
-                      placeholder="Path figcraft-cli kustom (opsional)"
-                      aria-label="Path binary figcraft-cli kustom opsional"
-                      class="h-7 w-48 rounded border border-slate-700 bg-slate-950 px-2 font-mono text-[11px] text-slate-100 placeholder-slate-500 outline-none focus:border-[var(--studio-primary-border)]"
+                      placeholder="Custom figcraft-cli path (optional)"
+                      aria-label="Optional custom figcraft-cli binary path"
+                      class="h-7 w-48 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 font-mono text-[11px] text-[#ededed] placeholder-[#85858b] outline-none focus:border-white/25"
                     />
-                    <button id="squad-figcraft-recheck-btn" type="button" class="btn-neutral h-7 rounded px-2 text-[11px]">
-                      Cek Ulang
+                    <button id="squad-figcraft-recheck-btn" type="button" class="btn-neutral h-7 rounded-lg px-2.5 text-[11px] font-medium">
+                      Re-check
                     </button>
                   </div>
                 </div>
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <label class="flex items-center gap-2 text-[11px] text-slate-400">
-                      <span>Mode Handoff</span>
+                  <div class="flex flex-wrap items-center gap-3">
+                    <label class="flex items-center gap-2 text-[11px] text-[#85858b]">
+                      <span>Handoff Mode</span>
                       <select
                         id="squad-new-handoff-mode"
-                        class="h-7 rounded border border-slate-700 bg-slate-900 px-2 text-[11px] text-slate-100 outline-none focus:border-[var(--studio-primary-border)]"
+                        class="h-7 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 text-[11px] text-[#ededed] outline-none focus:border-white/25"
                       >
                         <option value="auto" selected>Auto-Handoff (Autopilot)</option>
-                        <option value="manual_gate">Manual Gate (Setujui &amp; Lanjut)</option>
+                        <option value="manual_gate">Manual Gate (Approve &amp; Continue)</option>
                       </select>
                     </label>
-                    <label class="flex items-center gap-2 text-[11px] text-slate-400">
-                      <span>Maks. Loop Revisi</span>
+                    <label class="flex items-center gap-2 text-[11px] text-[#85858b]">
+                      <span>Max Revision Loops</span>
                       <select
                         id="squad-new-max-loops"
-                        class="h-7 rounded border border-slate-700 bg-slate-900 px-2 font-mono text-[11px] tabular-nums text-slate-100 outline-none focus:border-[var(--studio-primary-border)]"
+                        class="h-7 rounded-lg border border-white/[0.08] bg-[#0f0f10] px-2 font-mono text-[11px] tabular-nums text-[#ededed] outline-none focus:border-white/25"
                       >
                         <option value="1">1</option>
                         <option value="2">2</option>
@@ -2775,7 +2925,7 @@
               <div
                 id="squad-stepper"
                 role="navigation"
-                aria-label="Tahapan Senior Squad"
+                aria-label="Senior Squad Stages"
                 class="grid grid-cols-2 gap-2 md:grid-cols-6"
               ></div>
             </div>

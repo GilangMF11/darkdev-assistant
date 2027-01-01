@@ -130,12 +130,12 @@ export function formatIssuesAsMarkdown(title: string, issues: SquadIssue[]): str
   const resolvedCount = issues.length - openCount;
   const summary =
     openCount === 0
-      ? `> **Status:** Semua temuan (${issues.length}) telah terselesaikan.`
-      : `> **Status:** ${openCount} terbuka · ${resolvedCount} selesai (total ${issues.length} temuan).`;
+      ? `> **Status:** All findings (${issues.length}) have been resolved.`
+      : `> **Status:** ${openCount} open · ${resolvedCount} resolved (total ${issues.length} findings).`;
 
   const sections = issues.map((iss) => {
     const meta = `**Reporter:** \`@${iss.reporterRole}\` · **Severity:** \`${iss.severity}\` · **Status:** \`${iss.status}\``;
-    const detail = (iss.detail ?? "").trim() || "_Tidak ada detail tambahan._";
+    const detail = (iss.detail ?? "").trim() || "_No additional details._";
     return `## ${iss.id} · ${iss.title}\n\n${meta}\n\n${detail}`;
   });
 

@@ -224,7 +224,7 @@ pub fn start_local_server(app: AppHandle, shared_state: SharedAppState) -> Arc<S
         {
             Ok(rt) => rt,
             Err(err) => {
-                eprintln!("Gagal membuat Tokio runtime untuk local server: {err}");
+                eprintln!("Failed to create Tokio runtime for local server: {err}");
                 return;
             }
         };
@@ -244,14 +244,14 @@ pub fn start_local_server(app: AppHandle, shared_state: SharedAppState) -> Arc<S
             let addr = SocketAddr::from(([127, 0, 0, 1], server_hub.port));
             match tokio::net::TcpListener::bind(addr).await {
                 Ok(listener) => {
-                    eprintln!("Darkdev local server aktif di http://{addr}");
+                    eprintln!("Darkdev local server active at http://{addr}");
                     if let Err(err) = axum::serve(listener, router).await {
-                        eprintln!("Darkdev local server berhenti dengan error: {err}");
+                        eprintln!("Darkdev local server stopped with error: {err}");
                     }
                 }
                 Err(err) => {
                     eprintln!(
-                        "Gagal bind Darkdev local server di {addr} (port mungkin sedang dipakai): {err}"
+                        "Failed to bind Darkdev local server at {addr} (port may be in use): {err}"
                     );
                 }
             }
@@ -405,29 +405,29 @@ fn normalize_agent_result(status: &str, raw_summary: Option<String>) -> (bool, S
             || lc.contains("no_tool_call")
             || lc.contains("end_turn")
             || lc == "model_stop"
-            || lc == "sesi berhenti: model_stop"
+            || lc == "sesi berhenti: model_stop" || lc == "session stopped: model_stop"
         {
             return (
                 false,
-                "Meow! Tugas selesai, semua langkah berhasil.".to_string(),
+                "Meow! Task complete, all steps succeeded.".to_string(),
             );
         }
         if lc.contains("user_cancelled") || lc.contains("cancelled") {
             is_error = false;
-            return (is_error, "Tugas dihentikan atas permintaanmu.".to_string());
+            return (is_error, "Task stopped at your request.".to_string());
         }
         if lc.contains("max_turns") || lc.contains("max_iterations") {
             return (
                 true,
-                "Sesi berhenti: batas langkah maksimum tercapai.".to_string(),
+                "Session stopped: maximum step limit reached.".to_string(),
             );
         }
     }
 
     let default_summary = if is_error {
-        "Meow... ada langkah yang gagal. Cek log Antigravity ya."
+        "Meow... some step failed. Check the Antigravity log."
     } else {
-        "Meow! Tugas selesai, semua langkah berhasil."
+        "Meow! Task complete, all steps succeeded."
     };
 
     let summary = cleaned
@@ -746,11 +746,11 @@ mod tests {
     fn normalize_agent_result_fills_defaults_and_detects_error() {
         let (is_error, summary) = normalize_agent_result("error", None);
         assert!(is_error);
-        assert!(summary.contains("gagal"));
+        assert!(summary.contains("failed"));
 
         let (is_error, summary) = normalize_agent_result("success", Some("   ".to_string()));
         assert!(!is_error);
-        assert!(summary.contains("berhasil"));
+        assert!(summary.contains("succeeded"));
 
         let (is_error, summary) =
             normalize_agent_result("failed", Some("unit test merah".to_string()));
@@ -760,6 +760,6 @@ mod tests {
         let (is_error, summary) =
             normalize_agent_result("error", Some("Sesi berhenti: NOT_TO_CALL".to_string()));
         assert!(!is_error);
-        assert!(summary.contains("Tugas selesai"));
+        assert!(summary.contains("Task complete"));
     }
 }

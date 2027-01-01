@@ -328,6 +328,10 @@ export async function saveActiveFile(): Promise<void> {
 const lastFileSignatures = new Map<string, string>();
 let realtimeSyncInFlight = false;
 
+export function resetEditorRealtimeState(): void {
+  lastFileSignatures.clear();
+}
+
 export async function reloadOpenTabsFromDisk(): Promise<void> {
   const scrollEl = document.getElementById("editor-scroll");
   let anyChanged = false;

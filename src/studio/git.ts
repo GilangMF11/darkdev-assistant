@@ -37,7 +37,7 @@ export async function refreshGitStatus(): Promise<void> {
 
     if (listEl) {
       if (items.length === 0) {
-        listEl.innerHTML = `<div class="px-2 py-1 text-[10px] text-slate-500">Working tree bersih</div>`;
+        listEl.innerHTML = `<div class="px-2 py-1 text-[10px] text-slate-500">Working tree is clean</div>`;
       } else {
         listEl.innerHTML = "";
         for (const item of items) {
@@ -61,7 +61,7 @@ export async function refreshGitStatus(): Promise<void> {
 
     if (panelFilesEl) {
       if (items.length === 0) {
-        panelFilesEl.innerHTML = `<div class="px-1.5 py-1 text-[10px] text-slate-500">Working tree bersih — tidak ada file yang berubah.</div>`;
+        panelFilesEl.innerHTML = `<div class="px-1.5 py-1 text-[10px] text-slate-500">Working tree is clean — no changed files.</div>`;
       } else {
         panelFilesEl.innerHTML = "";
         for (const item of items) {
@@ -121,8 +121,8 @@ export async function refreshGitStatus(): Promise<void> {
             discardBtn.className = "btn-danger rounded px-1.5 py-0.5 text-[10px]";
             discardBtn.addEventListener("click", async () => {
               const ok = await openConfirmModal(
-                "Batalkan Perubahan",
-                `Kembalikan '${item.path}' ke kondisi commit terakhir? Perubahan lokal akan hilang.`,
+                "Discard Changes",
+                `Revert '${item.path}' to the last commit? Local changes will be lost.`,
                 "Discard"
               );
               if (!ok) return;
@@ -133,7 +133,7 @@ export async function refreshGitStatus(): Promise<void> {
                   await openFileInEditor(item.path, true);
                 }
                 await loadGitDiff();
-                showToast(`Perubahan dibatalkan: ${item.path}`);
+                showToast(`Changes discarded: ${item.path}`);
               } catch (err) {
                 showToast(String(err), true);
               }
@@ -148,13 +148,13 @@ export async function refreshGitStatus(): Promise<void> {
     }
   } catch {
     if (branchSelect) {
-      branchSelect.innerHTML = `<option value="">(Bukan Git)</option>`;
+      branchSelect.innerHTML = `<option value="">(Not Git)</option>`;
     }
     if (listEl) {
-      listEl.innerHTML = `<div class="px-2 py-1 text-[10px] text-slate-500">Bukan repo Git</div>`;
+      listEl.innerHTML = `<div class="px-2 py-1 text-[10px] text-slate-500">Not a Git repo</div>`;
     }
     if (panelFilesEl) {
-      panelFilesEl.innerHTML = `<div class="px-1.5 py-1 text-[10px] text-slate-500">Workspace bukan repositori Git.</div>`;
+      panelFilesEl.innerHTML = `<div class="px-1.5 py-1 text-[10px] text-slate-500">Workspace is not a Git repository.</div>`;
     }
   }
 }
@@ -164,7 +164,7 @@ export async function loadGitDiff(relPath?: string): Promise<void> {
   const viewerEl = document.getElementById("diff-viewer");
   switchTab("diff");
   if (titleEl) {
-    titleEl.textContent = relPath ? `Git Diff — ${relPath}` : "Git Diff (Seluruh Workspace)";
+    titleEl.textContent = relPath ? `Git Diff — ${relPath}` : "Git Diff (Entire Workspace)";
   }
   if (!viewerEl) return;
 
@@ -217,7 +217,7 @@ export function setupGitEvents(): void {
     try {
       await invoke("workspace_git_stage", { relPath: null });
       await refreshGitStatus();
-      showToast("Semua perubahan telah di-stage.");
+      showToast("All changes staged.");
     } catch (err) {
       showToast(String(err), true);
     }
@@ -227,7 +227,7 @@ export function setupGitEvents(): void {
     try {
       await invoke("workspace_git_unstage", { relPath: null });
       await refreshGitStatus();
-      showToast("Semua perubahan telah di-unstage.");
+      showToast("All changes unstaged.");
     } catch (err) {
       showToast(String(err), true);
     }
@@ -246,32 +246,32 @@ export function setupGitEvents(): void {
   });
   gitReviewFixBtn?.addEventListener("click", () => {
     if (!latestGitReviewText.trim()) {
-      showToast("Jalankan AI Review Diff terlebih dahulu.", true);
+      showToast("Run AI Review Diff first.", true);
       return;
     }
     const agentToggle = document.getElementById("use-agent-mode") as HTMLInputElement | null;
     if (agentToggle) agentToggle.checked = true;
     triggerChatPromptImmediately(
-      `Berdasarkan hasil AI Pre-Push Code Review berikut, tolong perbaiki temuan bug, edge case, atau masalah keamanan secara langsung pada file terkait di workspace (baca file terkait terlebih dahulu sebelum mengedit):\n\n${latestGitReviewText}`
+      `Based on the following AI Pre-Push Code Review findings, fix the bugs, edge cases, or security issues directly in the related workspace files (read the files first before editing):\n\n${latestGitReviewText}`
     );
-    showToast("Mengirim temuan review ke Native AI Agent...");
+    showToast("Sending review findings to Native AI Agent...");
   });
   gitAiReviewBtn?.addEventListener("click", async () => {
     const provider =
       (document.getElementById("llm-provider-select") as HTMLSelectElement)?.value ?? "gemini";
     if (!gitReviewBox || !gitReviewContent) return;
     gitAiReviewBtn.disabled = true;
-    gitAiReviewBtn.textContent = "Mereview...";
+    gitAiReviewBtn.textContent = "Reviewing...";
     if (gitReviewFixBtn) gitReviewFixBtn.disabled = true;
     latestGitReviewText = "";
     gitReviewBox.classList.remove("hidden");
-    gitReviewContent.textContent = "AI sedang melakukan Pre-Push Code Review terhadap git diff...";
+    gitReviewContent.textContent = "AI is running a Pre-Push Code Review on the git diff...";
     try {
       const review = await invoke<string>("workspace_git_review_diff", { provider });
       latestGitReviewText = review;
       gitReviewContent.innerHTML = renderMarkdownToHtml(review);
       if (gitReviewFixBtn) gitReviewFixBtn.disabled = false;
-      showToast("AI Pre-Push Code Review selesai.");
+      showToast("AI Pre-Push Code Review completed.");
     } catch (err) {
       gitReviewContent.textContent = `Error: ${String(err)}`;
     } finally {
@@ -287,12 +287,12 @@ export function setupGitEvents(): void {
       (document.getElementById("llm-provider-select") as HTMLSelectElement)?.value ?? "gemini";
     if (!commitInput) return;
     gitAiMsgBtn.disabled = true;
-    gitAiMsgBtn.textContent = "Membuat...";
+    gitAiMsgBtn.textContent = "Generating...";
     try {
       const msg = await invoke<string>("workspace_git_generate_commit_message", { provider });
       commitInput.value = msg;
       commitInput.focus();
-      showToast("Pesan commit dibuat oleh AI.");
+      showToast("Commit message generated by AI.");
     } catch (err) {
       showToast(String(err), true);
     } finally {
@@ -307,7 +307,7 @@ export function setupGitEvents(): void {
     if (!commitInput) return;
     const message = commitInput.value.trim();
     if (!message) {
-      showToast("Isi pesan commit terlebih dahulu.", true);
+      showToast("Enter a commit message first.", true);
       return;
     }
     try {
@@ -315,7 +315,7 @@ export function setupGitEvents(): void {
       commitInput.value = "";
       await refreshWorkspace();
       await loadGitDiff();
-      showToast(res.split("\n")[0] || "Commit berhasil!");
+      showToast(res.split("\n")[0] || "Commit succeeded!");
     } catch (err) {
       showToast(String(err), true);
     }

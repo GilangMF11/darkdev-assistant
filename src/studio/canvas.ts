@@ -1,7 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
+import { WorkspaceEntry } from "../types";
 import { openFileInEditor } from "./editor";
 import { analyzeAntiSlop, prepareSandboxedCanvasHtml } from "./squadCanvasHelpers";
-import { escapeHtml, showToast, studioState, switchTab } from "./state";
+import {
+  escapeHtml,
+  showToast,
+  studioState,
+  switchTab,
+  WORKSPACE_DRAG_MIME,
+} from "./state";
 
 let canvasFiles: string[] = [];
 let selectedCanvasPath = "";
@@ -10,6 +17,22 @@ let canvasViewport: "desktop" | "tablet" | "mobile" = "desktop";
 function isPreviewableDesignPath(path: string): boolean {
   const lower = path.toLowerCase();
   return lower.endsWith(".html") || lower.endsWith(".htm") || lower.endsWith(".svg");
+}
+
+function renderCanvasSelect(): void {
+  const select = document.getElementById("standalone-canvas-select") as HTMLSelectElement | null;
+  if (!select) return;
+  if (canvasFiles.length === 0) {
+    select.innerHTML = `<option value="">No HTML or SVG files in workspace</option>`;
+    return;
+  }
+  select.innerHTML = canvasFiles
+    .map(
+      (p) =>
+        `<option value="${escapeHtml(p)}"${p === selectedCanvasPath ? " selected" : ""}>${escapeHtml(p)}</option>`
+    )
+    .join("");
+  select.value = selectedCanvasPath;
 }
 
 function applyCanvasViewport(): void {
@@ -82,10 +105,11 @@ async function renderSelectedCanvasFile(): Promise<void> {
 }
 
 export async function loadStandaloneCanvasFiles(): Promise<void> {
-  const select = document.getElementById("standalone-canvas-select") as HTMLSelectElement | null;
   try {
-    const allPaths = await invoke<string[]>("workspace_list_all_paths");
-    canvasFiles = allPaths.filter(isPreviewableDesignPath);
+    const entries = await invoke<WorkspaceEntry[]>("workspace_list_all_paths", {
+      maxEntries: 2000,
+    });
+    canvasFiles = entries.filter((e) => !e.isDir && isPreviewableDesignPath(e.path)).map((e) => e.path);
     if (!selectedCanvasPath || !canvasFiles.includes(selectedCanvasPath)) {
       selectedCanvasPath =
         canvasFiles.find((p) => p.endsWith("02_design_preview.html")) ??
@@ -93,24 +117,76 @@ export async function loadStandaloneCanvasFiles(): Promise<void> {
         canvasFiles[0] ??
         "";
     }
-    if (select) {
-      if (canvasFiles.length === 0) {
-        select.innerHTML = `<option value="">No HTML or SVG files in workspace</option>`;
-      } else {
-        select.innerHTML = canvasFiles
-          .map(
-            (p) =>
-              `<option value="${escapeHtml(p)}"${p === selectedCanvasPath ? " selected" : ""}>${escapeHtml(p)}</option>`
-          )
-          .join("");
-      }
-    }
+    renderCanvasSelect();
     await renderSelectedCanvasFile();
   } catch {
     canvasFiles = [];
     selectedCanvasPath = "";
+    renderCanvasSelect();
     await renderSelectedCanvasFile();
   }
+}
+
+function isWorkspacePathDrag(event: DragEvent): boolean {
+  if (studioState.draggedWorkspacePath) return true;
+  const types = event.dataTransfer?.types;
+  return !!types && Array.from(types).includes(WORKSPACE_DRAG_MIME);
+}
+
+function readDraggedWorkspacePath(event: DragEvent): string {
+  const dt = event.dataTransfer;
+  const typed = dt?.getData(WORKSPACE_DRAG_MIME);
+  if (typed) return typed;
+  const plain = dt?.getData("text/plain");
+  if (plain && !/^[a-z][a-z0-9+.-]*:/i.test(plain)) return plain;
+  return studioState.draggedWorkspacePath ?? "";
+}
+
+async function applyDroppedPathToCanvas(rawPath: string): Promise<void> {
+  const path = rawPath.trim().replace(/^\.\//, "");
+  if (!path) return;
+  if (!isPreviewableDesignPath(path)) {
+    showToast("Design Canvas only previews .html, .htm, or .svg files", true);
+    return;
+  }
+  if (!canvasFiles.includes(path)) canvasFiles.push(path);
+  selectedCanvasPath = path;
+  switchTab("canvas");
+  renderCanvasSelect();
+  await renderSelectedCanvasFile();
+}
+
+function attachCanvasDropTarget(el: HTMLElement | null): void {
+  if (!el) return;
+  const setActive = (active: boolean) => el.classList.toggle("canvas-drop-active", active);
+
+  el.addEventListener("dragenter", (event) => {
+    if (!isWorkspacePathDrag(event)) return;
+    event.preventDefault();
+    setActive(true);
+  });
+
+  el.addEventListener("dragover", (event) => {
+    if (!isWorkspacePathDrag(event)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+    setActive(true);
+  });
+
+  el.addEventListener("dragleave", (event) => {
+    const next = event.relatedTarget as Node | null;
+    if (next && el.contains(next)) return;
+    setActive(false);
+  });
+
+  el.addEventListener("drop", (event) => {
+    setActive(false);
+    if (!isWorkspacePathDrag(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const path = readDraggedWorkspacePath(event);
+    if (path) void applyDroppedPathToCanvas(path);
+  });
 }
 
 export function setupStandaloneCanvasEvents(): void {
@@ -137,4 +213,7 @@ export function setupStandaloneCanvasEvents(): void {
       applyCanvasViewport();
     });
   });
+
+  attachCanvasDropTarget(document.querySelector<HTMLElement>('.studio-tab[data-tab="canvas"]'));
+  attachCanvasDropTarget(document.getElementById("panel-canvas"));
 }

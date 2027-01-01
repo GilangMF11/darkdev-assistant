@@ -284,7 +284,7 @@ fn normalize_rel_path(path: &Path) -> String {
 pub fn validate_postman_folder(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err("Path folder Postman tidak boleh kosong.".to_string());
+        return Err("Postman folder path cannot be empty.".to_string());
     }
 
     let expanded: PathBuf =
@@ -292,7 +292,7 @@ pub fn validate_postman_folder(raw: &str) -> Result<String, String> {
             let home = std::env::var("HOME")
                 .or_else(|_| std::env::var("USERPROFILE"))
                 .map_err(|_| {
-                    "Gagal membaca direktori home pengguna untuk ekspansi '~'.".to_string()
+                    "Failed to read the user home directory for '~' expansion.".to_string()
                 })?;
             if trimmed == "~" {
                 PathBuf::from(home)
@@ -304,20 +304,20 @@ pub fn validate_postman_folder(raw: &str) -> Result<String, String> {
         };
 
     if !expanded.exists() {
-        return Err(format!("Folder Postman tidak ditemukan: {}", expanded.display()));
+        return Err(format!("Postman folder not found: {}", expanded.display()));
     }
     if !expanded.is_dir() {
-        return Err(format!("Path bukan folder direktori: {}", expanded.display()));
+        return Err(format!("Path is not a directory: {}", expanded.display()));
     }
     std::fs::read_dir(&expanded).map_err(|err| {
         format!(
-            "Tidak dapat membaca folder Postman '{}' (periksa izin akses OS): {err}",
+            "Cannot read Postman folder '{}' (check OS permissions): {err}",
             expanded.display()
         )
     })?;
 
     let canonical = std::fs::canonicalize(&expanded)
-        .map_err(|err| format!("Folder Postman tidak dapat diakses: {err}"))?;
+        .map_err(|err| format!("Postman folder cannot be accessed: {err}"))?;
     Ok(crate::platform::normalize_workspace_key(
         &canonical.to_string_lossy(),
     ))
@@ -427,7 +427,7 @@ fn truncate_chars(text: &str, max_chars: usize) -> String {
     let mut iter = text.char_indices();
     if let Some((byte_idx, _)) = iter.nth(max_chars) {
         format!(
-            "{}\n... [dipotong pada batas {} karakter]",
+            "{}\n... [truncated at {} character limit]",
             &text[..byte_idx],
             max_chars
         )
@@ -937,18 +937,18 @@ fn parse_collection_value(val: &Value, source_rel_path: &str) -> Result<PostmanC
     // ponytail: parse defensif pakai serde_json::Value tanpa struct schema penuh v2.1
     let obj = val
         .as_object()
-        .ok_or_else(|| "Root JSON koleksi bukan objek.".to_string())?;
+        .ok_or_else(|| "Collection JSON root is not an object.".to_string())?;
     let info = obj
         .get("info")
         .and_then(|v| v.as_object())
         .ok_or_else(|| {
-            "Format koleksi tidak didukung (properti 'info' v2.1 tidak ditemukan).".to_string()
+            "Unsupported collection format (v2.1 'info' property not found).".to_string()
         })?;
     let items = obj
         .get("item")
         .and_then(|v| v.as_array())
         .ok_or_else(|| {
-            "Format koleksi tidak didukung (array 'item' v2.1 tidak ditemukan).".to_string()
+            "Unsupported collection format (v2.1 'item' array not found).".to_string()
         })?;
 
     let name = info
@@ -985,20 +985,20 @@ fn parse_environment_value(
 ) -> Result<PostmanEnvironment, String> {
     let obj = val
         .as_object()
-        .ok_or_else(|| "Root JSON environment bukan objek.".to_string())?;
+        .ok_or_else(|| "Environment JSON root is not an object.".to_string())?;
     let name = obj
         .get("name")
         .and_then(|n| n.as_str())
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .ok_or_else(|| {
-            "Format environment tidak valid (properti 'name' tidak ditemukan).".to_string()
+            "Invalid environment format ('name' property not found).".to_string()
         })?;
     let raw_values = obj
         .get("values")
         .and_then(|v| v.as_array())
         .ok_or_else(|| {
-            "Format environment tidak valid (array 'values' tidak ditemukan).".to_string()
+            "Invalid environment format ('values' array not found).".to_string()
         })?;
 
     let mut values = Vec::with_capacity(raw_values.len());
@@ -1048,14 +1048,14 @@ pub fn scan_postman_folder(workspace_root: &str, linked_folder: &str) -> Postman
             return missing_workspace_data(
                 workspace_root,
                 linked_folder,
-                format!("Path bukan folder direktori: {linked_folder}"),
+                format!("Path is not a directory: {linked_folder}"),
             );
         }
         Err(err) => {
             return missing_workspace_data(
                 workspace_root,
                 linked_folder,
-                format!("Folder Postman tidak ditemukan atau tidak dapat diakses: {err}"),
+                format!("Postman folder not found or inaccessible: {err}"),
             );
         }
     };
@@ -1064,7 +1064,7 @@ pub fn scan_postman_folder(workspace_root: &str, linked_folder: &str) -> Postman
         return missing_workspace_data(
             workspace_root,
             linked_folder,
-            format!("Izin baca folder Postman ditolak: {err}"),
+            format!("Permission to read Postman folder denied: {err}"),
         );
     }
 
@@ -1081,7 +1081,7 @@ pub fn scan_postman_folder(workspace_root: &str, linked_folder: &str) -> Postman
             Err(err) => {
                 issues.push(PostmanFileIssue {
                     source_rel_path: file.rel_path,
-                    reason: format!("Gagal membaca metadata file: {err}"),
+                    reason: format!("Failed to read file metadata: {err}"),
                     can_open_in_editor: false,
                 });
                 continue;
@@ -1092,7 +1092,7 @@ pub fn scan_postman_folder(workspace_root: &str, linked_folder: &str) -> Postman
             issues.push(PostmanFileIssue {
                 source_rel_path: file.rel_path,
                 reason: format!(
-                    "Ukuran file ({:.1} MB) melebihi batas 5 MB sehingga dilewati.",
+                    "File size ({:.1} MB) exceeds the 5 MB limit and was skipped.",
                     meta.len() as f64 / (1024.0 * 1024.0)
                 ),
                 can_open_in_editor: false,
@@ -1105,7 +1105,7 @@ pub fn scan_postman_folder(workspace_root: &str, linked_folder: &str) -> Postman
             Err(err) => {
                 issues.push(PostmanFileIssue {
                     source_rel_path: file.rel_path,
-                    reason: format!("Gagal membaca file UTF-8: {err}"),
+                    reason: format!("Failed to read UTF-8 file: {err}"),
                     can_open_in_editor: false,
                 });
                 continue;
@@ -1117,7 +1117,7 @@ pub fn scan_postman_folder(workspace_root: &str, linked_folder: &str) -> Postman
             Err(err) => {
                 issues.push(PostmanFileIssue {
                     source_rel_path: file.rel_path,
-                    reason: format!("Format JSON tidak valid: {err}"),
+                    reason: format!("Invalid JSON format: {err}"),
                     can_open_in_editor: true,
                 });
                 continue;
@@ -1171,18 +1171,18 @@ pub fn read_postman_source_file(
 ) -> Result<String, String> {
     let trimmed = source_rel_path.trim();
     if trimmed.is_empty() {
-        return Err("Path file sumber Postman tidak boleh kosong.".to_string());
+        return Err("Postman source file path cannot be empty.".to_string());
     }
 
     let rel = Path::new(trimmed);
     if rel.is_absolute() {
-        return Err("Path file sumber Postman harus berupa path relatif.".to_string());
+        return Err("Postman source file path must be a relative path.".to_string());
     }
     for comp in rel.components() {
         match comp {
             Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
                 return Err(
-                    "Path traversal ('..') tidak diizinkan pada folder Postman.".to_string()
+                    "Path traversal ('..') is not allowed in the Postman folder.".to_string()
                 );
             }
             _ => {}
@@ -1192,22 +1192,22 @@ pub fn read_postman_source_file(
     let file_name = rel
         .file_name()
         .and_then(|n| n.to_str())
-        .ok_or_else(|| "Nama file sumber Postman tidak valid.".to_string())?;
+        .ok_or_else(|| "Invalid Postman source file name.".to_string())?;
     if !is_allowed_postman_filename(file_name) {
         return Err(
-            "Hanya file *.postman_collection.json dan *.postman_environment.json yang dapat dibuka."
+            "Only *.postman_collection.json and *.postman_environment.json files can be opened."
                 .to_string(),
         );
     }
 
     let canonical_root = std::fs::canonicalize(linked_folder)
-        .map_err(|err| format!("Folder Postman tidak ditemukan: {err}"))?;
+        .map_err(|err| format!("Postman folder not found: {err}"))?;
     let candidate = canonical_root.join(rel);
     let canonical_target = std::fs::canonicalize(&candidate)
-        .map_err(|err| format!("File sumber Postman tidak ditemukan: {err}"))?;
+        .map_err(|err| format!("Postman source file not found: {err}"))?;
 
     if !canonical_target.starts_with(&canonical_root) {
-        return Err("Akses ditolak: file berada di luar folder Postman terhubung.".to_string());
+        return Err("Access denied: file is outside the linked Postman folder.".to_string());
     }
 
     // AC-10: Re-validate canonical target filename to block internal symlinks to non-Postman files (e.g. .env).
@@ -1217,22 +1217,22 @@ pub fn read_postman_source_file(
         .unwrap_or_default();
     if !is_allowed_postman_filename(canonical_name) {
         return Err(
-            "Akses ditolak: target file bukan *.postman_collection.json atau *.postman_environment.json."
+            "Access denied: target file is not *.postman_collection.json or *.postman_environment.json."
                 .to_string(),
         );
     }
 
     let meta = std::fs::metadata(&canonical_target)
-        .map_err(|err| format!("Gagal membaca metadata file: {err}"))?;
+        .map_err(|err| format!("Failed to read file metadata: {err}"))?;
     if !meta.is_file() {
-        return Err("Target bukan file reguler.".to_string());
+        return Err("Target is not a regular file.".to_string());
     }
     if meta.len() > MAX_FILE_BYTES {
-        return Err("File melebihi batas ukuran 5 MB dan tidak dapat dibuka di editor.".to_string());
+        return Err("File exceeds the 5 MB size limit and cannot be opened in the editor.".to_string());
     }
 
     std::fs::read_to_string(&canonical_target)
-        .map_err(|err| format!("Gagal membaca file Postman: {err}"))
+        .map_err(|err| format!("Failed to read Postman file: {err}"))
 }
 
 /// Computes a lightweight read-only fingerprint (path + len + mtime) for Postman files in `linked_folder`.

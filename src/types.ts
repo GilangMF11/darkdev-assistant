@@ -321,6 +321,7 @@ export const EVENT_FACING_CHANGED = "darkdev://facing-changed";
 export const EVENT_AUDIO_AMPLITUDE = "darkdev://audio-amplitude";
 export const EVENT_CHAT_RESPONSE = "darkdev://chat-response";
 export const EVENT_TOGGLE_PROMPT = "darkdev://toggle-prompt";
+export const EVENT_OPEN_EDITOR = "darkdev://open-editor";
 export const EVENT_OPEN_SETTINGS = "darkdev://open-settings";
 export const EVENT_ACTIVITY_CHANGED = "darkdev://activity-changed";
 export const EVENT_ATTENTION = "darkdev://attention";
@@ -716,6 +717,11 @@ export interface DbConnection {
   engine: DbEngine | string;
   target: string;
   source: "workspace" | "discovered" | string;
+  host?: string;
+  port?: number | null;
+  database?: string;
+  username?: string;
+  password?: string;
 }
 
 export interface DbQueryResult {

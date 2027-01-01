@@ -52,14 +52,14 @@ impl MicRecorder {
             let host = cpal::default_host();
             let Some(device) = host.default_input_device() else {
                 let _ =
-                    ready_tx.send(Err("Perangkat mikrofon default tidak ditemukan".to_string()));
+                    ready_tx.send(Err("Default microphone device not found".to_string()));
                 return;
             };
 
             let supported_config = match device.default_input_config() {
                 Ok(cfg) => cfg,
                 Err(err) => {
-                    let _ = ready_tx.send(Err(format!("Gagal membaca konfigurasi mic: {err}")));
+                    let _ = ready_tx.send(Err(format!("Failed to read mic configuration: {err}")));
                     return;
                 }
             };
@@ -111,13 +111,13 @@ impl MicRecorder {
             let stream = match stream_result {
                 Ok(s) => s,
                 Err(err) => {
-                    let _ = ready_tx.send(Err(format!("Gagal membuat input stream mic: {err}")));
+                    let _ = ready_tx.send(Err(format!("Failed to create mic input stream: {err}")));
                     return;
                 }
             };
 
             if let Err(err) = stream.play() {
-                let _ = ready_tx.send(Err(format!("Gagal memulai rekaman mic: {err}")));
+                let _ = ready_tx.send(Err(format!("Failed to start mic recording: {err}")));
                 return;
             }
 
@@ -149,7 +149,7 @@ impl MicRecorder {
                 Ok(())
             }
             Ok(Err(err)) => Err(err),
-            Err(_) => Err("Thread mikrofon berhenti sebelum siap".to_string()),
+            Err(_) => Err("Microphone thread stopped before becoming ready".to_string()),
         }
     }
 
@@ -161,16 +161,16 @@ impl MicRecorder {
                 .map_err(|_| "Mic lock poisoned".to_string())?;
             guard
                 .take()
-                .ok_or_else(|| "Rekaman mikrofon tidak sedang aktif".to_string())?
+                .ok_or_else(|| "Microphone recording is not active".to_string())?
         };
 
         let (reply_tx, reply_rx) = mpsc::channel();
         tx.send(MicCommand::Stop(reply_tx))
-            .map_err(|_| "Gagal mengirim sinyal stop ke thread mikrofon".to_string())?;
+            .map_err(|_| "Failed to send stop signal to microphone thread".to_string())?;
 
         reply_rx
             .recv()
-            .map_err(|_| "Gagal menerima hasil rekaman mikrofon".to_string())?
+            .map_err(|_| "Failed to receive microphone recording result".to_string())?
     }
 }
 
@@ -190,7 +190,7 @@ fn push_interleaved_f32(target: &Arc<Mutex<Vec<f32>>>, data: &[f32], channels: u
 /// Transcribes a recorded 16kHz WAV clip using OpenAI Whisper or Gemini API when configured.
 pub async fn transcribe_wav(clip: &RecordedClip) -> Result<String, String> {
     if !clip.has_speech {
-        return Err("Tidak ada suara yang terdeteksi (terlalu singkat atau hening).".to_string());
+        return Err("No speech detected (too short or silent).".to_string());
     }
 
     if let Ok(api_key) = std::env::var("OPENAI_API_KEY") {
@@ -206,7 +206,7 @@ pub async fn transcribe_wav(clip: &RecordedClip) -> Result<String, String> {
     }
 
     Err(format!(
-        "Audio terekam ({:.1}s), namun GEMINI_API_KEY / OPENAI_API_KEY belum diset untuk STT.",
+        "Audio recorded ({:.1}s), but GEMINI_API_KEY / OPENAI_API_KEY is not set for STT.",
         clip.duration_secs
     ))
 }
@@ -216,7 +216,7 @@ async fn transcribe_with_whisper(wav_bytes: &[u8], api_key: &str) -> Result<Stri
     let part = reqwest::multipart::Part::bytes(wav_bytes.to_vec())
         .file_name("darkdev_voice.wav")
         .mime_str("audio/wav")
-        .map_err(|err| format!("Gagal menyiapkan payload audio: {err}"))?;
+        .map_err(|err| format!("Failed to prepare audio payload: {err}"))?;
 
     let form = reqwest::multipart::Form::new()
         .text("model", "whisper-1")
@@ -228,7 +228,7 @@ async fn transcribe_with_whisper(wav_bytes: &[u8], api_key: &str) -> Result<Stri
         .multipart(form)
         .send()
         .await
-        .map_err(|err| format!("Gagal menghubungi Whisper API: {err}"))?;
+        .map_err(|err| format!("Failed to contact Whisper API: {err}"))?;
 
     if !res.status().is_success() {
         return Err(format!("Whisper API error HTTP {}", res.status()));
@@ -237,13 +237,13 @@ async fn transcribe_with_whisper(wav_bytes: &[u8], api_key: &str) -> Result<Stri
     let json: serde_json::Value = res
         .json()
         .await
-        .map_err(|err| format!("Gagal parse respon Whisper: {err}"))?;
+        .map_err(|err| format!("Failed to parse Whisper response: {err}"))?;
 
     json.get("text")
         .and_then(|v| v.as_str())
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| "Transkripsi Whisper kosong".to_string())
+        .ok_or_else(|| "Empty Whisper transcription".to_string())
 }
 
 async fn transcribe_with_gemini(wav_bytes: &[u8], api_key: &str) -> Result<String, String> {
@@ -271,7 +271,7 @@ async fn transcribe_with_gemini(wav_bytes: &[u8], api_key: &str) -> Result<Strin
         .json(&body)
         .send()
         .await
-        .map_err(|err| format!("Gagal menghubungi Gemini STT API: {err}"))?;
+        .map_err(|err| format!("Failed to contact Gemini STT API: {err}"))?;
 
     if !res.status().is_success() {
         return Err(format!("Gemini STT API error HTTP {}", res.status()));
@@ -280,11 +280,11 @@ async fn transcribe_with_gemini(wav_bytes: &[u8], api_key: &str) -> Result<Strin
     let json: serde_json::Value = res
         .json()
         .await
-        .map_err(|err| format!("Gagal parse respon Gemini STT: {err}"))?;
+        .map_err(|err| format!("Failed to parse Gemini STT response: {err}"))?;
 
     json.pointer("/candidates/0/content/parts/0/text")
         .and_then(|v| v.as_str())
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| "Transkripsi Gemini kosong".to_string())
+        .ok_or_else(|| "Empty Gemini transcription".to_string())
 }

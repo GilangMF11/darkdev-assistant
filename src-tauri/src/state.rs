@@ -11,6 +11,7 @@ pub const EVENT_SETTINGS_CHANGED: &str = "darkdev://settings-changed";
 pub const EVENT_FACING_CHANGED: &str = "darkdev://facing-changed";
 pub const EVENT_CHAT_RESPONSE: &str = "darkdev://chat-response";
 pub const EVENT_TOGGLE_PROMPT: &str = "darkdev://toggle-prompt";
+pub const EVENT_OPEN_EDITOR: &str = "darkdev://open-editor";
 pub const EVENT_OPEN_SETTINGS: &str = "darkdev://open-settings";
 pub const EVENT_ACTIVITY_CHANGED: &str = "darkdev://activity-changed";
 pub const EVENT_ATTENTION: &str = "darkdev://attention";

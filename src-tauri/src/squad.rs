@@ -54,12 +54,18 @@ pub fn is_agent_denied_or_aborted(output: &str, hub_cancelled: bool) -> bool {
     }
     let lc = output.trim().to_ascii_lowercase();
     lc.contains("eksekusi antigravity agent dibatalkan")
+        || lc.contains("antigravity agent execution cancelled")
         || lc.contains("eksekusi github copilot agent dibatalkan")
+        || lc.contains("github copilot agent execution cancelled")
         || lc.contains("eksekusi command code agent dibatalkan")
+        || lc.contains("command code agent execution cancelled")
         || lc.contains("dihentikan oleh user")
+        || lc.contains("stopped by user")
         || lc.contains("dibatalkan oleh user")
+        || lc.contains("cancelled by user")
         || lc.contains("permission check failed")
         || lc.contains("terblokir oleh izin")
+        || lc.contains("blocked by permission")
 }
 
 /// Default and bounded automatic revision loops (backward handoffs) before escalating to user.
@@ -289,7 +295,7 @@ fn resolve_role_ai(board: &SquadBoard, role: SquadRole) -> Result<ResolvedRoleAi
         Some(raw) if !raw.trim().is_empty() => Some(LlmProvider::parse_strict(raw).ok_or_else(
             || {
                 format!(
-                    "Provider tidak dikenal pada @{}: '{}'. Pilih salah satu: gemini, openai, anthropic, ollama, antigravity, copilot, commandcode, claude_code, codex, gemini_cli.",
+                    "Unknown provider on @{}: '{}'. Choose one of: gemini, openai, anthropic, ollama, antigravity, copilot, commandcode, claude_code, codex, gemini_cli.",
                     role.as_str(),
                     raw.trim()
                 )
@@ -303,7 +309,7 @@ fn resolve_role_ai(board: &SquadBoard, role: SquadRole) -> Result<ResolvedRoleAi
             let trimmed = raw.trim();
             if !crate::ai::is_safe_model_id(trimmed) {
                 return Err(format!(
-                    "Model tidak valid pada @{}: '{}'.",
+                    "Invalid model on @{}: '{}'.",
                     role.as_str(),
                     trimmed
                 ));
@@ -349,7 +355,7 @@ fn preflight_role_ai(role: SquadRole, resolved: &ResolvedRoleAi) -> Result<(), S
     };
     if let Some(key) = missing {
         return Err(format!(
-            "Konfigurasi AI @{} belum lengkap: provider '{}' dengan model '{}' membutuhkan {}. Setel di Settings AI.",
+            "AI configuration for @{} is incomplete: provider '{}' with model '{}' requires {}. Set it in AI Settings.",
             role.as_str(),
             provider.as_str(),
             effective_model_label(resolved),
@@ -371,7 +377,7 @@ fn validate_role_ai(
             Some(raw) if !raw.trim().is_empty() => {
                 let parsed = LlmProvider::parse_strict(raw).ok_or_else(|| {
                     format!(
-                        "Provider tidak dikenal: {}. Pilih salah satu: gemini, openai, anthropic, ollama, antigravity, copilot, commandcode, claude_code, codex, gemini_cli.",
+                        "Unknown provider: {}. Choose one of: gemini, openai, anthropic, ollama, antigravity, copilot, commandcode, claude_code, codex, gemini_cli.",
                         raw.trim()
                     )
                 })?;
@@ -385,9 +391,9 @@ fn validate_role_ai(
                 if trimmed.is_empty() {
                     None
                 } else if trimmed.chars().count() > 120 {
-                    return Err("Model maksimal 120 karakter.".to_string());
+                    return Err("Model must be at most 120 characters.".to_string());
                 } else if !crate::ai::is_safe_model_id(trimmed) {
-                    return Err("Model mengandung karakter yang tidak diizinkan.".to_string());
+                    return Err("Model contains disallowed characters.".to_string());
                 } else {
                     Some(trimmed.to_string())
                 }
@@ -607,7 +613,7 @@ pub fn sanitize_slug(raw: &str) -> Result<String, String> {
     }
     let cleaned = out.trim_matches('-').to_string();
     if cleaned.is_empty() {
-        return Err("Judul/slug sesi Squad tidak valid (minimal 1 huruf/angka).".to_string());
+        return Err("Invalid Squad session title/slug (at least 1 letter/digit).".to_string());
     }
     Ok(cleaned)
 }
@@ -672,20 +678,20 @@ pub fn create_session(
 ) -> Result<SquadBoard, String> {
     let title_trimmed = title.trim();
     if title_trimmed.is_empty() {
-        return Err("Judul fitur tidak boleh kosong.".to_string());
+        return Err("Feature title cannot be empty.".to_string());
     }
     let brief_trimmed = brief.trim();
     if brief_trimmed.is_empty() {
-        return Err("Brief / deskripsi fitur tidak boleh kosong.".to_string());
+        return Err("Feature brief/description cannot be empty.".to_string());
     }
     let cleaned_design_ref = match design_ref.as_deref().map(str::trim) {
         Some("") | None => None,
         Some(raw) => {
             if raw.chars().count() > 500 {
-                return Err("Referensi desain maksimal 500 karakter.".to_string());
+                return Err("Design reference must be at most 500 characters.".to_string());
             }
             if raw.chars().any(char::is_control) {
-                return Err("Referensi desain mengandung karakter yang tidak diizinkan.".to_string());
+                return Err("Design reference contains disallowed characters.".to_string());
             }
             figcraft::validate_design_ref_path(workspace, raw)?;
             Some(raw.to_string())
@@ -702,7 +708,7 @@ pub fn create_session(
 
     let dir = session_dir(workspace, &slug)?;
     std::fs::create_dir_all(&dir)
-        .map_err(|err| format!("Gagal membuat direktori sesi Squad: {err}"))?;
+        .map_err(|err| format!("Failed to create Squad session directory: {err}"))?;
 
     let (active_stage, stages) = default_stages_for_preset(preset);
     let now = Utc::now().to_rfc3339();
@@ -739,9 +745,9 @@ pub fn create_session(
         dir.join("decisions.md"),
         format!("# Decisions Log — {title_trimmed}\n\n"),
     )
-    .map_err(|err| format!("Gagal membuat decisions.md: {err}"))?;
+    .map_err(|err| format!("Failed to create decisions.md: {err}"))?;
     std::fs::write(dir.join("issues.json"), "[]\n")
-        .map_err(|err| format!("Gagal membuat issues.json: {err}"))?;
+        .map_err(|err| format!("Failed to create issues.json: {err}"))?;
 
     Ok(board)
 }
@@ -783,16 +789,16 @@ fn is_stage_actively_running(slug: &str, role: SquadRole) -> bool {
 
 fn save_board(dir: &Path, board: &SquadBoard) -> Result<(), String> {
     let raw = serde_json::to_string_pretty(board)
-        .map_err(|err| format!("Gagal serialisasi board.json: {err}"))?;
+        .map_err(|err| format!("Failed to serialize board.json: {err}"))?;
     std::fs::write(dir.join("board.json"), raw)
-        .map_err(|err| format!("Gagal menulis board.json: {err}"))
+        .map_err(|err| format!("Failed to write board.json: {err}"))
 }
 
 fn load_board(dir: &Path) -> Result<SquadBoard, String> {
     let raw = std::fs::read_to_string(dir.join("board.json"))
-        .map_err(|err| format!("Gagal membaca board.json: {err}"))?;
+        .map_err(|err| format!("Failed to read board.json: {err}"))?;
     let mut board: SquadBoard =
-        serde_json::from_str(&raw).map_err(|err| format!("Format board.json tidak valid: {err}"))?;
+        serde_json::from_str(&raw).map_err(|err| format!("Invalid board.json format: {err}"))?;
 
     normalize_role_ai(&mut board);
 
@@ -823,9 +829,9 @@ fn load_issues(dir: &Path) -> Vec<SquadIssue> {
 
 fn save_issues(dir: &Path, issues: &[SquadIssue]) -> Result<(), String> {
     let raw = serde_json::to_string_pretty(issues)
-        .map_err(|err| format!("Gagal serialisasi issues.json: {err}"))?;
+        .map_err(|err| format!("Failed to serialize issues.json: {err}"))?;
     std::fs::write(dir.join("issues.json"), raw)
-        .map_err(|err| format!("Gagal menulis issues.json: {err}"))
+        .map_err(|err| format!("Failed to write issues.json: {err}"))
 }
 
 pub fn list_sessions(workspace: &Path) -> Result<Vec<SquadBoard>, String> {
@@ -835,7 +841,7 @@ pub fn list_sessions(workspace: &Path) -> Result<Vec<SquadBoard>, String> {
     }
     let mut boards = Vec::new();
     let entries = std::fs::read_dir(&root)
-        .map_err(|err| format!("Gagal membaca folder .darkdev/squad: {err}"))?;
+        .map_err(|err| format!("Failed to read .darkdev/squad folder: {err}"))?;
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() && path.join("board.json").is_file() {
@@ -953,7 +959,7 @@ pub fn update_session_settings(
         .iter()
         .any(|&r| is_stage_actively_running(&board.slug, r))
     {
-        return Err("Pengaturan sesi tidak dapat diubah saat tahap sedang berjalan.".to_string());
+        return Err("Session settings cannot be changed while a stage is running.".to_string());
     }
     let validated_role_ai = match role_ai {
         Some(raw) => Some(validate_role_ai(raw)?),
@@ -1001,7 +1007,7 @@ pub fn update_figcraft_settings(
         .iter()
         .any(|&r| is_stage_actively_running(&board.slug, r))
     {
-        return Err("Pengaturan FigCraft tidak dapat diubah saat tahap sedang berjalan.".to_string());
+        return Err("FigCraft settings cannot be changed while a stage is running.".to_string());
     }
     if let Some(engine) = ui_ux_engine {
         board.ui_ux_engine = engine;
@@ -1012,7 +1018,7 @@ pub fn update_figcraft_settings(
             board.figcraft_bin_path = None;
         } else {
             if trimmed.chars().any(char::is_control) {
-                return Err("Path binary figcraft-cli mengandung karakter kontrol tidak valid.".to_string());
+                return Err("figcraft-cli binary path contains invalid control characters.".to_string());
             }
             board.figcraft_bin_path = Some(trimmed.to_string());
         }
@@ -1023,10 +1029,10 @@ pub fn update_figcraft_settings(
             board.design_ref = None;
         } else {
             if trimmed.chars().count() > 500 {
-                return Err("Referensi desain maksimal 500 karakter.".to_string());
+                return Err("Design reference must be at most 500 characters.".to_string());
             }
             if trimmed.chars().any(char::is_control) {
-                return Err("Referensi desain mengandung karakter yang tidak diizinkan.".to_string());
+                return Err("Design reference contains disallowed characters.".to_string());
             }
             figcraft::validate_design_ref_path(workspace, trimmed)?;
             board.design_ref = Some(trimmed.to_string());
@@ -1398,7 +1404,7 @@ pub fn extract_design_preview_html(output: &str) -> (String, Option<String>) {
                 let mut cleaned = String::with_capacity(output.len());
                 cleaned.push_str(output[..start_idx].trim_end());
                 cleaned.push_str(
-                    "\n\n> Pratinjau interaktif tersimpan di `02_design_preview.html` (buka tab **Canvas**).\n",
+                    "\n\n> Interactive preview saved to `02_design_preview.html` (open the **Canvas** tab).\n",
                 );
                 let tail = output[end_idx + DESIGN_PREVIEW_END.len()..].trim_start();
                 if !tail.is_empty() {
@@ -1430,7 +1436,7 @@ pub fn extract_design_preview_html(output: &str) -> (String, Option<String>) {
             let mut cleaned = String::with_capacity(output.len());
             cleaned.push_str(output[..open_idx].trim_end());
             cleaned.push_str(
-                "\n\n> Pratinjau interaktif tersimpan di `02_design_preview.html` (buka tab **Canvas**).\n",
+                "\n\n> Interactive preview saved to `02_design_preview.html` (open the **Canvas** tab).\n",
             );
             let tail = after_close.trim_start();
             if !tail.is_empty() {
@@ -1593,7 +1599,7 @@ pub fn summarize_design_preview_for_handoff(html: &str, max_chars: usize) -> Str
         summary
     } else {
         let mut truncated: String = summary.chars().take(max_chars.saturating_sub(24)).collect();
-        truncated.push_str("\n...[dipotong aman]");
+        truncated.push_str("\n...[safely truncated]");
         truncated
     }
 }
@@ -2119,7 +2125,7 @@ fn persist_stage_artifact(
 
     let final_content = if trimmed_output.is_empty() {
         format!(
-            "# {} — Ringkasan Eksekusi\n\nTahap selesai dijalankan pada {}.",
+            "# {} — Execution Summary\n\nStage finished running at {}.",
             role.display_name(),
             Utc::now().to_rfc3339()
         )
@@ -2128,7 +2134,7 @@ fn persist_stage_artifact(
     };
 
     std::fs::write(artifact_path, &final_content)
-        .map_err(|err| format!("Gagal menyimpan artefak {}: {err}", role.artifact_file()))?;
+        .map_err(|err| format!("Failed to save artifact {}: {err}", role.artifact_file()))?;
     Ok(final_content)
 }
 
@@ -2219,7 +2225,7 @@ async fn execute_single_stage(
         SquadStreamPayload {
             slug: slug_owned.clone(),
             role,
-            chunk: format!("Menjalankan {}...\n\n", role.display_name()),
+            chunk: format!("Running {}...\n\n", role.display_name()),
             done: false,
             kind: Some("stage".to_string()),
             from_role: None,
@@ -2254,7 +2260,7 @@ async fn execute_single_stage(
             res = agent_fut => res,
             _ = wait_for_cancel() => {
                 approval_hub.cancel_all();
-                Err("Eksekusi Squad dibatalkan oleh pengguna.".to_string())
+                Err("Squad execution cancelled by user.".to_string())
             }
         };
         turn_res.map(|res| {
@@ -2315,7 +2321,7 @@ async fn execute_single_stage(
         );
         let stream_res = tokio::select! {
             res = llm_fut => res,
-            _ = wait_for_cancel() => Err("Eksekusi Squad dibatalkan oleh pengguna.".to_string()),
+            _ = wait_for_cancel() => Err("Squad execution cancelled by user.".to_string()),
         };
         stream_res.map(|ans| {
             let _ = app.emit_to(
@@ -2368,10 +2374,10 @@ async fn execute_single_stage(
             prev_verdict,
         );
         return Err(if is_cancel_requested() || approval_hub.is_cancelled() {
-            "Eksekusi Squad dibatalkan oleh pengguna.".to_string()
+            "Squad execution cancelled by user.".to_string()
         } else {
             format!(
-                "Izin eksekusi {} ditolak oleh pengguna. Auto-handoff dihentikan.",
+                "Permission to execute {} was denied by user. Auto-handoff stopped.",
                 role.display_name()
             )
         });
@@ -2397,8 +2403,8 @@ async fn execute_single_stage(
                     let _ = std::fs::write(&preview_path, html);
                 } else {
                     cleaned_md = cleaned_md.replace(
-                        "> Pratinjau interaktif tersimpan di `02_design_preview.html` (buka tab **Canvas**).",
-                        "> Peringatan: `02_design_preview.html` melebihi batas ukuran 512 KB sehingga tidak disimpan ke disk.",
+                        "> Interactive preview saved to `02_design_preview.html` (open the **Canvas** tab).",
+                        "> Warning: `02_design_preview.html` exceeds the 512 KB size limit and was not saved to disk.",
                     );
                 }
             }
@@ -2481,7 +2487,7 @@ async fn execute_single_stage(
             let reason = if !status.available {
                 status.detail
             } else {
-                "Agent UI/UX tidak menghasilkan blok `figcraft-json` atau file `02_design.figcraft`."
+                "UI/UX Agent did not produce a `figcraft-json` block or `02_design.figcraft` file."
                     .to_string()
             };
             cleaned_md.push_str(&format!(
@@ -2691,7 +2697,7 @@ pub async fn run_stage(
             let now = Utc::now().to_rfc3339();
             let max_loops = board.effective_max_loops();
             let reason = format!(
-                "{} mengembalikan {} — mengalihkan otomatis ke Senior Engineer.",
+                "{} returned {} — automatically redirecting to Senior Engineer.",
                 current_role.display_name(),
                 last_verdict.as_deref().unwrap_or("CHANGES_REQUESTED")
             );
@@ -2700,7 +2706,7 @@ pub async fn run_stage(
                 &mut board,
                 current_role,
                 SquadRole::Engineer,
-                format!("Temuan {} perlu diperbaiki", current_role.display_name()),
+                format!("Findings for {} need fixing", current_role.display_name()),
                 &last_output,
                 &now,
             )? {
@@ -2767,7 +2773,7 @@ pub async fn run_stage(
                 let now = Utc::now().to_rfc3339();
                 apply_forward_handoff(&dir, &mut board, current_role, next_role, &now)?;
                 let reason = format!(
-                    "{} selesai — melanjutkan otomatis ke {}.",
+                    "{} finished — continuing automatically to {}.",
                     current_role.display_name(),
                     next_role.display_name()
                 );
@@ -2814,7 +2820,7 @@ pub async fn run_stage(
                 let now = Utc::now().to_rfc3339();
                 apply_forward_handoff(&dir, &mut board, current_role, next_step, &now)?;
                 let reason = format!(
-                    "{} selesai — melanjutkan otomatis ke @{} untuk verifikasi ulang.",
+                    "{} finished — continuing automatically to @{} for re-verification.",
                     current_role.display_name(),
                     next_step.as_str()
                 );
@@ -2869,7 +2875,7 @@ pub async fn ask_role(
     let _avatar_guard = AvatarStatusGuard { app };
     let q = question.trim();
     if q.is_empty() {
-        return Err("Pertanyaan ke peran tidak boleh kosong.".to_string());
+        return Err("Question to the role cannot be empty.".to_string());
     }
     let dir = session_dir(workspace, slug)?;
     let mut board = load_board(&dir)?;
@@ -2917,7 +2923,7 @@ pub async fn ask_role(
             res = ask_fut => res.map(|turn| turn.answer),
             _ = wait_for_cancel() => {
                 approval_hub.cancel_all();
-                Err("Permintaan tanya peran dibatalkan oleh pengguna.".to_string())
+                Err("Role question request cancelled by user.".to_string())
             }
         }
     } else {
@@ -2956,7 +2962,7 @@ pub async fn ask_role(
         );
         tokio::select! {
             res = ask_fut => res,
-            _ = wait_for_cancel() => Err("Permintaan tanya peran dibatalkan oleh pengguna.".to_string()),
+            _ = wait_for_cancel() => Err("Role question request cancelled by user.".to_string()),
         }
     };
 
@@ -2981,9 +2987,9 @@ pub async fn ask_role(
         || (use_agent_runtime && is_agent_denied_or_aborted(&answer, approval_hub.is_cancelled()))
     {
         return Err(if is_cancel_requested() || approval_hub.is_cancelled() {
-            "Permintaan tanya peran dibatalkan oleh pengguna.".to_string()
+            "Role question request cancelled by user.".to_string()
         } else {
-            format!("Izin eksekusi {} ditolak oleh pengguna.", role.display_name())
+            format!("Permission to execute {} was denied by user.", role.display_name())
         });
     }
 
@@ -2997,7 +3003,7 @@ pub async fn ask_role(
         answer.trim()
     ));
     std::fs::write(dir.join("decisions.md"), &decisions)
-        .map_err(|err| format!("Gagal memperbarui decisions.md: {err}"))?;
+        .map_err(|err| format!("Failed to update decisions.md: {err}"))?;
 
     let mut handoff: Option<SquadHandoffInfo> = None;
     let mut loop_limit_reached = false;
@@ -3177,7 +3183,7 @@ pub async fn ask_role(
                                 slug: board.slug.clone(),
                                 role: next_verifier,
                                 chunk: format!(
-                                    "{} selesai — melanjutkan otomatis ke @{} untuk verifikasi ulang.",
+                                    "{} finished — continuing automatically to @{} for re-verification.",
                                     step_from.display_name(),
                                     next_verifier.as_str()
                                 ),
@@ -4023,15 +4029,15 @@ mod tests {
     fn agent_denial_and_cancel_stop_auto_handoff() {
         assert!(is_agent_denied_or_aborted("ok", true));
         assert!(is_agent_denied_or_aborted(
-            "Meow! Eksekusi Antigravity Agent dibatalkan.",
+            "Meow! Antigravity Agent execution cancelled.",
             false
         ));
         assert!(is_agent_denied_or_aborted(
-            "Meow! Eksekusi GitHub Copilot Agent dibatalkan.",
+            "Meow! GitHub Copilot Agent execution cancelled.",
             false
         ));
         assert!(is_agent_denied_or_aborted(
-            "Meow! Eksekusi Agent dihentikan oleh user.",
+            "Meow! Agent execution stopped by user.",
             false
         ));
         assert!(!is_agent_denied_or_aborted(

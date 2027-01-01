@@ -62,7 +62,7 @@ pub fn play_cat_sfx_async(app: AppHandle, shared_state: SharedAppState, sfx: Cat
 
         let (samples, sample_rate) = build_sfx_samples(sfx, "");
         if let Err(err) = play_with_lipsync(&app, samples, sample_rate) {
-            eprintln!("Gagal memutar SFX Darkdev: {err}");
+            eprintln!("Failed to play Darkdev SFX: {err}");
         }
     });
 }
@@ -80,7 +80,7 @@ pub fn play_finish_notification_async(app: AppHandle, shared_state: SharedAppSta
 
         let (samples, sample_rate) = build_finish_notification_samples();
         if let Err(err) = play_with_lipsync(&app, samples, sample_rate) {
-            eprintln!("Gagal memutar notifikasi finish Darkdev: {err}");
+            eprintln!("Failed to play Darkdev finish notification: {err}");
         }
     });
 }
@@ -120,7 +120,7 @@ pub fn speak_with_cat_voice_async(
 
         let (samples, sample_rate) = build_cat_voice_samples(&text, config, sfx);
         if let Err(err) = play_with_lipsync(&app, samples, sample_rate) {
-            eprintln!("Gagal memutar suara kucing Darkdev: {err}");
+            eprintln!("Failed to play Darkdev cat voice: {err}");
         }
 
         // Restore to IDLE if still TALKING

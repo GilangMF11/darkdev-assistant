@@ -245,24 +245,14 @@ pub async fn ask_llm(
         LlmProvider::Gemini => {
             ask_gemini_internal(prompt, history, &system_text, image_jpeg_b64).await
         }
-        LlmProvider::OpenAi => {
-            ask_openai(prompt, history, &system_text, image_jpeg_b64).await
-        }
+        LlmProvider::OpenAi => ask_openai(prompt, history, &system_text, image_jpeg_b64).await,
         LlmProvider::Anthropic => {
             ask_anthropic(prompt, history, &system_text, image_jpeg_b64).await
         }
-        LlmProvider::Ollama => {
-            ask_ollama(prompt, history, &system_text, image_jpeg_b64).await
-        }
-        LlmProvider::Antigravity => {
-            ask_antigravity(prompt, history, &system_text).await
-        }
-        LlmProvider::Copilot => {
-            ask_copilot(prompt, history, &system_text).await
-        }
-        LlmProvider::CommandCode => {
-            ask_commandcode(prompt, history, &system_text).await
-        }
+        LlmProvider::Ollama => ask_ollama(prompt, history, &system_text, image_jpeg_b64).await,
+        LlmProvider::Antigravity => ask_antigravity(prompt, history, &system_text).await,
+        LlmProvider::Copilot => ask_copilot(prompt, history, &system_text).await,
+        LlmProvider::CommandCode => ask_commandcode(prompt, history, &system_text).await,
         LlmProvider::ClaudeCode | LlmProvider::Codex | LlmProvider::GeminiCli => {
             ask_generic_cli(provider, prompt, history, &system_text, None).await
         }
@@ -423,7 +413,16 @@ pub async fn ask_gemini(
     active_app: Option<&ActiveApp>,
     image_jpeg_b64: Option<&str>,
 ) -> Result<String, String> {
-    ask_llm(prompt, history, active_app, image_jpeg_b64, None, false, None).await
+    ask_llm(
+        prompt,
+        history,
+        active_app,
+        image_jpeg_b64,
+        None,
+        false,
+        None,
+    )
+    .await
 }
 
 fn build_system_instruction(
@@ -473,7 +472,7 @@ async fn ask_gemini_internal(
         .ok()
         .map(|k| k.trim().to_string())
         .filter(|k| !k.is_empty())
-        .ok_or_else(|| "GEMINI_API_KEY belum diset di Settings/.env.".to_string())?;
+        .ok_or_else(|| "GEMINI_API_KEY is not set in Settings/.env.".to_string())?;
 
     let model = std::env::var("GEMINI_MODEL")
         .ok()
@@ -493,7 +492,7 @@ async fn ask_gemini_internal(
         .json(&body)
         .send()
         .await
-        .map_err(|err| format!("Gagal menghubungi Gemini API: {err}"))?;
+        .map_err(|err| format!("Failed to contact Gemini API: {err}"))?;
 
     if !res.status().is_success() {
         let status = res.status();
@@ -513,13 +512,13 @@ async fn ask_gemini_internal(
     let json: serde_json::Value = res
         .json()
         .await
-        .map_err(|err| format!("Gagal parse respon Gemini: {err}"))?;
+        .map_err(|err| format!("Failed to parse Gemini response: {err}"))?;
 
     json.pointer("/candidates/0/content/parts/0/text")
         .and_then(|v| v.as_str())
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| "Respon Gemini kosong.".to_string())
+        .ok_or_else(|| "Empty Gemini response.".to_string())
 }
 
 async fn ask_openai(
@@ -532,7 +531,7 @@ async fn ask_openai(
         .ok()
         .map(|k| k.trim().to_string())
         .filter(|k| !k.is_empty())
-        .ok_or_else(|| "OPENAI_API_KEY belum diset di Settings/.env.".to_string())?;
+        .ok_or_else(|| "OPENAI_API_KEY is not set in Settings/.env.".to_string())?;
 
     let model = std::env::var("DARKDEV_LLM_MODEL")
         .ok()
@@ -549,7 +548,7 @@ async fn ask_openai(
         .json(&body)
         .send()
         .await
-        .map_err(|err| format!("Gagal menghubungi OpenAI API: {err}"))?;
+        .map_err(|err| format!("Failed to contact OpenAI API: {err}"))?;
 
     if !res.status().is_success() {
         let status = res.status();
@@ -569,13 +568,13 @@ async fn ask_openai(
     let json: serde_json::Value = res
         .json()
         .await
-        .map_err(|err| format!("Gagal parse respon OpenAI: {err}"))?;
+        .map_err(|err| format!("Failed to parse OpenAI response: {err}"))?;
 
     json.pointer("/choices/0/message/content")
         .and_then(|v| v.as_str())
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| "Respon OpenAI kosong.".to_string())
+        .ok_or_else(|| "Empty OpenAI response.".to_string())
 }
 
 async fn ask_anthropic(
@@ -588,7 +587,7 @@ async fn ask_anthropic(
         .ok()
         .map(|k| k.trim().to_string())
         .filter(|k| !k.is_empty())
-        .ok_or_else(|| "ANTHROPIC_API_KEY belum diset di Settings/.env.".to_string())?;
+        .ok_or_else(|| "ANTHROPIC_API_KEY is not set in Settings/.env.".to_string())?;
 
     let model = std::env::var("DARKDEV_LLM_MODEL")
         .ok()
@@ -606,7 +605,7 @@ async fn ask_anthropic(
         .json(&body)
         .send()
         .await
-        .map_err(|err| format!("Gagal menghubungi Anthropic API: {err}"))?;
+        .map_err(|err| format!("Failed to contact Anthropic API: {err}"))?;
 
     if !res.status().is_success() {
         let status = res.status();
@@ -626,13 +625,13 @@ async fn ask_anthropic(
     let json: serde_json::Value = res
         .json()
         .await
-        .map_err(|err| format!("Gagal parse respon Anthropic: {err}"))?;
+        .map_err(|err| format!("Failed to parse Anthropic response: {err}"))?;
 
     json.pointer("/content/0/text")
         .and_then(|v| v.as_str())
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| "Respon Anthropic kosong.".to_string())
+        .ok_or_else(|| "Empty Anthropic response.".to_string())
 }
 
 async fn ask_ollama(
@@ -661,24 +660,27 @@ async fn ask_ollama(
         .json(&body)
         .send()
         .await
-        .map_err(|err| format!("Gagal menghubungi Ollama di {base_url}: {err}"))?;
+        .map_err(|err| format!("Failed to contact Ollama at {base_url}: {err}"))?;
 
     if !res.status().is_success() {
         let status = res.status();
-        let detail = res.text().await.unwrap_or_else(|_| format!("HTTP {status}"));
+        let detail = res
+            .text()
+            .await
+            .unwrap_or_else(|_| format!("HTTP {status}"));
         return Err(format!("Ollama error ({status}): {detail}"));
     }
 
     let json: serde_json::Value = res
         .json()
         .await
-        .map_err(|err| format!("Gagal parse respon Ollama: {err}"))?;
+        .map_err(|err| format!("Failed to parse Ollama response: {err}"))?;
 
     json.pointer("/message/content")
         .and_then(|v| v.as_str())
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| "Respon Ollama kosong.".to_string())
+        .ok_or_else(|| "Empty Ollama response.".to_string())
 }
 
 fn build_gemini_body(
@@ -954,7 +956,7 @@ where
         };
 
         let Some(bytes) = next_chunk
-            .map_err(|err| format!("Gagal membaca stream {}: {err}", provider.as_str()))?
+            .map_err(|err| format!("Failed to read {} stream: {err}", provider.as_str()))?
         else {
             break;
         };
@@ -982,7 +984,7 @@ where
         if cancel.is_some_and(StreamCancelHandle::is_cancelled) {
             Ok(String::new())
         } else {
-            Err(format!("Respon stream {} kosong.", provider.as_str()))
+            Err(format!("Empty {} stream response.", provider.as_str()))
         }
     } else {
         Ok(trimmed)
@@ -1005,10 +1007,10 @@ where
         .ok()
         .map(|k| k.trim().to_string())
         .filter(|k| !k.is_empty())
-        .ok_or_else(|| "GEMINI_API_KEY belum diset di Settings/.env.".to_string())?;
+        .ok_or_else(|| "GEMINI_API_KEY is not set in Settings/.env.".to_string())?;
     let model = resolve_model_or(model_override, "GEMINI_MODEL", "gemini-3.8-flash");
     if !is_safe_model_id(&model) || model.contains('/') {
-        return Err(format!("Nama model Gemini tidak valid: '{model}'."));
+        return Err(format!("Invalid Gemini model name: '{model}'."));
     }
 
     let url = format!(
@@ -1021,7 +1023,7 @@ where
         .json(&body)
         .send()
         .await
-        .map_err(|err| format!("Gagal menghubungi Gemini API: {err}"))?;
+        .map_err(|err| format!("Failed to contact Gemini API: {err}"))?;
 
     if !res.status().is_success() {
         let status = res.status();
@@ -1029,7 +1031,11 @@ where
             .json::<serde_json::Value>()
             .await
             .ok()
-            .and_then(|v| v.pointer("/error/message").and_then(|m| m.as_str()).map(String::from))
+            .and_then(|v| {
+                v.pointer("/error/message")
+                    .and_then(|m| m.as_str())
+                    .map(String::from)
+            })
             .unwrap_or_else(|| format!("HTTP {status}"));
         return Err(format!("Gemini API error: {detail}"));
     }
@@ -1053,7 +1059,7 @@ where
         .ok()
         .map(|k| k.trim().to_string())
         .filter(|k| !k.is_empty())
-        .ok_or_else(|| "OPENAI_API_KEY belum diset di Settings/.env.".to_string())?;
+        .ok_or_else(|| "OPENAI_API_KEY is not set in Settings/.env.".to_string())?;
     let model = resolve_model_or(model_override, "DARKDEV_LLM_MODEL", "gpt-4o-mini");
 
     let mut body = build_openai_body(&model, prompt, history, system_text, image_jpeg_b64);
@@ -1065,7 +1071,7 @@ where
         .json(&body)
         .send()
         .await
-        .map_err(|err| format!("Gagal menghubungi OpenAI API: {err}"))?;
+        .map_err(|err| format!("Failed to contact OpenAI API: {err}"))?;
 
     if !res.status().is_success() {
         let status = res.status();
@@ -1073,7 +1079,11 @@ where
             .json::<serde_json::Value>()
             .await
             .ok()
-            .and_then(|v| v.pointer("/error/message").and_then(|m| m.as_str()).map(String::from))
+            .and_then(|v| {
+                v.pointer("/error/message")
+                    .and_then(|m| m.as_str())
+                    .map(String::from)
+            })
             .unwrap_or_else(|| format!("HTTP {status}"));
         return Err(format!("OpenAI API error: {detail}"));
     }
@@ -1097,7 +1107,7 @@ where
         .ok()
         .map(|k| k.trim().to_string())
         .filter(|k| !k.is_empty())
-        .ok_or_else(|| "ANTHROPIC_API_KEY belum diset di Settings/.env.".to_string())?;
+        .ok_or_else(|| "ANTHROPIC_API_KEY is not set in Settings/.env.".to_string())?;
     let model = resolve_model_or(
         model_override,
         "DARKDEV_LLM_MODEL",
@@ -1114,7 +1124,7 @@ where
         .json(&body)
         .send()
         .await
-        .map_err(|err| format!("Gagal menghubungi Anthropic API: {err}"))?;
+        .map_err(|err| format!("Failed to contact Anthropic API: {err}"))?;
 
     if !res.status().is_success() {
         let status = res.status();
@@ -1122,7 +1132,11 @@ where
             .json::<serde_json::Value>()
             .await
             .ok()
-            .and_then(|v| v.pointer("/error/message").and_then(|m| m.as_str()).map(String::from))
+            .and_then(|v| {
+                v.pointer("/error/message")
+                    .and_then(|m| m.as_str())
+                    .map(String::from)
+            })
             .unwrap_or_else(|| format!("HTTP {status}"));
         return Err(format!("Anthropic API error: {detail}"));
     }
@@ -1157,11 +1171,14 @@ where
         .json(&body)
         .send()
         .await
-        .map_err(|err| format!("Gagal menghubungi Ollama di {base_url}: {err}"))?;
+        .map_err(|err| format!("Failed to contact Ollama at {base_url}: {err}"))?;
 
     if !res.status().is_success() {
         let status = res.status();
-        let detail = res.text().await.unwrap_or_else(|_| format!("HTTP {status}"));
+        let detail = res
+            .text()
+            .await
+            .unwrap_or_else(|_| format!("HTTP {status}"));
         return Err(format!("Ollama error ({status}): {detail}"));
     }
 
@@ -1424,10 +1441,10 @@ async fn ask_antigravity(
 
     let output = tokio::time::timeout(std::time::Duration::from_secs(600), cmd.output())
         .await
-        .map_err(|_| "Antigravity CLI (agy) timeout setelah 600 detik.".to_string())?
+        .map_err(|_| "Antigravity CLI (agy) timed out after 600 seconds.".to_string())?
         .map_err(|err| {
             format!(
-                "Gagal menjalankan Antigravity CLI ('{agy_bin}'): {err}. Pastikan 'agy' terpasang dan sudah login."
+                "Failed to run Antigravity CLI ('{agy_bin}'): {err}. Make sure 'agy' is installed and logged in."
             )
         })?;
 
@@ -1446,7 +1463,7 @@ async fn ask_antigravity(
 
     let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
     if text.is_empty() {
-        Err("Respon Antigravity CLI kosong.".to_string())
+        Err("Empty Antigravity CLI response.".to_string())
     } else {
         Ok(text)
     }
@@ -1505,7 +1522,7 @@ where
             Ok(c) => c,
             Err(err) => {
                 let _ = tx.send(Err(format!(
-                    "Gagal menjalankan Antigravity CLI ('{agy_bin}'): {err}"
+                    "Failed to run Antigravity CLI ('{agy_bin}'): {err}"
                 )));
                 return;
             }
@@ -1587,7 +1604,10 @@ where
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(600);
 
     loop {
-        if cancel.as_deref().is_some_and(StreamCancelHandle::is_cancelled) {
+        if cancel
+            .as_deref()
+            .is_some_and(StreamCancelHandle::is_cancelled)
+        {
             return Ok(streamed.trim().to_string());
         }
         let next_msg = if let Some(ref handle) = cancel {
@@ -1620,7 +1640,10 @@ where
             }
             Ok(Some(Ok(_))) => {}
             Ok(Some(Err(err))) => {
-                if cancel.as_deref().is_some_and(StreamCancelHandle::is_cancelled) {
+                if cancel
+                    .as_deref()
+                    .is_some_and(StreamCancelHandle::is_cancelled)
+                {
                     return Ok(streamed.trim().to_string());
                 }
                 return Err(err);
@@ -1632,7 +1655,7 @@ where
                         terminate_process_pid(pid);
                     }
                 }
-                return Err("Antigravity CLI (agy) stream timeout setelah 600 detik.".to_string());
+                return Err("Antigravity CLI (agy) stream timed out after 600 seconds.".to_string());
             }
         }
     }
@@ -1642,14 +1665,17 @@ where
     } else if !final_text.is_empty() {
         on_chunk(&final_text);
         final_text
-    } else if cancel.as_deref().is_some_and(StreamCancelHandle::is_cancelled) {
+    } else if cancel
+        .as_deref()
+        .is_some_and(StreamCancelHandle::is_cancelled)
+    {
         String::new()
     } else if !final_status.is_empty() {
         return Err(format!(
-            "Respon stream Antigravity CLI kosong (status: {final_status})."
+            "Empty Antigravity CLI stream response (status: {final_status})."
         ));
     } else {
-        return Err("Respon stream Antigravity CLI kosong.".to_string());
+        return Err("Empty Antigravity CLI stream response.".to_string());
     };
 
     Ok(answer)
@@ -1708,13 +1734,10 @@ pub async fn list_agy_models() -> Result<Vec<AgyModelInfo>, String> {
     let mut cmd = tokio::process::Command::new(&agy_bin);
     cmd.arg("models");
     crate::platform::hide_console_window_tokio(&mut cmd);
-    let output = tokio::time::timeout(
-        std::time::Duration::from_secs(20),
-        cmd.output(),
-    )
-    .await
-    .map_err(|_| "Timeout mengambil daftar model Antigravity (agy models).".to_string())?
-    .map_err(|err| format!("Gagal menjalankan `{agy_bin} models`: {err}"))?;
+    let output = tokio::time::timeout(std::time::Duration::from_secs(20), cmd.output())
+        .await
+        .map_err(|_| "Timeout fetching Antigravity models (agy models).".to_string())?
+        .map_err(|err| format!("Failed to run `{agy_bin} models`: {err}"))?;
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1726,12 +1749,12 @@ pub async fn list_agy_models() -> Result<Vec<AgyModelInfo>, String> {
     if !output.status.success() {
         let detail = stderr.trim();
         return Err(if detail.is_empty() {
-            format!("`agy models` gagal (exit {:?}).", output.status.code())
+            format!("`agy models` failed (exit {:?}).", output.status.code())
         } else {
-            format!("`agy models` gagal: {detail}")
+            format!("`agy models` failed: {detail}")
         });
     }
-    Err("Tidak ada model Antigravity yang ditemukan dari `agy models`.".to_string())
+    Err("No Antigravity models found from `agy models`.".to_string())
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -1773,26 +1796,87 @@ pub fn resolve_copilot_binary() -> String {
     "copilot".to_string()
 }
 
-/// Extracts the logged-in GitHub username from `~/.copilot/config.json` (if present).
-pub fn parse_copilot_config_user(raw_json: &str) -> Option<String> {
-    let val: serde_json::Value = serde_json::from_str(raw_json).ok()?;
-    if let Some(login) = val
-        .pointer("/last_logged_in_user/login")
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        return Some(login.to_string());
+/// Strips `//` and `/* */` comments from JSONC files (e.g. `~/.copilot/config.json`).
+pub fn strip_json_comments(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.trim_start_matches('\u{feff}').chars().peekable();
+    let mut in_string = false;
+    let mut escape = false;
+    while let Some(c) = chars.next() {
+        if in_string {
+            out.push(c);
+            if escape {
+                escape = false;
+            } else if c == '\\' {
+                escape = true;
+            } else if c == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        if c == '"' {
+            in_string = true;
+            out.push(c);
+            continue;
+        }
+        if c == '/' {
+            match chars.peek().copied() {
+                Some('/') => {
+                    chars.next();
+                    while let Some(next) = chars.next() {
+                        if next == '\n' {
+                            out.push('\n');
+                            break;
+                        }
+                    }
+                    continue;
+                }
+                Some('*') => {
+                    chars.next();
+                    let mut prev = ' ';
+                    while let Some(next) = chars.next() {
+                        if prev == '*' && next == '/' {
+                            break;
+                        }
+                        prev = next;
+                    }
+                    continue;
+                }
+                _ => {
+                    out.push(c);
+                    continue;
+                }
+            }
+        }
+        out.push(c);
     }
-    if let Some(arr) = val.get("logged_in_users").and_then(|v| v.as_array()) {
-        for entry in arr {
-            if let Some(login) = entry
-                .get("login")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                return Some(login.to_string());
+    out
+}
+
+/// Extracts the logged-in GitHub username from `~/.copilot/config.json` (if present).
+/// The real file is JSONC (leading `//` comments) and uses camelCase keys (`loggedInUsers`).
+pub fn parse_copilot_config_user(raw_json: &str) -> Option<String> {
+    let cleaned = strip_json_comments(raw_json);
+    let val: serde_json::Value = serde_json::from_str(&cleaned).ok()?;
+    let extract_login = |entry: &serde_json::Value| {
+        entry
+            .get("login")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    for key in ["lastLoggedInUser", "last_logged_in_user"] {
+        if let Some(login) = val.get(key).and_then(extract_login) {
+            return Some(login);
+        }
+    }
+    for key in ["loggedInUsers", "logged_in_users"] {
+        if let Some(arr) = val.get(key).and_then(|v| v.as_array()) {
+            for entry in arr {
+                if let Some(login) = extract_login(entry) {
+                    return Some(login);
+                }
             }
         }
     }
@@ -1806,11 +1890,8 @@ pub async fn check_copilot_auth_status() -> CopilotAuthStatus {
     let mut ver_cmd = tokio::process::Command::new(&binary_path);
     ver_cmd.arg("--version");
     crate::platform::hide_console_window_tokio(&mut ver_cmd);
-    let version_out = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        ver_cmd.output(),
-    )
-    .await;
+    let version_out =
+        tokio::time::timeout(std::time::Duration::from_secs(5), ver_cmd.output()).await;
 
     let (installed, version, install_err) = match version_out {
         Ok(Ok(out)) => {
@@ -1821,7 +1902,7 @@ pub async fn check_copilot_auth_status() -> CopilotAuthStatus {
                 (
                     false,
                     None,
-                    "GitHub Copilot CLI belum terpasang. Pasang dengan `brew install copilot-cli` atau `npm i -g @github/copilot`."
+                    "GitHub Copilot CLI is not installed. Install it with `brew install copilot-cli` or `npm i -g @github/copilot`."
                         .to_string(),
                 )
             } else {
@@ -1840,7 +1921,7 @@ pub async fn check_copilot_auth_status() -> CopilotAuthStatus {
         Ok(Err(_)) | Err(_) => (
             false,
             None,
-            "GitHub Copilot CLI belum ditemukan. Pasang dengan `brew install copilot-cli` atau `npm i -g @github/copilot`."
+            "GitHub Copilot CLI not found. Install it with `brew install copilot-cli` or `npm i -g @github/copilot`."
                 .to_string(),
         ),
     };
@@ -1866,7 +1947,7 @@ pub async fn check_copilot_auth_status() -> CopilotAuthStatus {
                     binary_path,
                     version,
                     account: Some(format!("env:{var}")),
-                    detail: format!("Terautentikasi via {var}."),
+                    detail: format!("Authenticated via {var}."),
                 };
             }
         }
@@ -1883,7 +1964,7 @@ pub async fn check_copilot_auth_status() -> CopilotAuthStatus {
                     binary_path,
                     version,
                     account: Some(user.clone()),
-                    detail: format!("Login sebagai @{user}."),
+                    detail: format!("Signed in as @{user}."),
                 };
             }
         }
@@ -1893,11 +1974,8 @@ pub async fn check_copilot_auth_status() -> CopilotAuthStatus {
     let mut gh_cmd = tokio::process::Command::new("gh");
     gh_cmd.args(["auth", "status"]);
     crate::platform::hide_console_window_tokio(&mut gh_cmd);
-    if let Ok(Ok(gh_out)) = tokio::time::timeout(
-        std::time::Duration::from_secs(4),
-        gh_cmd.output(),
-    )
-    .await
+    if let Ok(Ok(gh_out)) =
+        tokio::time::timeout(std::time::Duration::from_secs(4), gh_cmd.output()).await
     {
         if gh_out.status.success() {
             return CopilotAuthStatus {
@@ -1906,7 +1984,7 @@ pub async fn check_copilot_auth_status() -> CopilotAuthStatus {
                 binary_path,
                 version,
                 account: Some("gh-cli".to_string()),
-                detail: "Terautentikasi via GitHub CLI (`gh auth`).".to_string(),
+                detail: "Authenticated via GitHub CLI (`gh auth`).".to_string(),
             };
         }
     }
@@ -1917,7 +1995,7 @@ pub async fn check_copilot_auth_status() -> CopilotAuthStatus {
         binary_path,
         version,
         account: None,
-        detail: "Copilot CLI terpasang, tetapi belum login. Klik 'Login Copilot' untuk autentikasi resmi GitHub."
+        detail: "Copilot CLI is installed but not logged in. Click 'Login Copilot' for official GitHub authentication."
             .to_string(),
     }
 }
@@ -1935,7 +2013,7 @@ pub fn start_copilot_login() -> Result<String, String> {
         })
     {
         return Err(
-            "Path binary GitHub Copilot CLI tidak valid atau mengandung karakter terlarang."
+            "GitHub Copilot CLI binary path is invalid or contains forbidden characters."
                 .to_string(),
         );
     }
@@ -1951,14 +2029,17 @@ pub fn start_copilot_login() -> Result<String, String> {
         let status = std::process::Command::new("osascript")
             .args(["-e", &script])
             .status()
-            .map_err(|err| format!("Gagal membuka Terminal untuk login Copilot: {err}"))?;
+            .map_err(|err| format!("Failed to open Terminal for Copilot login: {err}"))?;
         if status.success() {
             return Ok(
-                "Terminal dibuka untuk menjalankan `copilot login`. Selesaikan login GitHub di browser lalu klik 'Cek Status Auth'."
+                "Terminal opened to run `copilot login`. Finish GitHub login in the browser, then click 'Check Auth'."
                     .to_string(),
             );
         }
-        return Err("Gagal meluncurkan Terminal. Jalankan `copilot login` secara manual di terminal.".to_string());
+        return Err(
+            "Failed to launch Terminal. Run `copilot login` manually in a terminal."
+                .to_string(),
+        );
     }
 
     #[cfg(target_os = "windows")]
@@ -1966,14 +2047,16 @@ pub fn start_copilot_login() -> Result<String, String> {
         let status = std::process::Command::new("cmd")
             .args(["/C", "start", "cmd", "/K", &format!("\"{bin}\" login")])
             .status()
-            .map_err(|err| format!("Gagal membuka Command Prompt: {err}"))?;
+            .map_err(|err| format!("Failed to open Command Prompt: {err}"))?;
         if status.success() {
             return Ok(
-                "Command Prompt dibuka untuk `copilot login`. Selesaikan login GitHub lalu klik 'Cek Status Auth'."
+                "Command Prompt opened for `copilot login`. Finish GitHub login, then click 'Check Auth'."
                     .to_string(),
             );
         }
-        return Err("Gagal meluncurkan Command Prompt. Jalankan `copilot login` secara manual.".to_string());
+        return Err(
+            "Failed to launch Command Prompt. Run `copilot login` manually.".to_string(),
+        );
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -1988,11 +2071,11 @@ pub fn start_copilot_login() -> Result<String, String> {
             });
         match launched {
             Ok(_) => Ok(
-                "Terminal dibuka untuk `copilot login`. Selesaikan login GitHub lalu klik 'Cek Status Auth'."
+                "Terminal opened to run `copilot login`. Finish GitHub login, then click 'Check Auth'."
                     .to_string(),
             ),
             Err(_) => Err(
-                "Tidak dapat membuka terminal otomatis. Jalankan `copilot login` secara manual di terminal."
+                "Cannot open a terminal automatically. Run `copilot login` manually in a terminal."
                     .to_string(),
             ),
         }
@@ -2045,10 +2128,10 @@ async fn ask_copilot(
 
     let output = tokio::time::timeout(std::time::Duration::from_secs(180), cmd.output())
         .await
-        .map_err(|_| "GitHub Copilot CLI timeout setelah 180 detik.".to_string())?
+        .map_err(|_| "GitHub Copilot CLI timed out after 180 seconds.".to_string())?
         .map_err(|err| {
             format!(
-                "Gagal menjalankan GitHub Copilot CLI ('{bin}'): {err}. Pastikan `copilot` terpasang dan sudah `copilot login`."
+                "Failed to run GitHub Copilot CLI ('{bin}'): {err}. Make sure `copilot` is installed and logged in (`copilot login`)."
             )
         })?;
 
@@ -2060,7 +2143,7 @@ async fn ask_copilot(
             || stderr.contains("GitHub Copilot CLI was not found")
         {
             return Err(
-                "GitHub Copilot CLI belum terpasang. Pasang dengan `brew install copilot-cli` atau `npm i -g @github/copilot`, lalu jalankan `copilot login`."
+                "GitHub Copilot CLI is not installed. Install it with `brew install copilot-cli` or `npm i -g @github/copilot`, then run `copilot login`."
                     .to_string(),
             );
         }
@@ -2075,7 +2158,7 @@ async fn ask_copilot(
     }
 
     if stdout.is_empty() {
-        Err("Respon GitHub Copilot CLI kosong.".to_string())
+        Err("Empty GitHub Copilot CLI response.".to_string())
     } else {
         Ok(stdout)
     }
@@ -2128,7 +2211,7 @@ where
             Ok(c) => c,
             Err(err) => {
                 let _ = tx.send(Err(format!(
-                    "Gagal menjalankan GitHub Copilot CLI ('{bin}'): {err}. Pastikan `copilot` terpasang dan sudah `copilot login`."
+                    "Failed to run GitHub Copilot CLI ('{bin}'): {err}. Make sure `copilot` is installed and logged in (`copilot login`)."
                 )));
                 return;
             }
@@ -2176,7 +2259,7 @@ where
             if !st.success() && !was_cancelled {
                 if saw_not_found || stderr_text.contains("GitHub Copilot CLI was not found") {
                     let _ = tx.send(Err(
-                        "GitHub Copilot CLI belum terpasang. Pasang dengan `brew install copilot-cli` atau `npm i -g @github/copilot`, lalu jalankan `copilot login`."
+                        "GitHub Copilot CLI is not installed. Install it with `brew install copilot-cli` or `npm i -g @github/copilot`, then run `copilot login`."
                             .to_string(),
                     ));
                     return;
@@ -2195,7 +2278,10 @@ where
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(180);
 
     loop {
-        if cancel.as_deref().is_some_and(StreamCancelHandle::is_cancelled) {
+        if cancel
+            .as_deref()
+            .is_some_and(StreamCancelHandle::is_cancelled)
+        {
             return Ok(full.trim().to_string());
         }
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -2205,7 +2291,7 @@ where
                     terminate_process_pid(pid);
                 }
             }
-            return Err("GitHub Copilot CLI stream timeout setelah 180 detik.".to_string());
+            return Err("GitHub Copilot CLI stream timed out after 180 seconds.".to_string());
         }
         let next_msg = if let Some(ref handle) = cancel {
             tokio::select! {
@@ -2223,7 +2309,10 @@ where
                 full.push_str(&chunk);
             }
             Ok(Some(Err(err))) => {
-                if cancel.as_deref().is_some_and(StreamCancelHandle::is_cancelled) {
+                if cancel
+                    .as_deref()
+                    .is_some_and(StreamCancelHandle::is_cancelled)
+                {
                     return Ok(full.trim().to_string());
                 }
                 return Err(err);
@@ -2235,17 +2324,20 @@ where
                         terminate_process_pid(pid);
                     }
                 }
-                return Err("GitHub Copilot CLI stream timeout setelah 180 detik.".to_string());
+                return Err("GitHub Copilot CLI stream timed out after 180 seconds.".to_string());
             }
         }
     }
 
     let trimmed = full.trim().to_string();
     if trimmed.is_empty() {
-        if cancel.as_deref().is_some_and(StreamCancelHandle::is_cancelled) {
+        if cancel
+            .as_deref()
+            .is_some_and(StreamCancelHandle::is_cancelled)
+        {
             Ok(String::new())
         } else {
-            Err("Respon stream GitHub Copilot CLI kosong.".to_string())
+            Err("Empty GitHub Copilot CLI stream response.".to_string())
         }
     } else {
         Ok(trimmed)
@@ -2386,7 +2478,7 @@ pub fn validate_commandcode_binary_path(bin: &str) -> Result<(), String> {
         })
     {
         return Err(
-            "Path binary Command Code CLI tidak valid atau mengandung karakter terlarang."
+            "Command Code CLI binary path is invalid or contains forbidden characters."
                 .to_string(),
         );
     }
@@ -2394,7 +2486,7 @@ pub fn validate_commandcode_binary_path(bin: &str) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     if is_forbidden_windows_cmd_exe(trimmed) {
         return Err(
-            "Di Windows, gunakan binary `cmdc` untuk Command Code CLI agar tidak bentrok dengan `cmd.exe`."
+            "On Windows, use the `cmdc` binary for Command Code CLI to avoid clashing with `cmd.exe`."
                 .to_string(),
         );
     }
@@ -2548,11 +2640,8 @@ pub async fn check_commandcode_auth_status() -> CommandCodeAuthStatus {
     let mut ver_cmd = tokio::process::Command::new(&binary_path);
     ver_cmd.arg("--version");
     crate::platform::hide_console_window_tokio(&mut ver_cmd);
-    let version_out = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        ver_cmd.output(),
-    )
-    .await;
+    let version_out =
+        tokio::time::timeout(std::time::Duration::from_secs(5), ver_cmd.output()).await;
 
     let (installed, version, install_err) = match version_out {
         Ok(Ok(out)) => {
@@ -2568,7 +2657,7 @@ pub async fn check_commandcode_auth_status() -> CommandCodeAuthStatus {
                 (
                     false,
                     None,
-                    "Instal dengan: npm i -g command-code (atau atur Command Code CLI Path di API Keys)."
+                    "Install with: npm i -g command-code (or set Command Code CLI Path in API Keys)."
                         .to_string(),
                 )
             } else {
@@ -2587,7 +2676,7 @@ pub async fn check_commandcode_auth_status() -> CommandCodeAuthStatus {
         Ok(Err(_)) | Err(_) => (
             false,
             None,
-            "Instal dengan: npm i -g command-code (atau atur Command Code CLI Path di API Keys)."
+            "Install with: npm i -g command-code (or set Command Code CLI Path in API Keys)."
                 .to_string(),
         ),
     };
@@ -2617,7 +2706,7 @@ pub async fn check_commandcode_auth_status() -> CommandCodeAuthStatus {
                 binary_path,
                 version,
                 credential_source: Some("COMMAND_CODE_API_KEY".to_string()),
-                detail: format!("{ver_prefix}Kredensial: COMMAND_CODE_API_KEY"),
+                detail: format!("{ver_prefix}Credential: COMMAND_CODE_API_KEY"),
             };
         }
     }
@@ -2630,7 +2719,7 @@ pub async fn check_commandcode_auth_status() -> CommandCodeAuthStatus {
             binary_path,
             version,
             credential_source: Some("~/.commandcode/auth.json".to_string()),
-            detail: format!("{ver_prefix}Kredensial: ~/.commandcode/auth.json"),
+            detail: format!("{ver_prefix}Credential: ~/.commandcode/auth.json"),
         };
     }
 
@@ -2638,11 +2727,8 @@ pub async fn check_commandcode_auth_status() -> CommandCodeAuthStatus {
     let mut status_cmd = tokio::process::Command::new(&binary_path);
     status_cmd.arg("status");
     crate::platform::hide_console_window_tokio(&mut status_cmd);
-    if let Ok(Ok(st_out)) = tokio::time::timeout(
-        std::time::Duration::from_secs(4),
-        status_cmd.output(),
-    )
-    .await
+    if let Ok(Ok(st_out)) =
+        tokio::time::timeout(std::time::Duration::from_secs(4), status_cmd.output()).await
     {
         if st_out.status.success() {
             let combined_lc = format!(
@@ -2662,7 +2748,7 @@ pub async fn check_commandcode_auth_status() -> CommandCodeAuthStatus {
                     binary_path,
                     version,
                     credential_source: Some("cmd status".to_string()),
-                    detail: format!("{ver_prefix}Kredensial: cmd status"),
+                    detail: format!("{ver_prefix}Credential: cmd status"),
                 };
             }
         }
@@ -2675,7 +2761,7 @@ pub async fn check_commandcode_auth_status() -> CommandCodeAuthStatus {
         version,
         credential_source: None,
         detail: format!(
-            "{ver_prefix}terpasang. Jalankan login atau isi Command Code API Key di API Keys."
+            "{ver_prefix}installed. Run login or enter the Command Code API Key in API Keys."
         ),
     }
 }
@@ -2697,15 +2783,15 @@ pub fn start_commandcode_login() -> Result<String, String> {
         let status = std::process::Command::new("osascript")
             .args(["-e", &script])
             .status()
-            .map_err(|err| format!("Gagal membuka Terminal untuk login Command Code: {err}"))?;
+            .map_err(|err| format!("Failed to open Terminal for Command Code login: {err}"))?;
         if status.success() {
             return Ok(
-                "Terminal dibuka untuk menjalankan login Command Code CLI. Selesaikan login lalu klik 'Cek Status Auth'."
+                "Terminal opened to run Command Code CLI login. Finish login, then click 'Check Auth'."
                     .to_string(),
             );
         }
         return Err(
-            "Gagal meluncurkan Terminal. Jalankan `cmd login` secara manual di terminal."
+            "Failed to launch Terminal. Run `cmd login` manually in a terminal."
                 .to_string(),
         );
     }
@@ -2715,15 +2801,15 @@ pub fn start_commandcode_login() -> Result<String, String> {
         let status = std::process::Command::new("cmd")
             .args(["/C", "start", "cmd", "/K", &format!("\"{bin}\" login")])
             .status()
-            .map_err(|err| format!("Gagal membuka Command Prompt: {err}"))?;
+            .map_err(|err| format!("Failed to open Command Prompt: {err}"))?;
         if status.success() {
             return Ok(
-                "Command Prompt dibuka untuk login Command Code CLI (`cmdc login`). Selesaikan login lalu klik 'Cek Status Auth'."
+                "Command Prompt opened for Command Code CLI login (`cmdc login`). Finish login, then click 'Check Auth'."
                     .to_string(),
             );
         }
         return Err(
-            "Gagal meluncurkan Command Prompt. Jalankan `cmdc login` secara manual.".to_string(),
+            "Failed to launch Command Prompt. Run `cmdc login` manually.".to_string(),
         );
     }
 
@@ -2739,11 +2825,11 @@ pub fn start_commandcode_login() -> Result<String, String> {
             });
         match launched {
             Ok(_) => Ok(
-                "Terminal dibuka untuk login Command Code CLI. Selesaikan login lalu klik 'Cek Status Auth'."
+                "Terminal opened to run Command Code CLI login. Finish login, then click 'Check Auth'."
                     .to_string(),
             ),
             Err(_) => Err(
-                "Tidak dapat membuka terminal otomatis. Jalankan `cmd login` secara manual di terminal."
+                "Cannot open a terminal automatically. Run `cmd login` manually in a terminal."
                     .to_string(),
             ),
         }
@@ -2761,10 +2847,12 @@ pub async fn list_commandcode_models() -> Result<Vec<CommandCodeModelInfo>, Stri
 
     let output = tokio::time::timeout(std::time::Duration::from_secs(20), cmd.output())
         .await
-        .map_err(|_| "Timeout mengambil daftar model Command Code CLI (--list-models).".to_string())?
+        .map_err(|_| {
+            "Timeout fetching Command Code CLI models (--list-models).".to_string()
+        })?
         .map_err(|err| {
             redact_commandcode_secrets(&format!(
-                "Gagal menjalankan Command Code CLI ('{bin}' --list-models): {err}"
+                "Failed to run Command Code CLI ('{bin}' --list-models): {err}"
             ))
         })?;
 
@@ -2778,14 +2866,14 @@ pub async fn list_commandcode_models() -> Result<Vec<CommandCodeModelInfo>, Stri
         let detail = redact_commandcode_secrets(strip_ansi_str(&stderr).trim());
         return Err(if detail.is_empty() {
             format!(
-                "Command Code `--list-models` gagal (exit {:?}).",
+                "Command Code `--list-models` failed (exit {:?}).",
                 output.status.code()
             )
         } else {
-            format!("Command Code `--list-models` gagal: {detail}")
+            format!("Command Code `--list-models` failed: {detail}")
         });
     }
-    Err("Tidak ada model ditemukan dari `cmd --list-models`. Kamu tetap bisa mengetik model ID secara manual.".to_string())
+    Err("No models found from `cmd --list-models`. You can still type a model ID manually.".to_string())
 }
 
 async fn ask_commandcode(
@@ -2800,8 +2888,13 @@ async fn ask_commandcode(
         .ok()
         .map(|m| m.trim().to_string())
         .filter(|m| !m.is_empty());
-    let args =
-        build_commandcode_cli_args_with_options(&full_prompt, model.as_deref(), false, false, false);
+    let args = build_commandcode_cli_args_with_options(
+        &full_prompt,
+        model.as_deref(),
+        false,
+        false,
+        false,
+    );
 
     let mut cmd = tokio::process::Command::new(&bin);
     cmd.args(&args).stdin(std::process::Stdio::null());
@@ -2814,10 +2907,10 @@ async fn ask_commandcode(
 
     let output = tokio::time::timeout(std::time::Duration::from_secs(600), cmd.output())
         .await
-        .map_err(|_| "Command Code CLI timeout setelah 600 detik.".to_string())?
+        .map_err(|_| "Command Code CLI timed out after 600 seconds.".to_string())?
         .map_err(|err| {
             redact_commandcode_secrets(&format!(
-                "Gagal menjalankan Command Code CLI ('{bin}'): {err}. Pastikan `command-code` terpasang (`npm i -g command-code`) dan sudah login."
+                "Failed to run Command Code CLI ('{bin}'): {err}. Make sure `command-code` is installed (`npm i -g command-code`) and logged in."
             ))
         })?;
 
@@ -2841,7 +2934,7 @@ async fn ask_commandcode(
     }
 
     if stdout.is_empty() {
-        Err("Respon Command Code CLI kosong.".to_string())
+        Err("Empty Command Code CLI response.".to_string())
     } else {
         Ok(stdout)
     }
@@ -2896,7 +2989,7 @@ where
             Ok(c) => c,
             Err(err) => {
                 let _ = tx.send(Err(redact_commandcode_secrets(&format!(
-                    "Gagal menjalankan Command Code CLI ('{bin}'): {err}. Pastikan `command-code` terpasang (`npm i -g command-code`) dan sudah login."
+                    "Failed to run Command Code CLI ('{bin}'): {err}. Make sure `command-code` is installed (`npm i -g command-code`) and logged in."
                 ))));
                 return;
             }
@@ -2967,7 +3060,10 @@ where
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(600);
 
     loop {
-        if cancel.as_deref().is_some_and(StreamCancelHandle::is_cancelled) {
+        if cancel
+            .as_deref()
+            .is_some_and(StreamCancelHandle::is_cancelled)
+        {
             return Ok(full.trim().to_string());
         }
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -2977,7 +3073,7 @@ where
                     terminate_process_pid(pid);
                 }
             }
-            return Err("Command Code CLI stream timeout setelah 600 detik.".to_string());
+            return Err("Command Code CLI stream timed out after 600 seconds.".to_string());
         }
         let next_msg = if let Some(ref handle) = cancel {
             tokio::select! {
@@ -2995,7 +3091,10 @@ where
                 full.push_str(&chunk);
             }
             Ok(Some(Err(err))) => {
-                if cancel.as_deref().is_some_and(StreamCancelHandle::is_cancelled) {
+                if cancel
+                    .as_deref()
+                    .is_some_and(StreamCancelHandle::is_cancelled)
+                {
                     return Ok(full.trim().to_string());
                 }
                 return Err(err);
@@ -3007,17 +3106,20 @@ where
                         terminate_process_pid(pid);
                     }
                 }
-                return Err("Command Code CLI stream timeout setelah 600 detik.".to_string());
+                return Err("Command Code CLI stream timed out after 600 seconds.".to_string());
             }
         }
     }
 
     let trimmed = full.trim().to_string();
     if trimmed.is_empty() {
-        if cancel.as_deref().is_some_and(StreamCancelHandle::is_cancelled) {
+        if cancel
+            .as_deref()
+            .is_some_and(StreamCancelHandle::is_cancelled)
+        {
             Ok(String::new())
         } else {
-            Err("Respon stream Command Code CLI kosong.".to_string())
+            Err("Empty Command Code CLI stream response.".to_string())
         }
     } else {
         Ok(trimmed)
@@ -3183,7 +3285,11 @@ pub async fn check_generic_cli_auth_status(provider: LlmProvider) -> GenericCliA
                 .unwrap_or("")
                 .trim()
                 .to_string();
-            Some(if line.is_empty() { "installed".to_string() } else { line })
+            Some(if line.is_empty() {
+                "installed".to_string()
+            } else {
+                line
+            })
         }
         _ => {
             return GenericCliAuthStatus {
@@ -3393,7 +3499,9 @@ where
             Ok(s) => {
                 let detail = redact_commandcode_secrets(strip_ansi_str(&stderr_text).trim());
                 let msg = if detail.is_empty() {
-                    format!("{display} exited with status {s}. Try running `{login_cmd}` in Terminal.")
+                    format!(
+                        "{display} exited with status {s}. Try running `{login_cmd}` in Terminal."
+                    )
                 } else {
                     format!("{display} error: {detail}")
                 };
@@ -3408,7 +3516,10 @@ where
     let mut full = String::new();
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(600);
     loop {
-        if cancel.as_deref().is_some_and(StreamCancelHandle::is_cancelled) {
+        if cancel
+            .as_deref()
+            .is_some_and(StreamCancelHandle::is_cancelled)
+        {
             return Ok(full.trim().to_string());
         }
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -3548,12 +3659,16 @@ mod tests {
         assert!(sys.contains("src/main.ts: init()"));
 
         let gemini = build_gemini_body("cek", &[], &sys, Some("ZmFrZWpwZw=="));
-        assert_eq!(gemini["contents"][0]["parts"][1]["inline_data"]["mime_type"], "image/jpeg");
+        assert_eq!(
+            gemini["contents"][0]["parts"][1]["inline_data"]["mime_type"],
+            "image/jpeg"
+        );
 
         let openai = build_openai_body("gpt-4o-mini", "cek", &[], &sys, Some("ZmFrZWpwZw=="));
         assert_eq!(openai["messages"][1]["content"][1]["type"], "image_url");
 
-        let anthropic = build_anthropic_body("claude-3-5-sonnet", "cek", &[], &sys, Some("ZmFrZWpwZw=="));
+        let anthropic =
+            build_anthropic_body("claude-3-5-sonnet", "cek", &[], &sys, Some("ZmFrZWpwZw=="));
         assert_eq!(anthropic["messages"][0]["content"][0]["type"], "image");
 
         let ollama = build_ollama_body("llama3.2", "cek", &[], &sys, Some("ZmFrZWpwZw=="));
@@ -3608,7 +3723,10 @@ mod tests {
             true,
             false,
         );
-        let print_idx = args.iter().position(|a| a == "--print").expect("--print flag");
+        let print_idx = args
+            .iter()
+            .position(|a| a == "--print")
+            .expect("--print flag");
         assert_eq!(args.get(print_idx + 1).map(String::as_str), Some("halo"));
         assert!(args.contains(&"auto".to_string()));
         assert!(args.contains(&"--sandbox".to_string()));
@@ -3616,12 +3734,30 @@ mod tests {
         assert!(args.contains(&"conv-123".to_string()));
 
         // Foreign OpenAI/Ollama model names are skipped cleanly
-        let skipped = build_agy_cli_args("halo", Some("gpt-4o-mini"), None, "text", None, false, false, false);
+        let skipped = build_agy_cli_args(
+            "halo",
+            Some("gpt-4o-mini"),
+            None,
+            "text",
+            None,
+            false,
+            false,
+            false,
+        );
         assert!(!skipped.contains(&"--model".to_string()));
         assert!(!skipped.contains(&"--dangerously-skip-permissions".to_string()));
 
         // Flag-like resume conversation IDs are rejected to prevent argument injection
-        let injected = build_agy_cli_args("halo", None, None, "text", Some("--evil"), false, false, false);
+        let injected = build_agy_cli_args(
+            "halo",
+            None,
+            None,
+            "text",
+            Some("--evil"),
+            false,
+            false,
+            false,
+        );
         assert!(!injected.contains(&"--resume".to_string()));
         assert!(!is_valid_agy_conversation_id("--evil"));
         assert!(!is_valid_agy_conversation_id("has space"));
@@ -3650,15 +3786,23 @@ mod tests {
         assert_eq!(LlmProvider::parse("github-copilot"), LlmProvider::Copilot);
         assert_eq!(LlmProvider::Copilot.as_str(), "copilot");
 
-        let copilot_args = build_copilot_cli_args("ringkas kode ini", Some("claude-sonnet-4.5"), true, false);
+        let copilot_args =
+            build_copilot_cli_args("ringkas kode ini", Some("claude-sonnet-4.5"), true, false);
         assert!(copilot_args.contains(&"--allow-all-tools".to_string()));
         assert!(copilot_args.contains(&"--model".to_string()));
         assert!(copilot_args.contains(&"claude-sonnet-4.5".to_string()));
-        let p_idx = copilot_args.iter().position(|a| a == "-p").expect("-p flag");
-        assert_eq!(copilot_args.get(p_idx + 1).map(String::as_str), Some("ringkas kode ini"));
+        let p_idx = copilot_args
+            .iter()
+            .position(|a| a == "-p")
+            .expect("-p flag");
+        assert_eq!(
+            copilot_args.get(p_idx + 1).map(String::as_str),
+            Some("ringkas kode ini")
+        );
 
         // Local Ollama model names and flag-like/whitespace model names are skipped
-        let copilot_no_ollama = build_copilot_cli_args("halo", Some("llama3.2:latest"), false, false);
+        let copilot_no_ollama =
+            build_copilot_cli_args("halo", Some("llama3.2:latest"), false, false);
         assert!(!copilot_no_ollama.contains(&"--model".to_string()));
         assert!(!copilot_no_ollama.contains(&"--allow-all-tools".to_string()));
 
@@ -3669,8 +3813,14 @@ mod tests {
 
         // Prompt starting with '-' is prefixed with a space so it isn't parsed as a CLI flag
         let copilot_dash_prompt = build_copilot_cli_args("--help", None, false, false);
-        let dash_p_idx = copilot_dash_prompt.iter().position(|a| a == "-p").expect("-p flag");
-        assert_eq!(copilot_dash_prompt.get(dash_p_idx + 1).map(String::as_str), Some(" --help"));
+        let dash_p_idx = copilot_dash_prompt
+            .iter()
+            .position(|a| a == "-p")
+            .expect("-p flag");
+        assert_eq!(
+            copilot_dash_prompt.get(dash_p_idx + 1).map(String::as_str),
+            Some(" --help")
+        );
 
         assert_eq!(
             parse_copilot_config_user(r#"{"last_logged_in_user":{"login":"GilangMF11"}}"#),
@@ -3679,6 +3829,27 @@ mod tests {
         assert_eq!(
             parse_copilot_config_user(r#"{"logged_in_users":[{"login":"ekopurwanto"}]}"#),
             Some("ekopurwanto".to_string())
+        );
+        // Real ~/.copilot/config.json is JSONC with leading comments and camelCase keys.
+        let copilot_jsonc = r#"// User settings belong in settings.json.
+// This file is managed automatically.
+{
+  "firstLaunchAt": "2026-07-27T03:12:56.160Z",
+  "loggedInUsers": [
+    {
+      "host": "https://github.com",
+      "login": "GilangMF11",
+      "kind": "githubDotCom"
+    }
+  ],
+  "lastLoggedInUser": {
+    "host": "https://github.com",
+    "login": "GilangMF11"
+  }
+}"#;
+        assert_eq!(
+            parse_copilot_config_user(copilot_jsonc),
+            Some("GilangMF11".to_string())
         );
         assert_eq!(parse_copilot_config_user(r#"{}"#), None);
 
@@ -3707,7 +3878,9 @@ mod tests {
         assert!(validate_commandcode_binary_path("cmd | cat").is_err());
         assert!(validate_commandcode_binary_path("cmd\n--evil").is_err());
         assert!(is_forbidden_windows_cmd_exe("cmd"));
-        assert!(is_forbidden_windows_cmd_exe("C:\\Windows\\System32\\CMD.EXE"));
+        assert!(is_forbidden_windows_cmd_exe(
+            "C:\\Windows\\System32\\CMD.EXE"
+        ));
         assert!(!is_forbidden_windows_cmd_exe("cmdc"));
         assert!(!is_forbidden_windows_cmd_exe("C:\\Users\\dev\\cmdc.exe"));
 
@@ -3805,13 +3978,8 @@ mod tests {
         let copilot_explicit = build_copilot_cli_args("halo", Some("qwen2.5:14b"), false, true);
         assert!(copilot_explicit.contains(&"qwen2.5:14b".to_string()));
 
-        let no_flag_model = build_commandcode_cli_args_with_options(
-            "halo",
-            Some("--danger"),
-            false,
-            false,
-            false,
-        );
+        let no_flag_model =
+            build_commandcode_cli_args_with_options("halo", Some("--danger"), false, false, false);
         assert_eq!(
             no_flag_model,
             vec!["--trust", "--skip-onboarding", "--plan", "-p", "halo"]
@@ -3859,11 +4027,17 @@ mod tests {
             None
         );
         assert_eq!(parse_commandcode_text_delta("plain text"), None);
-        assert_eq!(parse_commandcode_text_delta(r#"{"event":{"delta":""}}"#), None);
+        assert_eq!(
+            parse_commandcode_text_delta(r#"{"event":{"delta":""}}"#),
+            None
+        );
 
         // 6. Secret redaction
         assert_eq!(
-            redact_secret_value("Auth failed for key cc_live_secret12345!", "cc_live_secret12345"),
+            redact_secret_value(
+                "Auth failed for key cc_live_secret12345!",
+                "cc_live_secret12345"
+            ),
             "Auth failed for key [REDACTED]!"
         );
         assert_eq!(
@@ -3895,14 +4069,30 @@ mod tests {
 
     #[test]
     fn developer_cli_providers_parse_and_build_safe_args() {
-        assert_eq!(LlmProvider::parse_strict("claude_code"), Some(LlmProvider::ClaudeCode));
-        assert_eq!(LlmProvider::parse_strict("claude-code"), Some(LlmProvider::ClaudeCode));
+        assert_eq!(
+            LlmProvider::parse_strict("claude_code"),
+            Some(LlmProvider::ClaudeCode)
+        );
+        assert_eq!(
+            LlmProvider::parse_strict("claude-code"),
+            Some(LlmProvider::ClaudeCode)
+        );
         assert_eq!(LlmProvider::parse_strict("codex"), Some(LlmProvider::Codex));
-        assert_eq!(LlmProvider::parse_strict("gemini_cli"), Some(LlmProvider::GeminiCli));
-        assert_eq!(LlmProvider::parse_strict("gemini-cli"), Some(LlmProvider::GeminiCli));
+        assert_eq!(
+            LlmProvider::parse_strict("gemini_cli"),
+            Some(LlmProvider::GeminiCli)
+        );
+        assert_eq!(
+            LlmProvider::parse_strict("gemini-cli"),
+            Some(LlmProvider::GeminiCli)
+        );
 
-        let claude_args =
-            build_generic_cli_args(LlmProvider::ClaudeCode, "Fix bug", Some("claude-sonnet-4-6"), true);
+        let claude_args = build_generic_cli_args(
+            LlmProvider::ClaudeCode,
+            "Fix bug",
+            Some("claude-sonnet-4-6"),
+            true,
+        );
         assert!(claude_args.contains(&"-p".to_string()));
         assert!(claude_args.contains(&"--permission-mode".to_string()));
         assert!(claude_args.contains(&"claude-sonnet-4-6".to_string()));
@@ -3913,8 +4103,12 @@ mod tests {
         assert!(codex_args.contains(&"--full-auto".to_string()));
         assert!(codex_args.contains(&"o4-mini".to_string()));
 
-        let gemini_args =
-            build_generic_cli_args(LlmProvider::GeminiCli, "Audit SQL", Some("gemini-2.5-pro"), true);
+        let gemini_args = build_generic_cli_args(
+            LlmProvider::GeminiCli,
+            "Audit SQL",
+            Some("gemini-2.5-pro"),
+            true,
+        );
         assert!(gemini_args.contains(&"-p".to_string()));
         assert!(gemini_args.contains(&"--yolo".to_string()));
         assert!(gemini_args.contains(&"gemini-2.5-pro".to_string()));

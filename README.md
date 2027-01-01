@@ -16,30 +16,30 @@ Dokumentasi arsitektur, spesifikasi, dan riwayat perubahan tersedia di [docs/REA
   * *Push-to-Talk* mikrofon (`cpal`) + transkripsi suara (STT) via **Gemini** atau **OpenAI Whisper**.
   * Cute Cat TTS DSP (`rodio`, pitch `+16%`, voice Bahasa Indonesia `Damayanti` di macOS / `id-*` di Windows, overlay SFX `mew.wav` & `purr.wav`) dengan *lip-sync* amplitudo real-time.
 * **Silent Mode & Silent Hours Otomatis:** Toggle dari System Tray / klik kanan untuk membungkam TTS & SFX otomatis (bubble tetap tampil, `assets/sfx/finish.wav` tetap diputar saat tugas selesai). Jadwal senyap (lintas tengah malam, pilih hari, Snooze 1 jam, Skip malam ini) dapat diatur lewat **Focus & Schedule...** dan disimpan di `focus.json`.
-* **Reaksi Proaktif & Kustomisasi Visual:** Reaksi kontekstual otomatis saat macro build/test selesai atau gagal, meeting dimulai, serta pengingat istirahat setelah 50 menit coding terus-menerus. Tersedia **8 skin avatar kucing** (4 skin kucing realistis: `Ginger Tabby`, `British Shorthair`, `Calico`, `Tuxedo` + 4 skin cyber), **4 aksesoris kepala**, dan **kontrol ukuran Avatar (`60%–150%`)** yang sinkron secara live.
+* **Reaksi Proaktif & Kustomisasi Visual:** Reaksi kontekstual otomatis saat macro build/test selesai atau gagal, meeting dimulai, serta pengingat istirahat setelah 50 menit coding terus-menerus. Tersedia **8 skin avatar kucing** (4 skin kucing realistis: `Ginger Tabby`, `British Shorthair`, `Calico`, `Tuxedo` + 4 skin cyber), **4 aksesoris kepala**, dan **kontrol ukuran Avatar (`60%–150%`)** yang sinkron secara live. Speech bubble, quick prompt, activity pill, dan badge Squad menempel adaptif di sekitar avatar sehingga jaraknya konsisten di semua skala.
 
 ### 2. DarkDev Studio (AI IDE & Developer Workbench)
 Dapat dibuka dari menu klik kanan pet (**Darkdev Studio**) atau System Tray (**Open Darkdev Studio...**) dalam jendela *resizable* terpisah (mendukung multi-window dengan sesi terminal & workspace terisolasi per jendela):
 * **Darkdev Senior Squad (PM → UI/UX → Architect → Engineer → Reviewer → QA):** Pipeline kolaborasi multi-role profesional berbasis *Shared Context Hub* (`.darkdev/squad/<slug>/`), *Skill Discovery* (`SKILL.md` / `.agents/rules/`), integrasi **FigCraft CLI** & Live Canvas, pemilih model per provider dengan status login/konfigurasi, *Two-Stage Code Review*, *Evidence Before Claims*, diskusi lintas peran `@mention`, reset otomatis stage downstream saat revisi, serta persetujuan izin langsung dari Avatar maupun Studio.
-* **Multi Orchestrator (Parallel AI Workers & Git Worktrees):** Jalankan beberapa AI worker secara paralel dengan grid status live & output Markdown per task, plus manajemen **Isolated Git Worktrees** (`create`, `remove`, dan 1-klik **Open Window** khusus worktree).
-* **Workspace, Editor Real-Time, & Global Search:** File explorer dengan **sinkronisasi file real-time otomatis**, multi-tab editor dengan *syntax highlighting*, Find & Replace (`Cmd/Ctrl+F`), comment toggle (`Cmd/Ctrl+/`), Word Wrap, **Preview Markdown** live side-by-side (GFM table), **Split View**, **Global Search (`Cmd/Ctrl+Shift+F`)**, **Project Switcher dengan Pinned/Favorite Workspaces**, serta **Footer Status Bar bergaya VS Code** dengan deteksi otomatis **Android Emulator Picker** (`adb`/`emulator`) & indikator **Docker**.
-* **Kanban Board:** Papan tugas lokal `.darkdev/kanban.json` dengan 4 kolom (`Backlog`, `In Progress`, `Review`, `Done`), *HTML5 Drag & Drop* native, prioritas, tag, tautan file ke Editor, tombol **AI**, dan **Import Squad Issues**.
-* **Docker Engine (Native CLI):** Deteksi otomatis `Dockerfile` & `compose.yaml`/`docker-compose.yml`, daftar container, aksi **Start / Stop / Restart / Remove**, kontrol **Compose Up / Restart / Down**, serta tombol **Logs** & **Shell (`docker exec -it`)** langsung di Terminal tersemat.
-* **Database Manager (SQLite, PostgreSQL, MySQL, Redis):** Auto-discovery file `.db`/`.sqlite`/`.sqlite3`, simpan profil koneksi di `.darkdev/databases.json`, browser tabel/key, editor query (`Cmd/Ctrl+Enter`), tabel hasil `tabular-nums`, serta aksi AI **Explain Query** dan **Generate SQL**.
+* **Multi Orchestrator (Parallel AI Workers & Git Worktrees):** Jalankan beberapa AI worker secara paralel dengan provider aktif dan grid status live & output Markdown per task, plus manajemen **Isolated Git Worktrees** (`create`/re-attach branch, `remove` dengan validasi aman, dan 1-klik **Open Window** khusus worktree).
+* **Workspace, Editor Real-Time, & Global Search:** File explorer dengan **sinkronisasi file real-time otomatis**, multi-tab editor dengan *syntax highlighting*, Find & Replace (`Cmd/Ctrl+F`), comment toggle (`Cmd/Ctrl+/`), Word Wrap, **Preview Markdown** live side-by-side (GFM table), **Split View**, **Global Search (`Cmd/Ctrl+Shift+F`)**, **Project Switcher dengan Pinned/Favorite Workspaces**, sesi tab editor yang di-restore saat berpindah/ kembali ke workspace (termasuk membuka ulang file yang masih ada), serta **Footer Status Bar bergaya VS Code** dengan deteksi otomatis **Android Emulator Picker** (`adb`/`emulator`) & indikator **Docker**.
+* **Kanban Board:** Papan tugas lokal `.darkdev/kanban.json` dengan 4 kolom (`Backlog`, `In Progress`, `Review`, `Done`), *HTML5 Drag & Drop* native yang andal di WKWebView, dropdown **Status** cepat di tiap card, prioritas, tag, tautan file ke Editor, tombol **AI**, dan **Import Squad Issues**.
+* **Docker Engine (Native CLI):** Deteksi otomatis `Dockerfile` & `compose.yaml`/`docker-compose.yml`, daftar container, aksi **Start / Stop / Restart / Remove**, kontrol **Compose Up / Restart / Down**, tombol **Logs** & **Shell (`docker exec -it`)** di Terminal, status offline yang jelas saat Docker belum terpasang, serta auto-detect binary `docker` (Docker Desktop/Homebrew/Windows).
+* **Database Manager (SQLite, PostgreSQL, MySQL, Redis):** Auto-discovery file `.db`/`.sqlite`/`.sqlite3`, profil koneksi tersimpan (`.darkdev/databases.json`), form koneksi terstruktur per engine (Host/Port/Database/User/Password atau path SQLite, kompatibel URL lama), tombol **Edit / Delete / Test Connection**, tree **semua database & tabel** proyek dengan filter, pemilih **Database** di server (PostgreSQL/MySQL/Redis), editor query (`Cmd/Ctrl+Enter`), hasil `tabular-nums`, serta **Explain Query** dan **Generate SQL** inline (Generate SQL langsung mengisi editor query) tanpa berpindah ke tab AI Workspace Chat.
 * **Wiki Engine:** Pembaca & editor dokumentasi lokal (`docs/`, `.darkdev/wiki/`, `README.md`, `CHANGELOG.md`) dengan live Markdown preview, klik **`[[wikilink]]`** antar dokumen, dan tombol **Generate with AI**.
 * **Remote SSH Manager:** Membaca `~/.ssh/config` otomatis + profil host tersimpan (`.darkdev/ssh.json`), dengan tombol 1-klik **Connect** langsung di tab **Embedded PTY Terminal**.
-* **Design Canvas (Standalone) & In-app Browser:** Pratinjau file `.html`/`.svg` workspace di `<iframe sandbox>` dengan preset viewport (**Desktop / 768px / 390px**) & audit **Anti-Slop**, serta **In-app Browser** dengan URL bar, Back/Forward/Reload, preset `localhost`, **Ask AI**, dan fallback browser OS.
+* **Design Canvas (Standalone) & In-app Browser:** Pratinjau file `.html`/`.svg` workspace di `<iframe sandbox>` dengan preset viewport (**Desktop / 768px / 390px**) & audit **Anti-Slop**, mendukung **drag & drop file dari Explorer** ke tab/panel Canvas; **In-app Browser** dengan URL bar, Back/Forward/Reload, preset `localhost`, probe URL (deteksi server offline & header `X-Frame-Options`/`CSP frame-ancestors`), **local reverse proxy** untuk dev server loopback yang memblokir iframe, **Ask AI**, fallback **App Window** (jendela webview Tauri native), dan browser OS.
 * **Postman Workspace Panel (Read-Only):** Tautkan folder ekspor Postman v2.1 (`collection` & `environment`) dengan auto-sync, redaksi kredensial sensitif otomatis, salin cURL, dan seleksi batch untuk konteks AI.
 * **Terminal Interaktif (Full PTY + Smart Assist):** Multi-tab xterm.js terisolasi per jendela dengan AI Command Assist (`Cmd/Ctrl+K`), Project Scripts, Error Diagnose, dan Find (`Cmd/Ctrl+F`).
 * **Git Workflow, Custom Commands, & Clipboard History:** Stage/Unstage/Discard, Branch Switcher, **AI Commit Message**, **AI Pre-Push Review**, header **Custom Commands** bergaya VS Code (`Cmd+Shift+1..4`), dan **Clipboard History** dengan 1-klik **Explain Error** & **Fix**.
 * **Tema Unslop, Kustomisasi Sidebar, & Auto-Updater:** 4 tema gelap tenang (**Graphite**, **Evergreen**, **Midnight Ink**, **Warm Charcoal**) yang berjalan menyeluruh di Editor, Terminal, dan seluruh panel; pengaturan **Sidebar Navigation** untuk menampilkan/menyembunyikan ikon menu sidebar kiri; serta **Auto-Updater In-App** dengan progres lengkap & verifikasi tanda tangan Ed25519 (macOS `.app`, Windows NSIS dengan static CRT tanpa Visual Studio, & Linux `.AppImage`).
 
 ### 3. AI Multi-Provider & Native Agent Mode
-* **7 Provider AI + Bring Your Own Agent:** Mendukung **Gemini**, **Antigravity (`agy` CLI)**, **GitHub Copilot (`copilot` CLI)**, **Command Code CLI** (termasuk login web token inline), **OpenAI & OpenAI-Compatible Endpoint** (`OPENAI_BASE_URL` untuk OpenRouter, DeepSeek, Groq, LM Studio, vLLM, dll.), **Anthropic (Claude)**, dan **Ollama (Lokal)**.
+* **7 Provider AI + Bring Your Own Agent:** Mendukung **Gemini**, **Antigravity (`agy` CLI)**, **GitHub Copilot (`copilot` CLI)**, **Command Code CLI** (termasuk login web token inline), **OpenAI & OpenAI-Compatible Endpoint** (`OPENAI_BASE_URL` untuk OpenRouter, DeepSeek, Groq, LM Studio, vLLM, dll.), **Anthropic (Claude)**, **Ollama (Lokal)**, serta **Claude Code (`claude`), OpenAI Codex (`codex`), dan Gemini CLI (`gemini`)**. Deteksi login Copilot mendukung `~/.copilot/config.json` berformat JSONC, dan chat Avatar memakai provider aktif yang sama dengan Studio.
 * **Native Agent Mode (12 Tools Bawaan):**
   * **6 Developer Tools** (terisolasi di dalam workspace): `list_dir`, `read_file`, `search_text`, `write_file`, `edit_file`, `run_command`.
   * **6 Browser Tools (macOS)** (Chrome, Arc, Brave, Edge, Safari): `browser_list_tabs`, `browser_read_page`, `browser_open_url`, `browser_switch_tab`, `browser_run_js`, `browser_play_youtube`.
-* **Human-in-the-Loop Approval:** Aksi mutatif (`write_file`, `edit_file`, `run_command`, `browser_run_js`) meminta persetujuan interaktif (**Izinkan**, **Izinkan Semua Sesi Ini**, **Tolak**, atau **Stop Agent**) baik di jendela pet maupun di Darkdev Studio.
+* **Human-in-the-Loop Approval:** Aksi mutatif (`write_file`, `edit_file`, `run_command`, `browser_run_js`) meminta persetujuan interaktif (**Allow**, **Allow session**, **Deny**, atau **Stop Agent**) baik di jendela pet maupun di Darkdev Studio.
 
 ### 4. Aksi Lokal Cepat & Konteks Desktop Bertingkat (Level 1–4)
 * **Aksi Lokal Cepat (Pet & Studio Chat):** Buka/tutup aplikasi (`buka/tutup <app>`), kontrol media global & spesifik aplikasi (**Spotify** & **Apple Music**), volume/mute sistem, serta kontrol tab browser & YouTube lintas tab (`ganti lagu ke <judul>`, `pause youtube`, `tutup tab`, `reload tab`).
@@ -122,13 +122,14 @@ npm run build
 | Konteks | Pintasan | Fungsi |
 | :--- | :--- | :--- |
 | Global | `Cmd/Ctrl + Shift + D` | Buka / fokus *Quick Prompt* Darkdev |
+| Global | `Cmd/Ctrl + Shift + E` atau `Cmd/Ctrl + 1` | Buka / fokus window studio dan pindah ke tab **Editor** |
 | Pet | Double-click karakter | Buka *Quick Prompt* |
 | Pet | Klik kanan / System Tray | Buka Darkdev Studio, Silent Mode, Focus & Schedule, AI Settings |
 | Studio | `Cmd/Ctrl + S` | Simpan file aktif di editor |
 | Studio | `Cmd/Ctrl + F` | Find & Replace di editor |
 | Studio | `Cmd/Ctrl + Shift + F` | Global Search di seluruh workspace |
 | Studio | `Cmd/Ctrl + /` | Toggle komentar baris |
-| Studio | `Cmd + Shift + 1..4` | Jalankan Macro #1–#4 di terminal |
+| Studio | `Cmd/Ctrl + Shift + 1..4` | Jalankan Macro #1–#4 di terminal |
 
 ---
 
@@ -207,6 +208,9 @@ Seluruh pengaturan AI juga dapat dikonfigurasi langsung melalui UI **AI Settings
 | `DARKDEV_LLM_PROVIDER` | `gemini` | Provider AI default (`gemini`, `antigravity`, `openai`, `anthropic`, `ollama`). |
 | `DARKDEV_LLM_MODEL` | sesuai provider | Override nama model untuk OpenAI, Anthropic, Ollama, atau Antigravity. |
 | `DARKDEV_AGY_BIN` | auto-detect `agy` | Path binary CLI Antigravity (`agy`) kustom. |
+| `DARKDEV_PSQL_BIN` / `DARKDEV_MYSQL_BIN` / `DARKDEV_REDIS_CLI_BIN` / `DARKDEV_SQLITE3_BIN` | auto-detect | Override path binary CLI database kustom (selain deteksi Homebrew/Postgres.app/Windows). |
+| `DARKDEV_DOCKER_BIN` | auto-detect | Override path binary `docker` kustom. |
+| `DARKDEV_COPILOT_BIN` / `DARKDEV_CLAUDE_BIN` / `DARKDEV_CODEX_BIN` / `DARKDEV_GEMINI_CLI_BIN` | auto-detect | Override path binary CLI provider AI kustom. |
 | `GEMINI_API_KEY` | — | API key Google Gemini (untuk AI Chat, Agent Mode, Vision, & STT). |
 | `GEMINI_MODEL` | `gemini-flash-lite-latest` | Nama model Gemini yang digunakan. |
 | `OPENAI_API_KEY` | — | API key OpenAI atau provider kompatibel OpenAI (untuk AI Chat, Agent Mode, & STT Whisper). |

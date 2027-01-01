@@ -750,13 +750,13 @@ pub(crate) fn percent_encode_query(input: &str) -> String {
 /// Opens a validated http/https URL in the user's default browser without shell execution.
 pub fn open_url(url: &str) -> Result<(), String> {
     let normalized = normalize_safe_url(url)
-        .ok_or_else(|| "URL tidak valid atau tidak diizinkan.".to_string())?;
+        .ok_or_else(|| "Invalid or disallowed URL.".to_string())?;
 
     #[cfg(target_os = "macos")]
     let status = Command::new("/usr/bin/open")
         .arg(&normalized)
         .status()
-        .map_err(|err| format!("Gagal membuka URL di browser: {err}"))?;
+        .map_err(|err| format!("Failed to open URL in browser: {err}"))?;
 
     #[cfg(target_os = "windows")]
     let status = {
@@ -764,19 +764,19 @@ pub fn open_url(url: &str) -> Result<(), String> {
         cmd.args(["/C", "start", "", &normalized]);
         crate::platform::hide_console_window(&mut cmd)
             .status()
-            .map_err(|err| format!("Gagal membuka URL di browser: {err}"))?
+            .map_err(|err| format!("Failed to open URL in browser: {err}"))?
     };
 
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let status = Command::new("xdg-open")
         .arg(&normalized)
         .status()
-        .map_err(|err| format!("Gagal membuka URL di browser: {err}"))?;
+        .map_err(|err| format!("Failed to open URL in browser: {err}"))?;
 
     if status.success() {
         Ok(())
     } else {
-        Err(format!("Gagal membuka URL '{normalized}'."))
+        Err(format!("Failed to open URL '{normalized}'."))
     }
 }
 
@@ -785,7 +785,7 @@ pub fn open_url(url: &str) -> Result<(), String> {
 pub fn resolve_app_target(raw_name: &str) -> Result<ResolvedApp, String> {
     let cleaned = raw_name.trim();
     if cleaned.is_empty() {
-        return Err("Nama aplikasi kosong.".to_string());
+        return Err("App name is empty.".to_string());
     }
 
     if cleaned.starts_with('-')
@@ -797,7 +797,7 @@ pub fn resolve_app_target(raw_name: &str) -> Result<ResolvedApp, String> {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.'))
     {
-        return Err("Nama aplikasi mengandung karakter yang tidak diizinkan.".to_string());
+        return Err("App name contains disallowed characters.".to_string());
     }
 
     let key = cleaned.to_ascii_lowercase();
@@ -900,7 +900,7 @@ pub fn resolve_app_target(raw_name: &str) -> Result<ResolvedApp, String> {
     #[cfg(not(target_os = "macos"))]
     if cleaned.contains(' ') {
         return Err(format!(
-            "Aplikasi '{cleaned}' tidak dikenali. Gunakan nama executable tunggal atau alias bawaan."
+            "App '{cleaned}' is not recognized. Use a single executable name or a built-in alias."
         ));
     }
 
@@ -913,7 +913,7 @@ pub fn resolve_app_target(raw_name: &str) -> Result<ResolvedApp, String> {
         Some("bat" | "cmd" | "ps1" | "vbs" | "js" | "msi" | "scr")
     ) {
         return Err(format!(
-            "Ekstensi skrip/installer '{cleaned}' tidak diizinkan untuk dijalankan."
+            "Script/installer extension '{cleaned}' is not allowed to run."
         ));
     }
 
@@ -933,7 +933,7 @@ pub fn open_application(raw_name: &str) -> Result<ResolvedApp, String> {
             .arg("-a")
             .arg(&resolved.launch_target)
             .status()
-            .map_err(|err| format!("Gagal menjalankan perintah open: {err}"))?;
+            .map_err(|err| format!("Failed to run open command: {err}"))?;
         if status.success() {
             return Ok(resolved);
         }
@@ -945,7 +945,7 @@ pub fn open_application(raw_name: &str) -> Result<ResolvedApp, String> {
         cmd.args(["/C", "start", "", &resolved.launch_target]);
         let status = crate::platform::hide_console_window(&mut cmd)
             .status()
-            .map_err(|err| format!("Gagal membuka aplikasi: {err}"))?;
+            .map_err(|err| format!("Failed to open application: {err}"))?;
         if status.success() {
             return Ok(resolved);
         }
@@ -977,7 +977,7 @@ pub fn open_application(raw_name: &str) -> Result<ResolvedApp, String> {
     }
 
     Err(format!(
-        "Aplikasi '{}' tidak ditemukan atau gagal dibuka.",
+        "Application '{}' not found or failed to open.",
         resolved.display_name
     ))
 }
@@ -987,7 +987,7 @@ pub fn close_application(raw_name: &str) -> Result<ResolvedApp, String> {
     let resolved = resolve_app_target(raw_name)?;
     let lower = resolved.launch_target.to_ascii_lowercase();
     if lower.starts_with("darkdev-assista") || lower == "darkdev assistant" {
-        return Err("Gunakan menu System Tray untuk keluar dari Darkdev Assistant.".to_string());
+        return Err("Use the System Tray menu to quit Darkdev Assistant.".to_string());
     }
 
     #[cfg(target_os = "macos")]
@@ -997,11 +997,11 @@ pub fn close_application(raw_name: &str) -> Result<ResolvedApp, String> {
         let status = Command::new("/usr/bin/osascript")
             .args(["-e", &script])
             .status()
-            .map_err(|err| format!("Gagal menutup aplikasi: {err}"))?;
+            .map_err(|err| format!("Failed to close application: {err}"))?;
         if status.success() {
             Ok(resolved)
         } else {
-            Err(format!("Gagal menutup aplikasi '{}'.", resolved.display_name))
+            Err(format!("Failed to close application '{}'.", resolved.display_name))
         }
     }
 
@@ -1012,7 +1012,7 @@ pub fn close_application(raw_name: &str) -> Result<ResolvedApp, String> {
         let image = match target.to_ascii_lowercase().as_str() {
             "explorer" | "explorer.exe" => {
                 return Err(
-                    "Menutup File Explorer tidak didukung agar shell Windows tidak berhenti."
+                    "Closing File Explorer is not supported to avoid stopping the Windows shell."
                         .to_string(),
                 );
             }
@@ -1027,11 +1027,11 @@ pub fn close_application(raw_name: &str) -> Result<ResolvedApp, String> {
         cmd.args(["/IM", &image]);
         let status = crate::platform::hide_console_window(&mut cmd)
             .status()
-            .map_err(|err| format!("Gagal menutup aplikasi: {err}"))?;
+            .map_err(|err| format!("Failed to close application: {err}"))?;
         if status.success() {
             Ok(resolved)
         } else {
-            Err(format!("Gagal menutup aplikasi '{}'.", resolved.display_name))
+            Err(format!("Failed to close application '{}'.", resolved.display_name))
         }
     }
 
@@ -1052,11 +1052,11 @@ pub fn close_application(raw_name: &str) -> Result<ResolvedApp, String> {
         let status = Command::new("pkill")
             .args(["-TERM", "-i", "-x", "--", &pattern])
             .status()
-            .map_err(|err| format!("Gagal menutup aplikasi: {err}"))?;
+            .map_err(|err| format!("Failed to close application: {err}"))?;
         if status.success() {
             Ok(resolved)
         } else {
-            Err(format!("Gagal menutup aplikasi '{}'.", resolved.display_name))
+            Err(format!("Failed to close application '{}'.", resolved.display_name))
         }
     }
 }
@@ -1120,12 +1120,12 @@ mod macos_media {
         unsafe {
             let matching = IOServiceMatching(b"IOHIDSystem\0".as_ptr() as *const c_char);
             if matching.is_null() {
-                return Err("Gagal membuat matching dict IOHIDSystem.".to_string());
+                return Err("Failed to create IOHIDSystem matching dictionary.".to_string());
             }
 
             let service = IOServiceGetMatchingService(0, matching);
             if service == 0 {
-                return Err("Service IOHIDSystem tidak ditemukan.".to_string());
+                return Err("IOHIDSystem service not found.".to_string());
             }
 
             let mut connect: u32 = 0;
@@ -1139,7 +1139,7 @@ mod macos_media {
 
             if open_res != 0 || connect == 0 {
                 return Err(format!(
-                    "Gagal membuka koneksi HID (kode {open_res}). Pastikan izin Accessibility aktif."
+                    "Failed to open HID connection (code {open_res}). Make sure Accessibility permission is enabled."
                 ));
             }
 
@@ -1177,7 +1177,7 @@ mod macos_media {
             if r1 == 0 && r2 == 0 {
                 Ok(())
             } else {
-                Err("Gagal mengirim tombol media ke sistem.".to_string())
+                Err("Failed to send media key to the system.".to_string())
             }
         }
     }
@@ -1190,28 +1190,28 @@ pub fn execute_media_command(cmd: MediaCommand) -> Result<&'static str, String> 
         match cmd {
             MediaCommand::PlayPause => {
                 macos_media::post_aux_key(macos_media::NX_KEYTYPE_PLAY)?;
-                Ok("Meow! Play/Pause media dikirim.")
+                Ok("Meow! Play/Pause media sent.")
             }
             MediaCommand::Next => {
                 macos_media::post_aux_key(macos_media::NX_KEYTYPE_NEXT)?;
-                Ok("Meow! Lanjut ke media berikutnya.")
+                Ok("Meow! Moved to next media.")
             }
             MediaCommand::Previous => {
                 macos_media::post_aux_key(macos_media::NX_KEYTYPE_PREVIOUS)?;
-                Ok("Meow! Kembali ke media sebelumnya.")
+                Ok("Meow! Back to previous media.")
             }
             MediaCommand::Mute => run_osascript("set volume output muted true")
-                .map(|_| "Meow! Suara sistem dimute."),
+                .map(|_| "Meow! System audio muted."),
             MediaCommand::Unmute => run_osascript("set volume output muted false")
-                .map(|_| "Meow! Suara sistem di-unmute."),
+                .map(|_| "Meow! System audio unmuted."),
             MediaCommand::VolumeUp => run_osascript(
                 "set volume output volume ((output volume of (get volume settings)) + 10)",
             )
-            .map(|_| "Meow! Volume dinaikkan."),
+            .map(|_| "Meow! Volume increased."),
             MediaCommand::VolumeDown => run_osascript(
                 "set volume output volume ((output volume of (get volume settings)) - 10)",
             )
-            .map(|_| "Meow! Volume diturunkan."),
+            .map(|_| "Meow! Volume decreased."),
             MediaCommand::AppSpecific { app, action } => {
                 let verb = match action {
                     AppMediaAction::Play => "play",
@@ -1222,10 +1222,10 @@ pub fn execute_media_command(cmd: MediaCommand) -> Result<&'static str, String> 
                 let script = format!("tell application \"{app}\" to {verb}");
                 run_osascript(&script)?;
                 Ok(match action {
-                    AppMediaAction::Play => "Meow! Melanjutkan pemutaran.",
-                    AppMediaAction::Pause => "Meow! Pemutaran dijeda.",
-                    AppMediaAction::Next => "Meow! Lanjut ke lagu berikutnya.",
-                    AppMediaAction::Previous => "Meow! Kembali ke lagu sebelumnya.",
+                    AppMediaAction::Play => "Meow! Resumed playback.",
+                    AppMediaAction::Pause => "Meow! Playback paused.",
+                    AppMediaAction::Next => "Meow! Moved to next song.",
+                    AppMediaAction::Previous => "Meow! Back to previous song.",
                 })
             }
         }
@@ -1247,21 +1247,21 @@ pub fn execute_media_command(cmd: MediaCommand) -> Result<&'static str, String> 
         const VK_MEDIA_PLAY_PAUSE: u8 = 0xB3;
 
         let (vk, msg) = match cmd {
-            MediaCommand::PlayPause => (VK_MEDIA_PLAY_PAUSE, "Meow! Play/Pause media dikirim."),
-            MediaCommand::Next => (VK_MEDIA_NEXT_TRACK, "Meow! Lanjut ke media berikutnya."),
-            MediaCommand::Previous => (VK_MEDIA_PREV_TRACK, "Meow! Kembali ke media sebelumnya."),
+            MediaCommand::PlayPause => (VK_MEDIA_PLAY_PAUSE, "Meow! Play/Pause media sent."),
+            MediaCommand::Next => (VK_MEDIA_NEXT_TRACK, "Meow! Moved to next media."),
+            MediaCommand::Previous => (VK_MEDIA_PREV_TRACK, "Meow! Back to previous media."),
             MediaCommand::Mute | MediaCommand::Unmute => {
-                (VK_VOLUME_MUTE, "Meow! Toggle mute suara sistem dikirim.")
+                (VK_VOLUME_MUTE, "Meow! System mute toggle sent.")
             }
-            MediaCommand::VolumeUp => (VK_VOLUME_UP, "Meow! Volume dinaikkan."),
-            MediaCommand::VolumeDown => (VK_VOLUME_DOWN, "Meow! Volume diturunkan."),
+            MediaCommand::VolumeUp => (VK_VOLUME_UP, "Meow! Volume increased."),
+            MediaCommand::VolumeDown => (VK_VOLUME_DOWN, "Meow! Volume decreased."),
             MediaCommand::AppSpecific { action, .. } => match action {
                 AppMediaAction::Play | AppMediaAction::Pause => {
-                    (VK_MEDIA_PLAY_PAUSE, "Meow! Toggle Play/Pause media dikirim.")
+                    (VK_MEDIA_PLAY_PAUSE, "Meow! Play/Pause media toggle sent.")
                 }
-                AppMediaAction::Next => (VK_MEDIA_NEXT_TRACK, "Meow! Lanjut ke lagu berikutnya."),
+                AppMediaAction::Next => (VK_MEDIA_NEXT_TRACK, "Meow! Moved to next song."),
                 AppMediaAction::Previous => {
-                    (VK_MEDIA_PREV_TRACK, "Meow! Kembali ke lagu sebelumnya.")
+                    (VK_MEDIA_PREV_TRACK, "Meow! Back to previous song.")
                 }
             },
         };
@@ -1286,21 +1286,21 @@ pub fn execute_media_command(cmd: MediaCommand) -> Result<&'static str, String> 
                     return Ok(());
                 }
             }
-            Err("Tool kontrol media/audio Linux (playerctl / wpctl / pactl / amixer) tidak tersedia.".to_string())
+            Err("Linux media/audio control tools (playerctl / wpctl / pactl / amixer) are not available.".to_string())
         };
 
         match cmd {
             MediaCommand::PlayPause => {
                 run_any(&[("playerctl", &["play-pause"])])?;
-                Ok("Meow! Play/Pause media dikirim.")
+                Ok("Meow! Play/Pause media sent.")
             }
             MediaCommand::Next => {
                 run_any(&[("playerctl", &["next"])])?;
-                Ok("Meow! Lanjut ke media berikutnya.")
+                Ok("Meow! Moved to next media.")
             }
             MediaCommand::Previous => {
                 run_any(&[("playerctl", &["previous"])])?;
-                Ok("Meow! Kembali ke media sebelumnya.")
+                Ok("Meow! Back to previous media.")
             }
             MediaCommand::Mute => {
                 run_any(&[
@@ -1308,7 +1308,7 @@ pub fn execute_media_command(cmd: MediaCommand) -> Result<&'static str, String> 
                     ("pactl", &["set-sink-mute", "@DEFAULT_SINK@", "1"]),
                     ("amixer", &["sset", "Master", "mute"]),
                 ])?;
-                Ok("Meow! Suara sistem dimute.")
+                Ok("Meow! System audio muted.")
             }
             MediaCommand::Unmute => {
                 run_any(&[
@@ -1316,7 +1316,7 @@ pub fn execute_media_command(cmd: MediaCommand) -> Result<&'static str, String> 
                     ("pactl", &["set-sink-mute", "@DEFAULT_SINK@", "0"]),
                     ("amixer", &["sset", "Master", "unmute"]),
                 ])?;
-                Ok("Meow! Suara sistem di-unmute.")
+                Ok("Meow! System audio unmuted.")
             }
             MediaCommand::VolumeUp => {
                 run_any(&[
@@ -1324,7 +1324,7 @@ pub fn execute_media_command(cmd: MediaCommand) -> Result<&'static str, String> 
                     ("pactl", &["set-sink-volume", "@DEFAULT_SINK@", "+10%"]),
                     ("amixer", &["sset", "Master", "10%+"]),
                 ])?;
-                Ok("Meow! Volume dinaikkan.")
+                Ok("Meow! Volume increased.")
             }
             MediaCommand::VolumeDown => {
                 run_any(&[
@@ -1332,7 +1332,7 @@ pub fn execute_media_command(cmd: MediaCommand) -> Result<&'static str, String> 
                     ("pactl", &["set-sink-volume", "@DEFAULT_SINK@", "-10%"]),
                     ("amixer", &["sset", "Master", "10%-"]),
                 ])?;
-                Ok("Meow! Volume diturunkan.")
+                Ok("Meow! Volume decreased.")
             }
             MediaCommand::AppSpecific { app, action } => {
                 let verb = match action {
@@ -1353,13 +1353,13 @@ pub fn execute_media_command(cmd: MediaCommand) -> Result<&'static str, String> 
                         .map(|s| s.success())
                         .unwrap_or(false);
                 if !ok {
-                    return Err("Gagal mengontrol pemutar media via playerctl.".to_string());
+                    return Err("Failed to control media player via playerctl.".to_string());
                 }
                 Ok(match action {
-                    AppMediaAction::Play => "Meow! Melanjutkan pemutaran.",
-                    AppMediaAction::Pause => "Meow! Pemutaran dijeda.",
-                    AppMediaAction::Next => "Meow! Lanjut ke lagu berikutnya.",
-                    AppMediaAction::Previous => "Meow! Kembali ke lagu sebelumnya.",
+                    AppMediaAction::Play => "Meow! Resumed playback.",
+                    AppMediaAction::Pause => "Meow! Playback paused.",
+                    AppMediaAction::Next => "Meow! Moved to next song.",
+                    AppMediaAction::Previous => "Meow! Back to previous song.",
                 })
             }
         }
@@ -1377,26 +1377,26 @@ pub fn execute_browser_command(
             BrowserCommand::PlayPause => {
                 let js = "var v=document.querySelector('video,audio'); if(v){v.paused?v.play():v.pause();}";
                 if crate::browser::browser_run_js_on_youtube_tab(js, active_app).is_ok() {
-                    return Ok("Meow! Play/Pause YouTube dijalankan.".to_string());
+                    return Ok("Meow! YouTube Play/Pause triggered.".to_string());
                 }
                 crate::browser::browser_run_js(js, None, active_app)?;
-                return Ok("Meow! Play/Pause media di browser dijalankan.".to_string());
+                return Ok("Meow! Browser media Play/Pause triggered.".to_string());
             }
             BrowserCommand::NextTrack => {
                 let js = "var b=document.querySelector('.ytp-next-button,[aria-label*=\"Next\"],[aria-label*=\"Berikutnya\"]'); if(b){b.click();}";
                 if crate::browser::browser_run_js_on_youtube_tab(js, active_app).is_ok() {
-                    return Ok("Meow! Lagu YouTube diganti ke berikutnya.".to_string());
+                    return Ok("Meow! YouTube song switched to next.".to_string());
                 }
                 crate::browser::browser_run_js(js, None, active_app)?;
-                return Ok("Meow! Lanjut ke video/lagu berikutnya di browser.".to_string());
+                return Ok("Meow! Moved to next video/song in the browser.".to_string());
             }
             BrowserCommand::PreviousTrack => {
                 let js = "var b=document.querySelector('.ytp-prev-button,[aria-label*=\"Previous\"],[aria-label*=\"Sebelumnya\"]'); if(b){b.click();} else {history.back();}";
                 if crate::browser::browser_run_js_on_youtube_tab(js, active_app).is_ok() {
-                    return Ok("Meow! Kembali ke lagu YouTube sebelumnya.".to_string());
+                    return Ok("Meow! Back to previous YouTube song.".to_string());
                 }
                 crate::browser::browser_run_js(js, None, active_app)?;
-                return Ok("Meow! Kembali ke video/lagu sebelumnya di browser.".to_string());
+                return Ok("Meow! Back to the previous video/song in the browser.".to_string());
             }
             BrowserCommand::SearchYouTube(query) => {
                 let encoded = percent_encode_query(&query);
@@ -1431,9 +1431,9 @@ pub fn execute_browser_command(
 
         run_osascript(&script)?;
         Ok(match cmd {
-            BrowserCommand::CloseTab => "Meow! Tab aktif ditutup.".to_string(),
-            BrowserCommand::ReloadTab => "Meow! Halaman dimuat ulang.".to_string(),
-            _ => "Meow! Selesai.".to_string(),
+            BrowserCommand::CloseTab => "Meow! Active tab closed.".to_string(),
+            BrowserCommand::ReloadTab => "Meow! Page reloaded.".to_string(),
+            _ => "Meow! Done.".to_string(),
         })
     }
 
@@ -1489,12 +1489,12 @@ pub fn execute_browser_command(
 
                 if ok {
                     Ok(match cmd {
-                        BrowserCommand::CloseTab => "Meow! Tab aktif ditutup.".to_string(),
-                        BrowserCommand::ReloadTab => "Meow! Halaman dimuat ulang.".to_string(),
-                        _ => "Meow! Selesai.".to_string(),
+                        BrowserCommand::CloseTab => "Meow! Active tab closed.".to_string(),
+                        BrowserCommand::ReloadTab => "Meow! Page reloaded.".to_string(),
+                        _ => "Meow! Done.".to_string(),
                     })
                 } else {
-                    Err("Gagal mengirim shortcut tab browser ke sistem.".to_string())
+                    Err("Failed to send browser tab shortcut to the system.".to_string())
                 }
             }
         }
@@ -1506,11 +1506,11 @@ fn run_osascript(script: &str) -> Result<(), String> {
     let status = Command::new("/usr/bin/osascript")
         .args(["-e", script])
         .status()
-        .map_err(|err| format!("Gagal menjalankan kontrol sistem: {err}"))?;
+        .map_err(|err| format!("Failed to run system control: {err}"))?;
     if status.success() {
         Ok(())
     } else {
-        Err("Perintah kontrol sistem gagal dijalankan.".to_string())
+        Err("System control command failed to run.".to_string())
     }
 }
 

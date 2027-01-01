@@ -56,7 +56,7 @@ pub struct DecodedAudio {
 /// Decodes a standard 16-bit PCM RIFF/WAVE byte slice into normalized mono/interleaved f32 samples.
 pub fn decode_wav_pcm16(bytes: &[u8]) -> Result<DecodedAudio, String> {
     if bytes.len() < 44 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
-        return Err("Header WAV tidak valid".to_string());
+        return Err("Invalid WAV header".to_string());
     }
 
     let mut offset = 12usize;
@@ -95,10 +95,10 @@ pub fn decode_wav_pcm16(bytes: &[u8]) -> Result<DecodedAudio, String> {
     }
 
     if bits_per_sample != 16 {
-        return Err(format!("Format PCM {bits_per_sample}-bit belum didukung"));
+        return Err(format!("PCM {bits_per_sample}-bit format is not supported yet"));
     }
 
-    let raw = pcm_data.ok_or_else(|| "Chunk data WAV tidak ditemukan".to_string())?;
+    let raw = pcm_data.ok_or_else(|| "WAV data chunk not found".to_string())?;
     let mut samples = Vec::with_capacity(raw.len() / 2);
     for pair in raw.chunks_exact(2) {
         let s = i16::from_le_bytes([pair[0], pair[1]]);
@@ -383,9 +383,9 @@ pub fn play_with_lipsync(
     }
 
     let (_stream, stream_handle) =
-        OutputStream::try_default().map_err(|err| format!("Gagal membuka output audio: {err}"))?;
+        OutputStream::try_default().map_err(|err| format!("Failed to open audio output: {err}"))?;
     let sink =
-        Sink::try_new(&stream_handle).map_err(|err| format!("Gagal membuat rodio Sink: {err}"))?;
+        Sink::try_new(&stream_handle).map_err(|err| format!("Failed to create rodio Sink: {err}"))?;
 
     let total_samples = samples.len();
     let buffer = SamplesBuffer::new(1, sample_rate, samples.clone());

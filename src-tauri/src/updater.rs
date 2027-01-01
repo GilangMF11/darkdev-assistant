@@ -268,7 +268,7 @@ pub async fn check_for_updates(
                 });
                 return Ok(snap);
             }
-            eprintln!("Auto-update init gagal: {msg}");
+            eprintln!("Auto-update init failed: {msg}");
             return Ok(manager.update_and_emit(app, |s| {
                 s.state = UpdaterState::Idle;
                 s.error = None;
@@ -340,7 +340,7 @@ pub async fn check_for_updates(
                 Ok(snap)
             } else {
                 // Silent failure for background checks (UC-6)
-                eprintln!("Auto-update check gagal (senyap): {msg}");
+                eprintln!("Auto-update check failed (silent): {msg}");
                 Ok(manager.update_and_emit(app, |s| {
                     s.state = UpdaterState::Idle;
                     s.error = None;

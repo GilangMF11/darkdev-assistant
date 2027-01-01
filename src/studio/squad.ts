@@ -309,18 +309,18 @@ function renderFigcraftLiveControls(): void {
   }
 
   if (toggleBtn && show) {
-    toggleBtn.textContent = figcraftLivePaused ? "Live Sync" : "Jeda";
+    toggleBtn.textContent = figcraftLivePaused ? "Live Sync" : "Pause";
   }
 
   if (reexportBtn && show) {
     reexportBtn.disabled = isReexportingFigcraft;
-    reexportBtn.textContent = isReexportingFigcraft ? "Mengekspor..." : "Ekspor Ulang";
+    reexportBtn.textContent = isReexportingFigcraft ? "Exporting..." : "Re-export";
   }
 
   if (syncBannerEl) {
     const showErr = show && Boolean(figcraftLiveError);
     syncBannerEl.textContent = showErr
-      ? `Gagal sinkronisasi FigCraft (pratinjau terakhir tetap dipertahankan): ${figcraftLiveError}`
+      ? `Failed to sync FigCraft (keeping the last preview): ${figcraftLiveError}`
       : "";
     syncBannerEl.classList.toggle("hidden", !showErr);
   }
@@ -1078,17 +1078,17 @@ function appendLoopEscalationCard(slug: string, current: number, max: number): v
   const delta = nextMax - max;
   card.innerHTML = `
     <div class="mb-1 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
-      <span class="font-semibold text-rose-200">Batas Loop Revisi (${current}/${max}) Tercapai</span>
+      <span class="font-semibold text-rose-200">Revision Loop Limit (${current}/${max}) Reached</span>
     </div>
-    <p class="leading-5 text-rose-100/90">Auto-handoff dihentikan sementara untuk eskalasi. Tinjau temuan di Issues, tambah kuota loop, atau reset kuota untuk melanjutkan.</p>
+    <p class="leading-5 text-rose-100/90">Auto-handoff paused for escalation. Review findings in Issues, add loop quota, or reset quota to continue.</p>
     <div class="mt-2 flex flex-wrap items-center gap-2">
       ${
         canExtend
-          ? `<button type="button" data-extend-loops class="btn-primary h-7 rounded px-2 text-[11px] font-medium">Lanjutkan (+${delta} Loop)</button>`
+          ? `<button type="button" data-extend-loops class="btn-primary h-7 rounded px-2 text-[11px] font-medium">Continue (+${delta} Loops)</button>`
           : ""
       }
-      <button type="button" data-reset-loops class="btn-neutral h-7 rounded px-2 text-[11px] font-medium">Reset Kuota</button>
-      <button type="button" data-open-issues class="btn-neutral h-7 rounded px-2 text-[11px] font-medium">Buka Issues</button>
+      <button type="button" data-reset-loops class="btn-neutral h-7 rounded px-2 text-[11px] font-medium">Reset Quota</button>
+      <button type="button" data-open-issues class="btn-neutral h-7 rounded px-2 text-[11px] font-medium">Open Issues</button>
     </div>
   `;
   const extendBtn = card.querySelector<HTMLButtonElement>("[data-extend-loops]");
@@ -1109,7 +1109,7 @@ function appendLoopEscalationCard(slug: string, current: number, max: number): v
       }
       renderTopControls();
       renderStepper();
-      showToast(`Kuota loop dinaikkan ke ${getMaxLoops(updated)}. Melanjutkan @${updated.activeStage}...`);
+      showToast(`Loop quota increased to ${getMaxLoops(updated)}. Continuing @${updated.activeStage}...`);
       await executeStage(updated.slug, updated.activeStage, null);
     } catch (err) {
       extendBtn.disabled = false;
@@ -1133,7 +1133,7 @@ function appendLoopEscalationCard(slug: string, current: number, max: number): v
       }
       renderTopControls();
       renderStepper();
-      showToast(`Kuota loop di-reset (0/${getMaxLoops(updated)}). Siap dilanjutkan.`);
+      showToast(`Loop quota reset (0/${getMaxLoops(updated)}). Ready to continue.`);
     } catch (err) {
       resetBtn.disabled = false;
       if (extendBtn) extendBtn.disabled = false;
@@ -1199,7 +1199,7 @@ function syncAskRole(role: SquadRole): void {
     roleEl.value = role;
   }
   if (inputEl) {
-    inputEl.placeholder = `Tanya @${role}... (ketik @ untuk tag role atau file/folder)`;
+    inputEl.placeholder = `Ask @${role}... (type @ to tag a role or file/folder)`;
   }
 }
 
@@ -1266,7 +1266,7 @@ function setBusyUi(busy: boolean, liveRole?: SquadRole): void {
   if (approveBtn) approveBtn.disabled = disabled;
   if (askBtn) {
     askBtn.disabled = disabled;
-    askBtn.textContent = busy ? "Running..." : "Tanya";
+    askBtn.textContent = busy ? "Running..." : "Ask";
   }
   if (askInput) askInput.disabled = disabled;
   if (askRole) askRole.disabled = disabled;
@@ -1652,7 +1652,7 @@ function renderCanvasView(forceReloadIframe = false): void {
     const showFallback =
       activeDetail?.board.uiUxExecMode === "local_canvas_fallback" && Boolean(fallbackReason);
     const oversizedMsg = fcMeta?.previewOversized
-      ? `Pratinjau ${fcMeta.previewFile ?? "FigCraft"} melebihi batas ukuran aman WebView; gunakan tombol Buka .figcraft.`
+      ? `Preview ${fcMeta.previewFile ?? "FigCraft"} exceeds the WebView safe size limit; use the Open .figcraft button.`
       : "";
     const bannerText = showFallback
       ? `Fallback ke Local Canvas: ${fallbackReason}`
@@ -1668,8 +1668,8 @@ function renderCanvasView(forceReloadIframe = false): void {
     if (hasPreview) pills.push("02_design_preview.html");
     if (pills.length > 0 && activeDetail) {
       const handoffNote = fcMeta?.summaryReady
-        ? "Ringkasan FigCraft siap untuk handoff Architect/Engineer"
-        : "Handoff Local Canvas aktif";
+        ? "FigCraft summary ready for Architect/Engineer handoff"
+        : "Local Canvas handoff active";
       footerEl.innerHTML = `<div class="flex flex-wrap items-center gap-1.5">${pills
         .map(
           (p) =>
@@ -1975,7 +1975,7 @@ async function openSessionBySlug(
     }
     setBusyUi(isRunningStage);
   } catch (err) {
-    showToast(`Gagal memuat sesi Squad: ${String(err)}`, true);
+    showToast(`Failed to load Squad session: ${String(err)}`, true);
   }
 }
 
@@ -2006,7 +2006,7 @@ export async function loadSquadData(): Promise<void> {
       setBusyUi(false);
     }
   } catch (err) {
-    showToast(`Gagal memuat Senior Squad: ${String(err)}`, true);
+    showToast(`Failed to load Senior Squad: ${String(err)}`, true);
   }
 }
 
@@ -2034,24 +2034,24 @@ async function executeStage(
     if (result.loopLimitReached) {
       appendLoopEscalationCard(slug, result.board.autoLoopCount, maxLoops);
       showToast(
-        `Batas loop revisi (${result.board.autoLoopCount}/${maxLoops}) tercapai.`,
+        `Revision loop limit (${result.board.autoLoopCount}/${maxLoops}) reached.`,
         true
       );
     } else if (allDone) {
       appendSystemNotice(
         "info",
-        "Pipeline Senior Squad selesai — semua tahap terverifikasi."
+        "Senior Squad pipeline complete — all stages verified."
       );
-      showToast("Pipeline Senior Squad selesai!");
+      showToast("Senior Squad pipeline complete!");
     } else if (result.handoff) {
       const h = result.handoff;
       const msg = h.isRevision
-        ? `Loop Revisi @${h.fromRole} → @${h.toRole} selesai (Loop ${h.loopCount}/${h.maxLoops ?? maxLoops}).`
-        : `Handoff Maju @${h.fromRole} → @${h.toRole} selesai.`;
+        ? `Revision loop @${h.fromRole} → @${h.toRole} finished (Loop ${h.loopCount}/${h.maxLoops ?? maxLoops}).`
+        : `Forward handoff @${h.fromRole} → @${h.toRole} finished.`;
       showToast(msg);
     } else {
       showToast(
-        `${ROLE_LABELS[result.role]} selesai${result.verdict ? ` (${result.verdict})` : ""}.`
+        `${ROLE_LABELS[result.role]} finished${result.verdict ? ` (${result.verdict})` : ""}.`
       );
     }
     await openSessionBySlug(slug, { preserveThread: true });
@@ -2068,7 +2068,7 @@ async function executeStage(
       await reloadOpenTabsFromDisk();
     }
   } catch (err) {
-    finalizeActiveStreamBubble("Gagal");
+    finalizeActiveStreamBubble("Failed");
     appendSystemNotice("error", String(err));
     showToast(String(err), true);
   } finally {
@@ -2143,7 +2143,7 @@ export async function setupSquadEvents(): Promise<void> {
         activeDetail.board = updated;
         renderSessionFigcraftConfig();
         renderCanvasView();
-        showToast(`Engine UI/UX diubah ke ${nextEngine === "figcraft" ? "FigCraft" : nextEngine === "local_canvas" ? "Local Canvas" : "Auto"}.`);
+        showToast(`UI/UX engine changed to ${nextEngine === "figcraft" ? "FigCraft" : nextEngine === "local_canvas" ? "Local Canvas" : "Auto"}.`);
       } catch (err) {
         showToast(String(err), true);
       }
@@ -2164,7 +2164,7 @@ export async function setupSquadEvents(): Promise<void> {
       activeDetail.board = updated;
       renderSessionFigcraftConfig();
       void checkFigcraftStatus("squad-session-figcraft-status", "squad-session-figcraft-bin");
-      showToast(updated.figcraftBinPath ? "Path figcraft-cli sesi disimpan." : "Path figcraft-cli direset ke auto-detect.");
+      showToast(updated.figcraftBinPath ? "Session figcraft-cli path saved." : "figcraft-cli path reset to auto-detect.");
     } catch (err) {
       showToast(String(err), true);
     }
@@ -2184,7 +2184,7 @@ export async function setupSquadEvents(): Promise<void> {
   });
 
   document.getElementById("squad-ai-reset-confirm-yes")?.addEventListener("click", () => {
-    void saveRoleAi({}, "Semua peran di-reset ke konfigurasi global.");
+    void saveRoleAi({}, "All roles reset to global configuration.");
   });
 
   document.getElementById("squad-ai-reset-confirm")?.addEventListener("keydown", (event) => {
@@ -2226,10 +2226,10 @@ export async function setupSquadEvents(): Promise<void> {
       renderCanvasView();
       announceCanvasStatus(
         next === "figcraft"
-          ? "Menampilkan pratinjau render deterministik FigCraft."
+          ? "Showing deterministic FigCraft render preview."
           : next === "loopback"
-            ? "Menampilkan pratinjau loopback lokal FigCraft."
-            : "Menampilkan pratinjau HTML interaktif."
+            ? "Showing FigCraft local loopback preview."
+            : "Showing interactive HTML preview."
       );
     });
   });
@@ -2259,11 +2259,11 @@ export async function setupSquadEvents(): Promise<void> {
     figcraftLivePaused = !figcraftLivePaused;
     if (figcraftLivePaused) {
       await stopFigcraftWatch();
-      showToast("Live Sync FigCraft dijeda.");
+      showToast("FigCraft Live Sync paused.");
     } else {
       figcraftLiveError = "";
       await syncFigcraftWatcherState();
-      showToast("Live Sync FigCraft diaktifkan.");
+      showToast("FigCraft Live Sync enabled.");
     }
     renderFigcraftLiveControls();
   });
@@ -2296,10 +2296,10 @@ export async function setupSquadEvents(): Promise<void> {
           };
         if (payload.previewContent) {
           canvasSource = "figcraft";
-          showToast("Pratinjau FigCraft berhasil diekspor ulang.");
+          showToast("FigCraft preview re-exported.");
         } else if (activeDetail.figcraft.previewOversized) {
           showToast(
-            "Ekspor FigCraft selesai, namun pratinjau melebihi batas ukuran WebView; gunakan Buka di FigCraft."
+            "FigCraft export finished, but the preview exceeds the WebView size limit; use Open in FigCraft."
           );
         }
         renderCanvasView(true);
@@ -2307,10 +2307,10 @@ export async function setupSquadEvents(): Promise<void> {
         figcraftLiveStatus = "offline";
         figcraftLiveError = "";
         renderFigcraftLiveControls();
-        showToast(payload.error ?? "figcraft-cli tidak tersedia di mesin ini.");
+        showToast(payload.error ?? "figcraft-cli is not available on this machine.");
       } else {
         figcraftLiveStatus = "error";
-        figcraftLiveError = payload.error ?? "Gagal mengekspor ulang FigCraft.";
+        figcraftLiveError = payload.error ?? "Failed to re-export FigCraft.";
         renderFigcraftLiveControls();
         showToast(figcraftLiveError, true);
       }
@@ -2335,10 +2335,10 @@ export async function setupSquadEvents(): Promise<void> {
     const check = validateFigcraftLoopbackUrl(raw, window.location.origin);
     if (!check.valid) {
       if (errEl) {
-        errEl.textContent = check.error ?? "URL loopback tidak valid.";
+        errEl.textContent = check.error ?? "Invalid loopback URL.";
         errEl.classList.remove("hidden");
       }
-      showToast(check.error ?? "URL loopback tidak valid.", true);
+      showToast(check.error ?? "Invalid loopback URL.", true);
       return;
     }
     if (errEl) {
@@ -2356,10 +2356,10 @@ export async function setupSquadEvents(): Promise<void> {
       activeDetail.board = updated;
       if (check.url) {
         canvasSource = "loopback";
-        showToast("Loopback URL FigCraft disimpan.");
+        showToast("FigCraft loopback URL saved.");
       } else {
         if (canvasSource === "loopback") canvasSource = "figcraft";
-        showToast("Loopback URL FigCraft dikosongkan.");
+        showToast("FigCraft loopback URL cleared.");
       }
       renderCanvasView(true);
     } catch (err) {
@@ -2378,7 +2378,7 @@ export async function setupSquadEvents(): Promise<void> {
       canvasViewport = next;
       applyCanvasViewportUi();
       const spec = CANVAS_VIEWPORTS[next];
-      announceCanvasStatus(`Viewport diubah ke ${spec.label} ${spec.readout}`);
+      announceCanvasStatus(`Viewport changed to ${spec.label} ${spec.readout}`);
     });
   });
 
@@ -2391,8 +2391,8 @@ export async function setupSquadEvents(): Promise<void> {
     if (!activeDetail) return;
     await openSessionBySlug(activeDetail.board.slug, { preserveThread: true });
     renderCanvasView(true);
-    announceCanvasStatus("Canvas dimuat ulang");
-    showToast("Pratinjau Canvas dimuat ulang dari disk.");
+    announceCanvasStatus("Canvas reloaded");
+    showToast("Canvas preview reloaded from disk.");
   });
 
   document.querySelectorAll<HTMLButtonElement>(".squad-mode-btn").forEach((btn) => {
@@ -2412,8 +2412,8 @@ export async function setupSquadEvents(): Promise<void> {
         renderViewer();
         showToast(
           nextMode === "auto"
-            ? "Mode diubah ke Auto-Handoff (Autopilot)."
-            : "Mode diubah ke Manual Gate (Setujui & Lanjut)."
+            ? "Mode changed to Auto-Handoff (Autopilot)."
+            : "Mode changed to Manual Gate (Approve & Continue)."
         );
       } catch (err) {
         showToast(String(err), true);
@@ -2435,7 +2435,7 @@ export async function setupSquadEvents(): Promise<void> {
       });
       activeDetail.board = updated;
       renderTopControls();
-      showToast(`Batas maksimal loop revisi diatur ke ${getMaxLoops(updated)}.`);
+      showToast(`Max revision loops set to ${getMaxLoops(updated)}.`);
     } catch (err) {
       showToast(String(err), true);
     }
@@ -2469,7 +2469,7 @@ export async function setupSquadEvents(): Promise<void> {
       briefEl.value = "";
       if (designRefEl) designRefEl.value = "";
       document.getElementById("squad-create-form")?.classList.add("hidden");
-      showToast(`Sesi Senior Squad '${board.title}' dibuat.`);
+      showToast(`Senior Squad session '${board.title}' created.`);
       await loadSquadData();
       await openSessionBySlug(board.slug);
     } catch (err) {
@@ -2535,11 +2535,11 @@ export async function setupSquadEvents(): Promise<void> {
         nextStage.status !== "skipped";
       if (shouldRunNext) {
         showToast(
-          `${ROLE_LABELS[approvedRole]} disetujui — menjalankan ${ROLE_LABELS[board.activeStage]}...`
+          `${ROLE_LABELS[approvedRole]} approved — running ${ROLE_LABELS[board.activeStage]}...`
         );
         await executeStage(board.slug, board.activeStage, null);
       } else {
-        showToast(`${ROLE_LABELS[approvedRole]} disetujui.`);
+        showToast(`${ROLE_LABELS[approvedRole]} approved.`);
       }
     } catch (err) {
       showToast(String(err), true);
@@ -2550,8 +2550,8 @@ export async function setupSquadEvents(): Promise<void> {
     try {
       await invoke("squad_cancel");
       dismissActiveModal();
-      finalizeActiveStreamBubble("Dibatalkan oleh pengguna");
-      showToast("Permintaan hentikan Squad dikirim.");
+      finalizeActiveStreamBubble("Cancelled by user");
+      showToast("Squad stop request sent.");
     } catch (err) {
       showToast(String(err), true);
     }
@@ -2646,20 +2646,20 @@ export async function setupSquadEvents(): Promise<void> {
       if (result.loopLimitReached) {
         appendLoopEscalationCard(slug, result.board.autoLoopCount, maxLoops);
         showToast(
-          `Batas loop revisi (${result.board.autoLoopCount}/${maxLoops}) tercapai.`,
+          `Revision loop limit (${result.board.autoLoopCount}/${maxLoops}) reached.`,
           true
         );
       } else if (result.handoff) {
         const h = result.handoff;
         showToast(
           h.isRevision
-            ? `Loop Revisi @${h.fromRole} → @${h.toRole} selesai (Loop ${h.loopCount}/${h.maxLoops ?? maxLoops}).`
-            : `Handoff Maju @${h.fromRole} → @${h.toRole} selesai.`
+            ? `Revision loop @${h.fromRole} → @${h.toRole} finished (Loop ${h.loopCount}/${h.maxLoops ?? maxLoops}).`
+            : `Forward handoff @${h.fromRole} → @${h.toRole} finished.`
         );
         await refreshWorkspace();
         await reloadOpenTabsFromDisk();
       } else {
-        showToast(`Jawaban @${role} tersimpan ke decisions.md.`);
+        showToast(`@${role} answer saved to decisions.md.`);
       }
       await openSessionBySlug(slug, { preserveThread: true });
     } catch (err) {
@@ -2788,13 +2788,13 @@ export async function setupSquadEvents(): Promise<void> {
             previewFile: p.previewFile ?? activeDetail.figcraft?.previewFile,
           };
         renderCanvasView(true);
-        announceCanvasStatus("Pratinjau FigCraft diperbarui secara realtime.");
+        announceCanvasStatus("FigCraft preview updated in real time.");
       } else if (p.status === "offline") {
         figcraftWatchedSlug = null;
         figcraftLiveError = "";
         renderFigcraftLiveControls();
       } else if (p.status === "error") {
-        figcraftLiveError = p.error ?? "Gagal mengekspor ulang FigCraft.";
+        figcraftLiveError = p.error ?? "Failed to re-export FigCraft.";
         renderFigcraftLiveControls();
       } else {
         renderFigcraftLiveControls();

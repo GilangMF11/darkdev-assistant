@@ -283,16 +283,16 @@ pub fn save_ai_config(app: &AppHandle, config: &AiConfig) -> Result<AiConfig, St
     let config_dir = app
         .path()
         .app_config_dir()
-        .map_err(|err| format!("Gagal menentukan direktori konfigurasi: {err}"))?;
+        .map_err(|err| format!("Failed to determine configuration directory: {err}"))?;
     std::fs::create_dir_all(&config_dir)
-        .map_err(|err| format!("Gagal membuat direktori konfigurasi: {err}"))?;
+        .map_err(|err| format!("Failed to create configuration directory: {err}"))?;
 
     let env_path = config_dir.join(".env");
     let content = format!(
-        "# Disimpan otomatis oleh Darkdev Assistant Settings\nDARKDEV_LLM_PROVIDER={llm_provider}\nDARKDEV_LLM_MODEL={llm_model}\nGEMINI_MODEL={model}\nGEMINI_API_KEY={gemini_key}\nOPENAI_API_KEY={openai_key}\nOPENAI_BASE_URL={openai_base_url}\nANTHROPIC_API_KEY={anthropic_key}\nCOMMAND_CODE_API_KEY={commandcode_api_key}\nDARKDEV_COMMANDCODE_BIN={commandcode_bin_path}\nOLLAMA_BASE_URL={ollama_base_url}\nDARKDEV_TTS_VOICE={tts_voice}\nDARKDEV_WORKSPACE={workspace_root}\n"
+        "# Automatically saved by Darkdev Assistant Settings\nDARKDEV_LLM_PROVIDER={llm_provider}\nDARKDEV_LLM_MODEL={llm_model}\nGEMINI_MODEL={model}\nGEMINI_API_KEY={gemini_key}\nOPENAI_API_KEY={openai_key}\nOPENAI_BASE_URL={openai_base_url}\nANTHROPIC_API_KEY={anthropic_key}\nCOMMAND_CODE_API_KEY={commandcode_api_key}\nDARKDEV_COMMANDCODE_BIN={commandcode_bin_path}\nOLLAMA_BASE_URL={ollama_base_url}\nDARKDEV_TTS_VOICE={tts_voice}\nDARKDEV_WORKSPACE={workspace_root}\n"
     );
     std::fs::write(&env_path, content)
-        .map_err(|err| format!("Gagal menyimpan file konfigurasi: {err}"))?;
+        .map_err(|err| format!("Failed to save configuration file: {err}"))?;
 
     if !workspace_root.is_empty() {
         let _ = record_recent_workspace(app, &workspace_root);
@@ -357,16 +357,16 @@ pub fn load_persisted_settings(app: &AppHandle) -> Option<PetSettings> {
 /// Persists pet settings to `<app_config_dir>/settings.json`.
 pub fn save_persisted_settings(app: &AppHandle, settings: &PetSettings) -> Result<(), String> {
     let path = settings_file_path(app)
-        .ok_or_else(|| "Gagal menentukan direktori konfigurasi".to_string())?;
+        .ok_or_else(|| "Failed to determine configuration directory".to_string())?;
 
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
-            .map_err(|err| format!("Gagal membuat direktori konfigurasi: {err}"))?;
+            .map_err(|err| format!("Failed to create configuration directory: {err}"))?;
     }
 
     let json = serde_json::to_string_pretty(&settings)
-        .map_err(|err| format!("Gagal serialisasi settings: {err}"))?;
-    std::fs::write(path, json).map_err(|err| format!("Gagal menyimpan settings: {err}"))
+        .map_err(|err| format!("Failed to serialize settings: {err}"))?;
+    std::fs::write(path, json).map_err(|err| format!("Failed to save settings: {err}"))
 }
 
 fn recent_workspaces_path(app: &AppHandle) -> Option<PathBuf> {
@@ -396,10 +396,10 @@ pub fn record_recent_workspace(app: &AppHandle, workspace_path: &str) -> Result<
         return Ok(load_recent_workspaces(app));
     }
     let path = recent_workspaces_path(app)
-        .ok_or_else(|| "Gagal menentukan direktori konfigurasi".to_string())?;
+        .ok_or_else(|| "Failed to determine configuration directory".to_string())?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
-            .map_err(|err| format!("Gagal membuat direktori konfigurasi: {err}"))?;
+            .map_err(|err| format!("Failed to create configuration directory: {err}"))?;
     }
 
     let mut list = load_recent_workspaces(app);
@@ -408,16 +408,16 @@ pub fn record_recent_workspace(app: &AppHandle, workspace_path: &str) -> Result<
     list.truncate(MAX_RECENT_WORKSPACES);
 
     let json = serde_json::to_string_pretty(&list)
-        .map_err(|err| format!("Gagal serialisasi recent workspaces: {err}"))?;
+        .map_err(|err| format!("Failed to serialize recent workspaces: {err}"))?;
     std::fs::write(path, json)
-        .map_err(|err| format!("Gagal menyimpan recent workspaces: {err}"))?;
+        .map_err(|err| format!("Failed to save recent workspaces: {err}"))?;
     Ok(list)
 }
 
 pub fn remove_recent_workspace(app: &AppHandle, workspace_path: &str) -> Result<Vec<String>, String> {
     let target = normalize_workspace_key(workspace_path);
     let path = recent_workspaces_path(app)
-        .ok_or_else(|| "Gagal menentukan direktori konfigurasi".to_string())?;
+        .ok_or_else(|| "Failed to determine configuration directory".to_string())?;
     let mut list: Vec<String> = std::fs::read_to_string(&path)
         .ok()
         .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
@@ -425,12 +425,12 @@ pub fn remove_recent_workspace(app: &AppHandle, workspace_path: &str) -> Result<
     list.retain(|item| normalize_workspace_key(item) != target);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
-            .map_err(|err| format!("Gagal membuat direktori konfigurasi: {err}"))?;
+            .map_err(|err| format!("Failed to create configuration directory: {err}"))?;
     }
     let json = serde_json::to_string_pretty(&list)
-        .map_err(|err| format!("Gagal serialisasi recent workspaces: {err}"))?;
+        .map_err(|err| format!("Failed to serialize recent workspaces: {err}"))?;
     std::fs::write(path, json)
-        .map_err(|err| format!("Gagal menyimpan recent workspaces: {err}"))?;
+        .map_err(|err| format!("Failed to save recent workspaces: {err}"))?;
     Ok(list)
 }
 
@@ -461,14 +461,14 @@ fn save_all_studio_chats(
     map: &std::collections::HashMap<String, Vec<StudioChatMessage>>,
 ) -> Result<(), String> {
     let path = studio_chats_path(app)
-        .ok_or_else(|| "Gagal menentukan direktori konfigurasi".to_string())?;
+        .ok_or_else(|| "Failed to determine configuration directory".to_string())?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
-            .map_err(|err| format!("Gagal membuat direktori konfigurasi: {err}"))?;
+            .map_err(|err| format!("Failed to create configuration directory: {err}"))?;
     }
     let json = serde_json::to_string_pretty(map)
-        .map_err(|err| format!("Gagal serialisasi riwayat chat: {err}"))?;
-    std::fs::write(path, json).map_err(|err| format!("Gagal menyimpan riwayat chat: {err}"))
+        .map_err(|err| format!("Failed to serialize chat history: {err}"))?;
+    std::fs::write(path, json).map_err(|err| format!("Failed to save chat history: {err}"))
 }
 
 pub fn normalize_workspace_key(workspace_root: &str) -> String {
@@ -499,14 +499,14 @@ fn save_all_postman_links(
     map: &std::collections::HashMap<String, String>,
 ) -> Result<(), String> {
     let path = postman_links_path(app)
-        .ok_or_else(|| "Gagal menentukan direktori konfigurasi".to_string())?;
+        .ok_or_else(|| "Failed to determine configuration directory".to_string())?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
-            .map_err(|err| format!("Gagal membuat direktori konfigurasi: {err}"))?;
+            .map_err(|err| format!("Failed to create configuration directory: {err}"))?;
     }
     let json = serde_json::to_string_pretty(map)
-        .map_err(|err| format!("Gagal serialisasi tautan Postman: {err}"))?;
-    std::fs::write(path, json).map_err(|err| format!("Gagal menyimpan tautan Postman: {err}"))
+        .map_err(|err| format!("Failed to serialize Postman links: {err}"))?;
+    std::fs::write(path, json).map_err(|err| format!("Failed to save Postman links: {err}"))
 }
 
 pub fn load_postman_folder(app: &AppHandle, workspace_root: &str) -> Option<String> {
@@ -527,11 +527,11 @@ pub fn save_postman_folder(
 ) -> Result<(), String> {
     let key = normalize_workspace_key(workspace_root);
     if key.is_empty() {
-        return Err("Workspace aktif tidak valid.".to_string());
+        return Err("Active workspace is not valid.".to_string());
     }
     let normalized_folder = normalize_workspace_key(folder_path);
     if normalized_folder.is_empty() {
-        return Err("Path folder Postman tidak boleh kosong.".to_string());
+        return Err("Postman folder path cannot be empty.".to_string());
     }
     let mut map = load_all_postman_links(app);
     map.insert(key, normalized_folder);
@@ -634,16 +634,16 @@ pub fn save_agy_conversation(
         return Ok(());
     }
     let path = agy_conversations_path(app)
-        .ok_or_else(|| "Gagal menentukan direktori konfigurasi".to_string())?;
+        .ok_or_else(|| "Failed to determine configuration directory".to_string())?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
-            .map_err(|err| format!("Gagal membuat direktori konfigurasi: {err}"))?;
+            .map_err(|err| format!("Failed to create configuration directory: {err}"))?;
     }
     let mut map = load_all_agy_conversations(app);
     map.insert(key, cid.to_string());
     let json = serde_json::to_string_pretty(&map)
-        .map_err(|err| format!("Gagal serialisasi agy conversations: {err}"))?;
-    std::fs::write(path, json).map_err(|err| format!("Gagal menyimpan agy conversations: {err}"))
+        .map_err(|err| format!("Failed to serialize agy conversations: {err}"))?;
+    std::fs::write(path, json).map_err(|err| format!("Failed to save agy conversations: {err}"))
 }
 
 pub fn clear_agy_conversation(app: &AppHandle, workspace_root: &str) -> Result<(), String> {
@@ -680,16 +680,16 @@ pub fn load_focus_config(app: &AppHandle) -> Option<FocusConfig> {
 /// Persists focus/schedule settings to `<app_config_dir>/focus.json`.
 pub fn save_focus_config(app: &AppHandle, config: &FocusConfig) -> Result<(), String> {
     let path =
-        focus_file_path(app).ok_or_else(|| "Gagal menentukan direktori konfigurasi".to_string())?;
+        focus_file_path(app).ok_or_else(|| "Failed to determine configuration directory".to_string())?;
 
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
-            .map_err(|err| format!("Gagal membuat direktori konfigurasi: {err}"))?;
+            .map_err(|err| format!("Failed to create configuration directory: {err}"))?;
     }
 
     let json = serde_json::to_string_pretty(config)
-        .map_err(|err| format!("Gagal serialisasi focus config: {err}"))?;
-    std::fs::write(path, json).map_err(|err| format!("Gagal menyimpan focus config: {err}"))
+        .map_err(|err| format!("Failed to serialize focus config: {err}"))?;
+    std::fs::write(path, json).map_err(|err| format!("Failed to save focus config: {err}"))
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -791,7 +791,7 @@ pub fn configure_app_and_window(app: &mut App, window: &WebviewWindow) {
         .unwrap_or(false)
     {
         eprintln!(
-            "Peringatan: sesi Wayland terdeteksi. Penempatan window absolut dan global shortcut dibatasi compositor; gunakan sesi X11 untuk perilaku desktop-pet penuh."
+            "Warning: Wayland session detected. Absolute window placement and global shortcuts are restricted by the compositor; use an X11 session for full desktop-pet behavior."
         );
     }
 }

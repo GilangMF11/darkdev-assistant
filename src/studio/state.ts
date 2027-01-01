@@ -7,6 +7,8 @@ import {
   WorkspaceEntry,
 } from "../types";
 
+export const WORKSPACE_DRAG_MIME = "application/x-darkdev-workspace-path";
+
 export interface OpenTab {
   path: string;
   content: string;
@@ -24,6 +26,7 @@ export const studioState = {
   activeWorkspaceRoot: "",
   currentWindowLabel: "",
   renderTreeSeq: 0,
+  draggedWorkspacePath: null as string | null,
   workspaceSwitchInFlight: "",
   termHistory: [] as string[],
   termHistoryIdx: -1,

@@ -1,6 +1,6 @@
 use crate::platform::hide_console_window;
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -42,8 +42,8 @@ struct RawDockerPsRow {
 }
 
 pub fn detect_workspace_docker_files(workspace: &Path) -> (bool, Option<String>) {
-    let has_dockerfile = workspace.join("Dockerfile").is_file()
-        || workspace.join("dockerfile").is_file();
+    let has_dockerfile =
+        workspace.join("Dockerfile").is_file() || workspace.join("dockerfile").is_file();
     let compose_candidates = [
         "compose.yaml",
         "compose.yml",
@@ -91,10 +91,77 @@ pub fn parse_docker_ps_json_lines(raw: &str) -> Vec<DockerContainer> {
     out
 }
 
+/// Resolves the Docker CLI binary beyond the GUI-inherited PATH (Docker Desktop app bundle,
+/// Homebrew, and standard Windows installer locations).
+pub fn resolve_docker_binary() -> String {
+    if let Ok(custom) = std::env::var("DARKDEV_DOCKER_BIN") {
+        let trimmed = custom.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    #[cfg(target_os = "macos")]
+    {
+        for path in [
+            "/usr/local/bin/docker",
+            "/opt/homebrew/bin/docker",
+            "/Applications/Docker.app/Contents/Resources/bin/docker",
+        ] {
+            candidates.push(PathBuf::from(path));
+        }
+        if let Some(home) = std::env::var_os("HOME") {
+            candidates.push(PathBuf::from(home).join(".docker/bin/docker"));
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        for base in ["C:\\Program Files", "C:\\Program Files (x86)"] {
+            candidates.push(
+                PathBuf::from(base)
+                    .join("Docker")
+                    .join("Docker")
+                    .join("resources")
+                    .join("bin")
+                    .join("docker.exe"),
+            );
+        }
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            candidates.push(
+                PathBuf::from(local)
+                    .join("Docker")
+                    .join("resources")
+                    .join("bin")
+                    .join("docker.exe"),
+            );
+        }
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        for path in [
+            "/usr/bin/docker",
+            "/usr/local/bin/docker",
+            "/snap/bin/docker",
+        ] {
+            candidates.push(PathBuf::from(path));
+        }
+    }
+    for candidate in candidates {
+        if candidate.is_file() {
+            return candidate.to_string_lossy().to_string();
+        }
+    }
+    "docker".to_string()
+}
+
 pub fn get_status(workspace: &Path) -> DockerWorkspaceStatus {
+    get_status_with_binary(workspace, &resolve_docker_binary())
+}
+
+pub fn get_status_with_binary(workspace: &Path, docker_bin: &str) -> DockerWorkspaceStatus {
     let (has_dockerfile, compose_file) = detect_workspace_docker_files(workspace);
 
-    let mut cmd = Command::new("docker");
+    let mut cmd = Command::new(docker_bin);
     cmd.args(["ps", "-a", "--format", "{{json .}}"]);
     let output = match hide_console_window(&mut cmd).output() {
         Ok(out) => out,
@@ -105,7 +172,8 @@ pub fn get_status(workspace: &Path) -> DockerWorkspaceStatus {
                 has_dockerfile,
                 compose_file,
                 containers: Vec::new(),
-                detail: "Docker CLI not found in PATH. Install Docker Desktop or Colima.".to_string(),
+                detail: "Docker CLI not found. Install Docker Desktop or Colima, then refresh."
+                    .to_string(),
             };
         }
     };
@@ -152,15 +220,15 @@ pub fn container_action(id: &str, action: &str) -> Result<String, String> {
         _ => return Err(format!("Unsupported Docker action '{action}'.")),
     };
 
-    let mut cmd = Command::new("docker");
+    let mut cmd = Command::new(resolve_docker_binary());
     if subcmd == "rm" {
         cmd.args(["rm", "-f", id.trim()]);
     } else {
         cmd.args([subcmd, id.trim()]);
     }
-    let output = hide_console_window(&mut cmd)
-        .output()
-        .map_err(|err| format!("Failed to run docker {subcmd}: {err}"))?;
+    let output = hide_console_window(&mut cmd).output().map_err(|err| {
+        format!("Failed to run docker {subcmd}: {err}. Is Docker installed and in PATH?")
+    })?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         return Err(if stderr.is_empty() {
@@ -184,11 +252,11 @@ pub fn compose_action(workspace: &Path, action: &str) -> Result<String, String> 
         _ => return Err(format!("Unsupported Compose action '{action}'.")),
     };
 
-    let mut cmd = Command::new("docker");
+    let mut cmd = Command::new(resolve_docker_binary());
     cmd.args(args).current_dir(workspace);
-    let output = hide_console_window(&mut cmd)
-        .output()
-        .map_err(|err| format!("Failed to run docker compose: {err}"))?;
+    let output = hide_console_window(&mut cmd).output().map_err(|err| {
+        format!("Failed to run docker compose: {err}. Is Docker installed and in PATH?")
+    })?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         return Err(if stderr.is_empty() {
@@ -227,7 +295,8 @@ mod tests {
 
     #[test]
     fn detects_dockerfile_and_compose_in_workspace() {
-        let dir: PathBuf = std::env::temp_dir().join(format!("darkdev-docker-{}", std::process::id()));
+        let dir: PathBuf =
+            std::env::temp_dir().join(format!("darkdev-docker-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         assert_eq!(detect_workspace_docker_files(&dir), (false, None));
@@ -238,6 +307,22 @@ mod tests {
             detect_workspace_docker_files(&dir),
             (true, Some("docker-compose.yml".to_string()))
         );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reports_graceful_status_when_docker_cli_missing() {
+        let dir: PathBuf =
+            std::env::temp_dir().join(format!("darkdev-docker-missing-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let status = get_status_with_binary(&dir, "definitely-not-a-real-docker-cli");
+        assert!(!status.docker_available);
+        assert!(!status.daemon_running);
+        assert!(status.containers.is_empty());
+        assert!(status.detail.to_lowercase().contains("install"));
 
         let _ = fs::remove_dir_all(&dir);
     }

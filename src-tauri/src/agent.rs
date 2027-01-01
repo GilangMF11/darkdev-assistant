@@ -390,7 +390,7 @@ impl AgentApprovalHub {
 pub fn resolve_workspace_path(workspace: &Path, raw_path: &str) -> Result<PathBuf, String> {
     let canonical_root = workspace
         .canonicalize()
-        .map_err(|err| format!("Workspace tidak valid ({}): {err}", workspace.display()))?;
+        .map_err(|err| format!("Invalid workspace ({}): {err}", workspace.display()))?;
 
     let trimmed = raw_path.trim();
     let candidate = if trimmed.is_empty() || trimmed == "." {
@@ -418,7 +418,7 @@ pub fn resolve_workspace_path(workspace: &Path, raw_path: &str) -> Result<PathBu
 
     if !normalized.starts_with(&canonical_root) {
         return Err(format!(
-            "Akses ditolak: path '{}' berada di luar workspace.",
+            "Access denied: path '{}' is outside the workspace.",
             raw_path
         ));
     }
@@ -427,10 +427,10 @@ pub fn resolve_workspace_path(workspace: &Path, raw_path: &str) -> Result<PathBu
     if normalized.exists() {
         let canonical_target = normalized
             .canonicalize()
-            .map_err(|err| format!("Gagal memverifikasi path: {err}"))?;
+            .map_err(|err| format!("Failed to verify path: {err}"))?;
         if !canonical_target.starts_with(&canonical_root) {
             return Err(format!(
-                "Akses ditolak: symlink '{}' keluar dari workspace.",
+                "Access denied: symlink '{}' points outside the workspace.",
                 raw_path
             ));
         }
@@ -443,10 +443,10 @@ pub fn resolve_workspace_path(workspace: &Path, raw_path: &str) -> Result<PathBu
         if dir.exists() {
             let canonical_dir = dir
                 .canonicalize()
-                .map_err(|err| format!("Gagal memverifikasi direktori parent: {err}"))?;
+                .map_err(|err| format!("Failed to verify parent directory: {err}"))?;
             if !canonical_dir.starts_with(&canonical_root) {
                 return Err(format!(
-                    "Akses ditolak: symlink parent pada '{}' keluar dari workspace.",
+                    "Access denied: parent symlink for '{}' points outside the workspace.",
                     raw_path
                 ));
             }
@@ -472,7 +472,7 @@ fn truncate_bytes(text: String, max_bytes: usize) -> String {
 pub fn tool_list_dir(workspace: &Path, rel_path: &str) -> Result<String, String> {
     let target = resolve_workspace_path(workspace, rel_path)?;
     let entries = std::fs::read_dir(&target)
-        .map_err(|err| format!("Gagal membaca direktori '{}': {err}", rel_path))?;
+        .map_err(|err| format!("Failed to read directory '{}': {err}", rel_path))?;
 
     let mut names = Vec::new();
     for entry in entries.flatten() {
@@ -489,7 +489,7 @@ pub fn tool_list_dir(workspace: &Path, rel_path: &str) -> Result<String, String>
     }
     names.sort();
     if names.is_empty() {
-        Ok("(direktori kosong)".to_string())
+        Ok("(empty directory)".to_string())
     } else {
         Ok(truncate_bytes(names.join("\n"), MAX_TOOL_OUTPUT_BYTES))
     }
@@ -503,7 +503,7 @@ pub fn tool_read_file(
 ) -> Result<String, String> {
     let target = resolve_workspace_path(workspace, rel_path)?;
     let content = std::fs::read_to_string(&target)
-        .map_err(|err| format!("Gagal membaca file '{}': {err}", rel_path))?;
+        .map_err(|err| format!("Failed to read file '{}': {err}", rel_path))?;
 
     let lines: Vec<&str> = content.lines().collect();
     let total = lines.len();
@@ -511,7 +511,7 @@ pub fn tool_read_file(
     let end = end_line.unwrap_or((start + 199).min(total)).min(total);
 
     if start > total && total > 0 {
-        return Ok(format!("File hanya memiliki {total} baris."));
+        return Ok(format!("File only has {total} lines."));
     }
 
     let mut out = String::new();
@@ -533,7 +533,7 @@ pub fn tool_search_text(
 ) -> Result<String, String> {
     let needle = query.trim();
     if needle.is_empty() {
-        return Err("Query pencarian kosong.".to_string());
+        return Err("Search query is empty.".to_string());
     }
 
     let root = resolve_workspace_path(workspace, rel_path)?;
@@ -609,7 +609,7 @@ pub fn tool_search_text(
     }
 
     if matches.is_empty() {
-        Ok(format!("Tidak ditemukan kecocokan untuk '{needle}'."))
+        Ok(format!("No matches found for '{needle}'."))
     } else {
         Ok(truncate_bytes(matches.join("\n"), MAX_TOOL_OUTPUT_BYTES))
     }
@@ -619,11 +619,11 @@ pub fn tool_write_file(workspace: &Path, rel_path: &str, content: &str) -> Resul
     let target = resolve_workspace_path(workspace, rel_path)?;
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent)
-            .map_err(|err| format!("Gagal membuat direktori induk: {err}"))?;
+            .map_err(|err| format!("Failed to create parent directory: {err}"))?;
     }
     std::fs::write(&target, content)
-        .map_err(|err| format!("Gagal menulis file '{}': {err}", rel_path))?;
-    Ok(format!("Berhasil menulis '{}' ({} byte).", rel_path, content.len()))
+        .map_err(|err| format!("Failed to write file '{}': {err}", rel_path))?;
+    Ok(format!("Wrote '{}' ({} bytes).", rel_path, content.len()))
 }
 
 pub fn tool_edit_file(
@@ -634,10 +634,10 @@ pub fn tool_edit_file(
 ) -> Result<String, String> {
     let target = resolve_workspace_path(workspace, rel_path)?;
     let existing = std::fs::read_to_string(&target)
-        .map_err(|err| format!("Gagal membaca file '{}': {err}", rel_path))?;
+        .map_err(|err| format!("Failed to read file '{}': {err}", rel_path))?;
 
     if target_text.is_empty() {
-        return Err("Parameter 'target' tidak boleh kosong.".to_string());
+        return Err("'target' parameter cannot be empty.".to_string());
     }
     let updated = if existing.contains(target_text) {
         existing.replacen(target_text, replacement, 1)
@@ -648,25 +648,25 @@ pub fn tool_edit_file(
             norm_existing.replacen(&norm_target, &replacement.replace("\r\n", "\n"), 1)
         } else {
             return Err(format!(
-                "Teks target tidak ditemukan di '{}'. Pastikan spasi/baris cocok persis.",
+                "Target text not found in '{}'. Make sure whitespace/newlines match exactly.",
                 rel_path
             ));
         }
     };
     std::fs::write(&target, updated)
-        .map_err(|err| format!("Gagal menyimpan perubahan '{}': {err}", rel_path))?;
-    Ok(format!("Berhasil mengedit '{}'.", rel_path))
+        .map_err(|err| format!("Failed to save changes to '{}': {err}", rel_path))?;
+    Ok(format!("Edited '{}' successfully.", rel_path))
 }
 
 pub async fn tool_run_command(workspace: &Path, command: &str) -> Result<String, String> {
     let cmd = command.trim();
     if cmd.is_empty() {
-        return Err("Perintah kosong.".to_string());
+        return Err("Command is empty.".to_string());
     }
 
     let canonical_root = workspace
         .canonicalize()
-        .map_err(|err| format!("Workspace tidak valid: {err}"))?;
+        .map_err(|err| format!("Invalid workspace: {err}"))?;
 
     let fut = tokio::process::Command::new("/bin/sh")
         .arg("-c")
@@ -676,8 +676,8 @@ pub async fn tool_run_command(workspace: &Path, command: &str) -> Result<String,
 
     let output = tokio::time::timeout(Duration::from_secs(COMMAND_TIMEOUT_SECS), fut)
         .await
-        .map_err(|_| format!("Perintah timeout setelah {COMMAND_TIMEOUT_SECS} detik."))?
-        .map_err(|err| format!("Gagal menjalankan perintah: {err}"))?;
+        .map_err(|_| format!("Command timed out after {COMMAND_TIMEOUT_SECS} seconds."))?
+        .map_err(|err| format!("Failed to run command: {err}"))?;
 
     let code = output.status.code().unwrap_or(-1);
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -1109,11 +1109,11 @@ async fn run_gemini_agent_turn(
         .ok()
         .map(|k| k.trim().to_string())
         .filter(|k| !k.is_empty())
-        .ok_or_else(|| "GEMINI_API_KEY belum diset di .env.".to_string())?;
+        .ok_or_else(|| "GEMINI_API_KEY is not set in .env.".to_string())?;
 
     let model = crate::ai::resolve_model_or(model_override, "GEMINI_MODEL", "gemini-3.8-flash");
     if !crate::ai::is_safe_model_id(&model) || model.contains('/') {
-        return Err(format!("Nama model Gemini tidak valid: '{model}'."));
+        return Err(format!("Invalid Gemini model name: '{model}'."));
     }
 
     let url = format!(
@@ -1179,7 +1179,7 @@ async fn run_gemini_agent_turn(
     for _step in 0..MAX_AGENT_ITERATIONS {
         if approval_hub.is_cancelled() {
             return Ok(AgentTurnResult {
-                answer: "Meow! Tugas agent dihentikan atas permintaanmu.".to_string(),
+                answer: "Meow! Agent task stopped at your request.".to_string(),
                 used_tools,
                 streamed: false,
             });
@@ -1198,7 +1198,7 @@ async fn run_gemini_agent_turn(
             .json(&body)
             .send()
             .await
-            .map_err(|err| format!("Gagal menghubungi Gemini API: {err}"))?;
+            .map_err(|err| format!("Failed to contact Gemini API: {err}"))?;
 
         if !res.status().is_success() {
             let status = res.status();
@@ -1218,10 +1218,10 @@ async fn run_gemini_agent_turn(
         let response_json: Value = res
             .json()
             .await
-            .map_err(|err| format!("Gagal parse respon Gemini: {err}"))?;
+            .map_err(|err| format!("Failed to parse Gemini response: {err}"))?;
 
         let Some(model_content) = response_json.pointer("/candidates/0/content").cloned() else {
-            return Err("Respon Gemini kosong.".to_string());
+            return Err("Empty Gemini response.".to_string());
         };
 
         let parts = model_content
@@ -1249,7 +1249,7 @@ async fn run_gemini_agent_turn(
                 .trim()
                 .to_string();
             if answer.is_empty() {
-                return Err("Respon Gemini kosong.".to_string());
+                return Err("Empty Gemini response.".to_string());
             }
             return Ok(AgentTurnResult {
                 answer,
@@ -1265,7 +1265,7 @@ async fn run_gemini_agent_turn(
         for (name, args) in function_calls {
             if approval_hub.is_cancelled() {
                 return Ok(AgentTurnResult {
-                    answer: "Meow! Tugas agent dihentikan atas permintaanmu.".to_string(),
+                    answer: "Meow! Agent task stopped at your request.".to_string(),
                     used_tools,
                     streamed: false,
                 });
@@ -1289,7 +1289,7 @@ async fn run_gemini_agent_turn(
     }
 
     Ok(AgentTurnResult {
-        answer: "Meow! Aku sudah mencapai batas langkah maksimum untuk satu permintaan. Coba lanjutkan dengan instruksi berikutnya ya.".to_string(),
+        answer: "Meow! I reached the maximum steps for one request. Try continuing with the next instruction.".to_string(),
         used_tools,
         streamed: false,
     })
@@ -1309,7 +1309,7 @@ async fn run_openai_agent_turn(
         .ok()
         .map(|k| k.trim().to_string())
         .filter(|k| !k.is_empty())
-        .ok_or_else(|| "OPENAI_API_KEY belum diset di Settings/.env.".to_string())?;
+        .ok_or_else(|| "OPENAI_API_KEY is not set in Settings/.env.".to_string())?;
     let model = crate::ai::resolve_model_or(model_override, "DARKDEV_LLM_MODEL", "gpt-4o-mini");
 
     let system_text = build_agent_system_prompt(workspace_root, active_app);
@@ -1341,7 +1341,7 @@ async fn run_openai_agent_turn(
     for _step in 0..MAX_AGENT_ITERATIONS {
         if approval_hub.is_cancelled() {
             return Ok(AgentTurnResult {
-                answer: "Meow! Tugas agent dihentikan atas permintaanmu.".to_string(),
+                answer: "Meow! Agent task stopped at your request.".to_string(),
                 used_tools,
                 streamed: false,
             });
@@ -1357,7 +1357,7 @@ async fn run_openai_agent_turn(
             .json(&body)
             .send()
             .await
-            .map_err(|err| format!("Gagal menghubungi OpenAI API: {err}"))?;
+            .map_err(|err| format!("Failed to contact OpenAI API: {err}"))?;
 
         if !res.status().is_success() {
             let status = res.status();
@@ -1373,9 +1373,9 @@ async fn run_openai_agent_turn(
         let response_json: Value = res
             .json()
             .await
-            .map_err(|err| format!("Gagal parse respon OpenAI: {err}"))?;
+            .map_err(|err| format!("Failed to parse OpenAI response: {err}"))?;
         let Some(msg) = response_json.pointer("/choices/0/message").cloned() else {
-            return Err("Respon OpenAI kosong.".to_string());
+            return Err("Empty OpenAI response.".to_string());
         };
 
         let tool_calls = msg
@@ -1392,7 +1392,7 @@ async fn run_openai_agent_turn(
                 .trim()
                 .to_string();
             if answer.is_empty() {
-                return Err("Respon OpenAI kosong.".to_string());
+                return Err("Empty OpenAI response.".to_string());
             }
             return Ok(AgentTurnResult {
                 answer,
@@ -1406,7 +1406,7 @@ async fn run_openai_agent_turn(
         for tc in tool_calls {
             if approval_hub.is_cancelled() {
                 return Ok(AgentTurnResult {
-                    answer: "Meow! Tugas agent dihentikan atas permintaanmu.".to_string(),
+                    answer: "Meow! Agent task stopped at your request.".to_string(),
                     used_tools,
                     streamed: false,
                 });
@@ -1435,7 +1435,7 @@ async fn run_openai_agent_turn(
     }
 
     Ok(AgentTurnResult {
-        answer: "Meow! Batas langkah agent tercapai. Lanjutkan dengan instruksi berikutnya ya.".to_string(),
+        answer: "Meow! Agent step limit reached. Continue with the next instruction.".to_string(),
         used_tools,
         streamed: false,
     })
@@ -1455,7 +1455,7 @@ async fn run_anthropic_agent_turn(
         .ok()
         .map(|k| k.trim().to_string())
         .filter(|k| !k.is_empty())
-        .ok_or_else(|| "ANTHROPIC_API_KEY belum diset di Settings/.env.".to_string())?;
+        .ok_or_else(|| "ANTHROPIC_API_KEY is not set in Settings/.env.".to_string())?;
     let model = crate::ai::resolve_model_or(
         model_override,
         "DARKDEV_LLM_MODEL",
@@ -1494,7 +1494,7 @@ async fn run_anthropic_agent_turn(
     for _step in 0..MAX_AGENT_ITERATIONS {
         if approval_hub.is_cancelled() {
             return Ok(AgentTurnResult {
-                answer: "Meow! Tugas agent dihentikan atas permintaanmu.".to_string(),
+                answer: "Meow! Agent task stopped at your request.".to_string(),
                 used_tools,
                 streamed: false,
             });
@@ -1513,7 +1513,7 @@ async fn run_anthropic_agent_turn(
             .json(&body)
             .send()
             .await
-            .map_err(|err| format!("Gagal menghubungi Anthropic API: {err}"))?;
+            .map_err(|err| format!("Failed to contact Anthropic API: {err}"))?;
 
         if !res.status().is_success() {
             let status = res.status();
@@ -1529,7 +1529,7 @@ async fn run_anthropic_agent_turn(
         let response_json: Value = res
             .json()
             .await
-            .map_err(|err| format!("Gagal parse respon Anthropic: {err}"))?;
+            .map_err(|err| format!("Failed to parse Anthropic response: {err}"))?;
         let blocks = response_json
             .get("content")
             .and_then(|v| v.as_array())
@@ -1564,7 +1564,7 @@ async fn run_anthropic_agent_turn(
                 .trim()
                 .to_string();
             if answer.is_empty() {
-                return Err("Respon Anthropic kosong.".to_string());
+                return Err("Empty Anthropic response.".to_string());
             }
             return Ok(AgentTurnResult {
                 answer,
@@ -1579,7 +1579,7 @@ async fn run_anthropic_agent_turn(
         for (id, name, args) in tool_uses {
             if approval_hub.is_cancelled() {
                 return Ok(AgentTurnResult {
-                    answer: "Meow! Tugas agent dihentikan atas permintaanmu.".to_string(),
+                    answer: "Meow! Agent task stopped at your request.".to_string(),
                     used_tools,
                     streamed: false,
                 });
@@ -1606,7 +1606,7 @@ async fn run_anthropic_agent_turn(
     }
 
     Ok(AgentTurnResult {
-        answer: "Meow! Batas langkah agent tercapai. Lanjutkan dengan instruksi berikutnya ya.".to_string(),
+        answer: "Meow! Agent step limit reached. Continue with the next instruction.".to_string(),
         used_tools,
         streamed: false,
     })
@@ -1652,7 +1652,7 @@ async fn run_ollama_agent_turn(
     for _step in 0..MAX_AGENT_ITERATIONS {
         if approval_hub.is_cancelled() {
             return Ok(AgentTurnResult {
-                answer: "Meow! Tugas agent dihentikan atas permintaanmu.".to_string(),
+                answer: "Meow! Agent task stopped at your request.".to_string(),
                 used_tools,
                 streamed: false,
             });
@@ -1668,7 +1668,7 @@ async fn run_ollama_agent_turn(
             .json(&body)
             .send()
             .await
-            .map_err(|err| format!("Gagal menghubungi Ollama di {base_url}: {err}"))?;
+            .map_err(|err| format!("Failed to contact Ollama at {base_url}: {err}"))?;
 
         if !res.status().is_success() {
             let status = res.status();
@@ -1679,9 +1679,9 @@ async fn run_ollama_agent_turn(
         let response_json: Value = res
             .json()
             .await
-            .map_err(|err| format!("Gagal parse respon Ollama: {err}"))?;
+            .map_err(|err| format!("Failed to parse Ollama response: {err}"))?;
         let Some(msg) = response_json.get("message").cloned() else {
-            return Err("Respon Ollama kosong.".to_string());
+            return Err("Empty Ollama response.".to_string());
         };
 
         let tool_calls = msg
@@ -1698,7 +1698,7 @@ async fn run_ollama_agent_turn(
                 .trim()
                 .to_string();
             if answer.is_empty() {
-                return Err("Respon Ollama kosong.".to_string());
+                return Err("Empty Ollama response.".to_string());
             }
             return Ok(AgentTurnResult {
                 answer,
@@ -1712,7 +1712,7 @@ async fn run_ollama_agent_turn(
         for tc in tool_calls {
             if approval_hub.is_cancelled() {
                 return Ok(AgentTurnResult {
-                    answer: "Meow! Tugas agent dihentikan atas permintaanmu.".to_string(),
+                    answer: "Meow! Agent task stopped at your request.".to_string(),
                     used_tools,
                     streamed: false,
                 });
@@ -1738,7 +1738,7 @@ async fn run_ollama_agent_turn(
     }
 
     Ok(AgentTurnResult {
-        answer: "Meow! Batas langkah agent tercapai. Lanjutkan dengan instruksi berikutnya ya.".to_string(),
+        answer: "Meow! Agent step limit reached. Continue with the next instruction.".to_string(),
         used_tools,
         streamed: false,
     })
@@ -1856,30 +1856,30 @@ async fn run_copilot_agent_turn(
 ) -> Result<AgentTurnResult, String> {
     let prompt_trimmed = prompt.trim();
     if prompt_trimmed.is_empty() {
-        return Err("Prompt tidak boleh kosong.".to_string());
+        return Err("Prompt cannot be empty.".to_string());
     }
     if !workspace_root.is_dir() {
         return Err(format!(
-            "Workspace tidak valid: {}",
+            "Invalid workspace: {}",
             workspace_root.display()
         ));
     }
 
     approval_hub.reset_cancel();
-    emit_activity(app, "Menunggu izin menjalankan GitHub Copilot Agent...");
+    emit_activity(app, "Waiting for permission to run GitHub Copilot Agent...");
 
     let ws_str = workspace_root.to_string_lossy().to_string();
     let approved = approval_hub
         .request_approval(
             app,
             "copilot_agent",
-            format!("Jalankan GitHub Copilot Agent (--allow-all-tools: akses penuh file & shell) di {ws_str}"),
+            format!("Run GitHub Copilot Agent (--allow-all-tools: full file & shell access) in {ws_str}"),
             truncate_bytes(prompt.to_string(), 350),
         )
         .await;
 
     if !approved {
-        let msg = "DENIED: User menolak menjalankan GitHub Copilot Agent.".to_string();
+        let msg = "DENIED: User declined to run GitHub Copilot Agent.".to_string();
         record_tool_log(
             app,
             "copilot",
@@ -1888,7 +1888,7 @@ async fn run_copilot_agent_turn(
             &msg,
         );
         return Ok(AgentTurnResult {
-            answer: "Meow! Eksekusi GitHub Copilot Agent dibatalkan.".to_string(),
+            answer: "Meow! GitHub Copilot Agent execution cancelled.".to_string(),
             used_tools: 0,
             streamed: false,
         });
@@ -1927,7 +1927,7 @@ async fn run_copilot_agent_turn(
     let approval_for_worker = approval_hub.clone();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Result<String, String>>();
 
-    emit_activity(app, "Menjalankan GitHub Copilot Agent...");
+    emit_activity(app, "Running GitHub Copilot Agent...");
 
     // ponytail: intentionally keep this worker inline instead of abstracting with ai::stream_copilot
     std::thread::spawn(move || {
@@ -1946,7 +1946,7 @@ async fn run_copilot_agent_turn(
             Ok(c) => c,
             Err(err) => {
                 let _ = tx.send(Err(format!(
-                    "Gagal menjalankan GitHub Copilot CLI ('{bin}'): {err}. Pastikan `copilot` terpasang dan sudah `copilot login`."
+                    "Failed to run GitHub Copilot CLI ('{bin}'): {err}. Make sure `copilot` is installed and logged in (`copilot login`)."
                 )));
                 return;
             }
@@ -1987,7 +1987,7 @@ async fn run_copilot_agent_turn(
                 if !st.success() && !approval_for_worker.is_cancelled() {
                     if saw_not_found || stderr_text.contains("GitHub Copilot CLI was not found") {
                         let _ = tx.send(Err(
-                            "GitHub Copilot CLI belum terpasang. Pasang dengan `brew install copilot-cli` atau `npm i -g @github/copilot`, lalu jalankan `copilot login`."
+                            "GitHub Copilot CLI is not installed. Install it with `brew install copilot-cli` or `npm i -g @github/copilot`, then run `copilot login`."
                                 .to_string(),
                         ));
                         return;
@@ -2003,7 +2003,7 @@ async fn run_copilot_agent_turn(
             Err(err) => {
                 if !approval_for_worker.is_cancelled() {
                     let _ = tx.send(Err(format!(
-                        "Gagal menunggu proses GitHub Copilot CLI: {err}"
+                        "Failed while waiting for GitHub Copilot CLI process: {err}"
                     )));
                 }
             }
@@ -2022,10 +2022,10 @@ async fn run_copilot_agent_turn(
                 "copilot",
                 "copilot_agent",
                 &json!({ "workspace": ws_str }),
-                "CANCELLED: Eksekusi GitHub Copilot Agent dihentikan oleh user.",
+                "CANCELLED: GitHub Copilot Agent execution stopped by user.",
             );
             return Ok(AgentTurnResult {
-                answer: "Meow! Eksekusi GitHub Copilot Agent dihentikan oleh user.".to_string(),
+                answer: "Meow! GitHub Copilot Agent execution stopped by user.".to_string(),
                 used_tools: 1,
                 streamed: emitted_to_stream,
             });
@@ -2033,7 +2033,7 @@ async fn run_copilot_agent_turn(
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
             approval_hub.cancel_all();
-            let err = "GitHub Copilot Agent timeout setelah 10 menit.".to_string();
+            let err = "GitHub Copilot Agent timed out after 10 minutes.".to_string();
             record_tool_log(
                 app,
                 "copilot",
@@ -2087,7 +2087,7 @@ async fn run_copilot_agent_turn(
 
     let answer = streamed.trim().to_string();
     if answer.is_empty() {
-        return Err("Respon GitHub Copilot Agent kosong.".to_string());
+        return Err("Empty GitHub Copilot Agent response.".to_string());
     }
 
     record_tool_log(
@@ -2117,26 +2117,26 @@ async fn run_commandcode_agent_turn(
     approval_hub.reset_cancel();
     let prompt_trimmed = prompt.trim();
     if prompt_trimmed.is_empty() {
-        return Err("Prompt tidak boleh kosong.".to_string());
+        return Err("Prompt cannot be empty.".to_string());
     }
 
     let bin = crate::ai::resolve_commandcode_binary();
     crate::ai::validate_commandcode_binary_path(&bin)?;
 
-    emit_activity(app, "Menunggu izin menjalankan Command Code Agent...");
+    emit_activity(app, "Waiting for permission to run Command Code Agent...");
     let ws_str = workspace_root.to_string_lossy().to_string();
 
     let approved = approval_hub
         .request_approval(
             app,
             "commandcode_agent",
-            format!("Jalankan Command Code Agent di {ws_str}"),
+            format!("Run Command Code Agent in {ws_str}"),
             truncate_bytes(prompt_trimmed.to_string(), 350),
         )
         .await;
 
     if !approved {
-        let msg = "DENIED: User menolak menjalankan Command Code Agent.".to_string();
+        let msg = "DENIED: User declined to run Command Code Agent.".to_string();
         record_tool_log(
             app,
             "commandcode",
@@ -2145,7 +2145,7 @@ async fn run_commandcode_agent_turn(
             &msg,
         );
         return Ok(AgentTurnResult {
-            answer: "Meow! Eksekusi Command Code Agent dibatalkan.".to_string(),
+            answer: "Meow! Command Code Agent execution cancelled.".to_string(),
             used_tools: 0,
             streamed: false,
         });
@@ -2187,7 +2187,7 @@ async fn run_commandcode_agent_turn(
     let approval_for_worker = approval_hub.clone();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Result<String, String>>();
 
-    emit_activity(app, "Menjalankan Command Code Agent...");
+    emit_activity(app, "Running Command Code Agent...");
 
     // ponytail: worker thread khusus Command Code Agent (selaras dengan run_copilot_agent_turn)
     std::thread::spawn(move || {
@@ -2206,7 +2206,7 @@ async fn run_commandcode_agent_turn(
             Ok(c) => c,
             Err(err) => {
                 let _ = tx.send(Err(crate::ai::redact_commandcode_secrets(&format!(
-                    "Gagal menjalankan Command Code CLI ('{bin}'): {err}. Pastikan `command-code` terpasang (`npm i -g command-code`) dan sudah login."
+                    "Failed to run Command Code CLI ('{bin}'): {err}. Make sure `command-code` is installed (`npm i -g command-code`) and logged in."
                 ))));
                 return;
             }
@@ -2265,7 +2265,7 @@ async fn run_commandcode_agent_turn(
             Err(err) => {
                 if !approval_for_worker.is_cancelled() {
                     let _ = tx.send(Err(format!(
-                        "Gagal menunggu proses Command Code CLI: {err}"
+                        "Failed while waiting for Command Code CLI process: {err}"
                     )));
                 }
             }
@@ -2284,10 +2284,10 @@ async fn run_commandcode_agent_turn(
                 "commandcode",
                 "commandcode_agent",
                 &json!({ "workspace": ws_str }),
-                "CANCELLED: Eksekusi Command Code Agent dihentikan oleh user.",
+                "CANCELLED: Command Code Agent execution stopped by user.",
             );
             return Ok(AgentTurnResult {
-                answer: "Meow! Eksekusi Command Code Agent dihentikan oleh user.".to_string(),
+                answer: "Meow! Command Code Agent execution stopped by user.".to_string(),
                 used_tools: 1,
                 streamed: emitted_to_stream,
             });
@@ -2295,7 +2295,7 @@ async fn run_commandcode_agent_turn(
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
             approval_hub.cancel_all();
-            let err = "Command Code Agent timeout setelah 30 menit.".to_string();
+            let err = "Command Code Agent timed out after 30 minutes.".to_string();
             record_tool_log(
                 app,
                 "commandcode",
@@ -2349,7 +2349,7 @@ async fn run_commandcode_agent_turn(
 
     let answer = streamed.trim().to_string();
     if answer.is_empty() {
-        return Err("Respon Command Code Agent kosong.".to_string());
+        return Err("Empty Command Code Agent response.".to_string());
     }
 
     record_tool_log(
@@ -2377,7 +2377,7 @@ async fn run_antigravity_agent_turn(
     stream_id: Option<&str>,
 ) -> Result<AgentTurnResult, String> {
     approval_hub.reset_cancel();
-    emit_activity(app, "Menunggu izin menjalankan Antigravity Agent...");
+    emit_activity(app, "Waiting for permission to run Antigravity Agent...");
 
     let ws_str = workspace_root.to_string_lossy().to_string();
     let mut resume_conv_id = crate::platform::load_agy_conversation(app, &ws_str)
@@ -2387,13 +2387,13 @@ async fn run_antigravity_agent_turn(
         .request_approval(
             app,
             "antigravity_agent",
-            format!("Jalankan Antigravity Agent (agy) di {ws_str}"),
+            format!("Run Antigravity Agent (agy) in {ws_str}"),
             truncate_bytes(prompt.to_string(), 350),
         )
         .await;
 
     if !approved {
-        let msg = "DENIED: User menolak menjalankan Antigravity Agent.".to_string();
+        let msg = "DENIED: User declined to run Antigravity Agent.".to_string();
         record_tool_log(
             app,
             "antigravity",
@@ -2402,7 +2402,7 @@ async fn run_antigravity_agent_turn(
             &msg,
         );
         return Ok(AgentTurnResult {
-            answer: "Meow! Eksekusi Antigravity Agent dibatalkan.".to_string(),
+            answer: "Meow! Antigravity Agent execution cancelled.".to_string(),
             used_tools: 0,
             streamed: false,
         });
@@ -2438,7 +2438,7 @@ async fn run_antigravity_agent_turn(
         }
         full_prompt.push_str(prompt.trim());
 
-        emit_activity(app, "Antigravity Agent (agy) sedang bekerja...");
+        emit_activity(app, "Antigravity Agent (agy) is working...");
 
         // User already granted explicit approval in Darkdev's Approval Modal above;
         // in non-interactive `--print` mode with closed stdin, `agy` requires
@@ -2477,7 +2477,7 @@ async fn run_antigravity_agent_turn(
                 Ok(c) => c,
                 Err(err) => {
                     let _ = tx.send(Err(format!(
-                        "Gagal menjalankan Antigravity CLI ('{agy_bin_worker}'): {err}"
+                        "Failed to run Antigravity CLI ('{agy_bin_worker}'): {err}"
                     )));
                     return;
                 }
@@ -2518,7 +2518,7 @@ async fn run_antigravity_agent_turn(
                         format!("exit code {:?}", st.code())
                     };
                     let _ = tx.send(Err(format!(
-                        "Antigravity Agent berhenti dengan {detail}."
+                        "Antigravity Agent stopped with {detail}."
                     )));
                 }
             }
@@ -2534,10 +2534,10 @@ async fn run_antigravity_agent_turn(
                     "antigravity",
                     "antigravity_agent",
                     &json!({ "workspace": ws_str }),
-                    "CANCELLED: Antigravity Agent dihentikan atas permintaan user.",
+                    "CANCELLED: Antigravity Agent stopped at user request.",
                 );
                 return Ok(AgentTurnResult {
-                    answer: "Meow! Antigravity Agent dihentikan atas permintaanmu.".to_string(),
+                    answer: "Meow! Antigravity Agent stopped at your request.".to_string(),
                     used_tools: step_count.max(1),
                     streamed: emitted_to_stream,
                 });
@@ -2545,7 +2545,7 @@ async fn run_antigravity_agent_turn(
             let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
             if remaining.is_zero() {
                 approval_hub.cancel_all();
-                let err_msg = "Antigravity Agent (agy) timeout setelah 10 menit.";
+                let err_msg = "Antigravity Agent (agy) timed out after 10 minutes.";
                 record_tool_log(
                     app,
                     "antigravity",
@@ -2622,10 +2622,10 @@ async fn run_antigravity_agent_turn(
                     "antigravity",
                     "antigravity_agent",
                     &json!({ "workspace": ws_str }),
-                    "DENIED: Antigravity Agent dihentikan atas permintaan user.",
+                    "DENIED: Antigravity Agent stopped at user request.",
                 );
                 return Ok(AgentTurnResult {
-                    answer: "Meow! Antigravity Agent dihentikan atas permintaanmu.".to_string(),
+                    answer: "Meow! Antigravity Agent stopped at your request.".to_string(),
                     used_tools: step_count.max(1),
                     streamed: emitted_to_stream,
                 });
@@ -2640,7 +2640,7 @@ async fn run_antigravity_agent_turn(
                 active_conv_id = None;
                 emit_activity(
                     app,
-                    "Sesi Antigravity sebelumnya tidak valid, memulai sesi baru...",
+                    "Previous Antigravity session was invalid; starting a new session...",
                 );
                 continue;
             }
@@ -2663,10 +2663,10 @@ async fn run_antigravity_agent_turn(
             "antigravity",
             "antigravity_agent",
             &json!({ "workspace": ws_str }),
-            "DENIED: Antigravity Agent dihentikan atas permintaan user.",
+            "DENIED: Antigravity Agent stopped at user request.",
         );
         return Ok(AgentTurnResult {
-            answer: "Meow! Antigravity Agent dihentikan atas permintaanmu.".to_string(),
+            answer: "Meow! Antigravity Agent stopped at your request.".to_string(),
             used_tools: step_count.max(1),
             streamed: emitted_to_stream,
         });
@@ -2677,7 +2677,7 @@ async fn run_antigravity_agent_turn(
     } else if !final_response.is_empty() {
         (final_response, false)
     } else {
-        ("Antigravity Agent selesai menjalankan tugas.".to_string(), false)
+        ("Antigravity Agent finished the task.".to_string(), false)
     };
 
     record_tool_log(
@@ -2720,7 +2720,7 @@ async fn execute_tool_call_inner(
     match name {
         "list_dir" => {
             let path = args.get("path").and_then(|v| v.as_str()).unwrap_or(".");
-            emit_activity(app, format!("Membaca folder {path}..."));
+            emit_activity(app, format!("Reading folder {path}..."));
             tool_list_dir(workspace, path).unwrap_or_else(|e| format!("ERROR: {e}"))
         }
         "read_file" => {
@@ -2733,13 +2733,13 @@ async fn execute_tool_call_inner(
                 .get("end_line")
                 .and_then(|v| v.as_u64())
                 .map(|n| n as usize);
-            emit_activity(app, format!("Membaca {path}..."));
+            emit_activity(app, format!("Reading {path}..."));
             tool_read_file(workspace, path, start, end).unwrap_or_else(|e| format!("ERROR: {e}"))
         }
         "search_text" => {
             let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
             let path = args.get("path").and_then(|v| v.as_str()).unwrap_or(".");
-            emit_activity(app, format!("Mencari '{query}'..."));
+            emit_activity(app, format!("Searching for '{query}'..."));
             tool_search_text(workspace, query, path).unwrap_or_else(|e| format!("ERROR: {e}"))
         }
         "write_file" => {
@@ -2750,9 +2750,9 @@ async fn execute_tool_call_inner(
                 Err(e) => return format!("ERROR: {e}"),
             };
             if resolved.is_dir() {
-                return format!("ERROR: '{path}' adalah direktori, bukan file.");
+                return format!("ERROR: '{path}' is a directory, not a file.");
             }
-            emit_activity(app, format!("Menunggu izin tulis {path}..."));
+            emit_activity(app, format!("Waiting for permission to write {path}..."));
             let new_lines = content.lines().count();
             let header = if resolved.is_file() {
                 // ponytail: hindari read_to_string penuh jika file > 256KB atau biner
@@ -2762,13 +2762,13 @@ async fn execute_tool_call_inner(
                     .and_then(|_| std::fs::read_to_string(&resolved).ok())
                 {
                     Some(old) => format!(
-                        "@@ Timpa file ({} baris -> {new_lines} baris) @@\n",
+                        "@@ Overwrite file ({} lines -> {new_lines} lines) @@\n",
                         old.lines().count()
                     ),
-                    None => format!("@@ Timpa file (-> {new_lines} baris) @@\n"),
+                    None => format!("@@ Overwrite file (-> {new_lines} lines) @@\n"),
                 }
             } else {
-                format!("@@ File baru ({new_lines} baris) @@\n")
+                format!("@@ New file ({new_lines} lines) @@\n")
             };
             let mut preview = header;
             for line in content.lines().take(60) {
@@ -2777,20 +2777,20 @@ async fn execute_tool_call_inner(
                 preview.push('\n');
             }
             if new_lines > 60 {
-                preview.push_str(&format!("... (+{} baris lagi)\n", new_lines - 60));
+                preview.push_str(&format!("... (+{} more lines)\n", new_lines - 60));
             }
             let approved = approval_hub
                 .request_approval(
                     app,
                     "write_file",
-                    format!("Tulis file: {path}"),
+                    format!("Write file: {path}"),
                     truncate_bytes(preview, 2_400),
                 )
                 .await;
             if !approved {
-                return "DENIED: User menolak menulis file ini.".to_string();
+                return "DENIED: User declined to write this file.".to_string();
             }
-            emit_activity(app, format!("Menulis {path}..."));
+            emit_activity(app, format!("Writing {path}..."));
             tool_write_file(workspace, path, content).unwrap_or_else(|e| format!("ERROR: {e}"))
         }
         "edit_file" => {
@@ -2803,7 +2803,7 @@ async fn execute_tool_call_inner(
             if let Err(e) = resolve_workspace_path(workspace, path) {
                 return format!("ERROR: {e}");
             }
-            emit_activity(app, format!("Menunggu izin edit {path}..."));
+            emit_activity(app, format!("Waiting for permission to edit {path}..."));
             // ponytail: simple line-prefixed diff preview capped per side (lines + bytes) so '+' stays visible
             let target_count = target.lines().count();
             let replacement_count = replacement.lines().count();
@@ -2814,7 +2814,7 @@ async fn execute_tool_call_inner(
                 target_block.push('\n');
             }
             if target_count > 25 {
-                target_block.push_str(&format!("... (-{} baris lagi)\n", target_count - 25));
+                target_block.push_str(&format!("... (-{} more lines)\n", target_count - 25));
             }
             let mut replacement_block = String::new();
             for line in replacement.lines().take(25) {
@@ -2823,10 +2823,10 @@ async fn execute_tool_call_inner(
                 replacement_block.push('\n');
             }
             if replacement_count > 25 {
-                replacement_block.push_str(&format!("... (+{} baris lagi)\n", replacement_count - 25));
+                replacement_block.push_str(&format!("... (+{} more lines)\n", replacement_count - 25));
             }
             let diff_preview = format!(
-                "@@ -{target_count} baris / +{replacement_count} baris @@\n{}\n{}",
+                "@@ -{target_count} lines / +{replacement_count} lines @@\n{}\n{}",
                 truncate_bytes(target_block, 1_100).trim_end(),
                 truncate_bytes(replacement_block, 1_100).trim_end(),
             );
@@ -2839,41 +2839,41 @@ async fn execute_tool_call_inner(
                 )
                 .await;
             if !approved {
-                return "DENIED: User menolak mengedit file ini.".to_string();
+                return "DENIED: User declined to edit this file.".to_string();
             }
-            emit_activity(app, format!("Mengedit {path}..."));
+            emit_activity(app, format!("Editing {path}..."));
             tool_edit_file(workspace, path, target, replacement)
                 .unwrap_or_else(|e| format!("ERROR: {e}"))
         }
         "run_command" => {
             let cmd = args.get("command").and_then(|v| v.as_str()).unwrap_or("");
-            emit_activity(app, format!("Menunggu izin jalankan perintah..."));
+            emit_activity(app, format!("Waiting for permission to run command..."));
             let approved = approval_hub
                 .request_approval(
                     app,
                     "run_command",
-                    "Jalankan perintah terminal".to_string(),
+                    "Run terminal command".to_string(),
                     cmd.to_string(),
                 )
                 .await;
             if !approved {
-                return "DENIED: User menolak menjalankan perintah ini.".to_string();
+                return "DENIED: User declined to run this command.".to_string();
             }
-            emit_activity(app, format!("Menjalankan: {cmd}"));
+            emit_activity(app, format!("Running: {cmd}"));
             tool_run_command(workspace, cmd)
                 .await
                 .unwrap_or_else(|e| format!("ERROR: {e}"))
         }
         "browser_list_tabs" => {
             let b = args.get("browser").and_then(|v| v.as_str());
-            emit_activity(app, "Membaca daftar tab browser...");
+            emit_activity(app, "Reading browser tab list...");
             browser::browser_list_tabs(b, active_app)
                 .map(|s| truncate_bytes(s, MAX_TOOL_OUTPUT_BYTES))
                 .unwrap_or_else(|e| format!("ERROR: {e}"))
         }
         "browser_read_page" => {
             let b = args.get("browser").and_then(|v| v.as_str());
-            emit_activity(app, "Membaca halaman browser aktif...");
+            emit_activity(app, "Reading active browser page...");
             browser::browser_read_page(b, active_app)
                 .map(|s| truncate_bytes(s, MAX_TOOL_OUTPUT_BYTES))
                 .unwrap_or_else(|e| format!("ERROR: {e}"))
@@ -2885,7 +2885,7 @@ async fn execute_tool_call_inner(
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
             let b = args.get("browser").and_then(|v| v.as_str());
-            emit_activity(app, format!("Membuka {url}..."));
+            emit_activity(app, format!("Opening {url}..."));
             browser::browser_open_url(url, new_tab, b, active_app)
                 .unwrap_or_else(|e| format!("ERROR: {e}"))
         }
@@ -2895,38 +2895,38 @@ async fn execute_tool_call_inner(
                 .and_then(|v| v.as_u64())
                 .unwrap_or(0) as usize;
             let b = args.get("browser").and_then(|v| v.as_str());
-            emit_activity(app, format!("Pindah ke tab #{tab_index}..."));
+            emit_activity(app, format!("Switching to tab #{tab_index}..."));
             browser::browser_switch_tab(tab_index, b, active_app)
                 .unwrap_or_else(|e| format!("ERROR: {e}"))
         }
         "browser_run_js" => {
             let script = args.get("script").and_then(|v| v.as_str()).unwrap_or("");
             let b = args.get("browser").and_then(|v| v.as_str());
-            emit_activity(app, "Menunggu izin kontrol halaman browser...");
+            emit_activity(app, "Waiting for permission to control the browser page...");
             let approved = approval_hub
                 .request_approval(
                     app,
                     "browser_run_js",
-                    "Jalankan JavaScript di tab aktif".to_string(),
+                    "Run JavaScript in the active tab".to_string(),
                     truncate_bytes(script.to_string(), 450),
                 )
                 .await;
             if !approved {
-                return "DENIED: User menolak menjalankan JavaScript di browser.".to_string();
+                return "DENIED: User declined to run JavaScript in the browser.".to_string();
             }
-            emit_activity(app, "Mengontrol halaman browser...");
+            emit_activity(app, "Controlling browser page...");
             browser::browser_run_js(script, b, active_app)
                 .map(|s| truncate_bytes(s, MAX_TOOL_OUTPUT_BYTES))
                 .unwrap_or_else(|e| format!("ERROR: {e}"))
         }
         "browser_play_youtube" => {
             let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
-            emit_activity(app, format!("Memutar '{query}' di YouTube..."));
+            emit_activity(app, format!("Playing '{query}' on YouTube..."));
             let encoded = crate::actions::percent_encode_query(query);
             browser::browser_play_youtube_search(query, &encoded, active_app)
                 .unwrap_or_else(|e| format!("ERROR: {e}"))
         }
-        other => format!("ERROR: Tool '{other}' tidak dikenal."),
+        other => format!("ERROR: Unknown tool '{other}'."),
     }
 }
 

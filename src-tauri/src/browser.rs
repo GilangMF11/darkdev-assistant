@@ -44,7 +44,7 @@ pub fn resolve_browser(
             return Ok(found);
         }
         return Err(format!(
-            "Browser '{raw}' belum didukung. Gunakan Chrome, Safari, Arc, Brave, atau Edge."
+            "Browser '{raw}' is not supported yet. Use Chrome, Safari, Arc, Brave, or Edge."
         ));
     }
 
@@ -64,7 +64,7 @@ pub fn resolve_browser(
     }
 
     Err(
-        "Tidak ada browser yang didukung sedang berjalan. Buka Chrome, Safari, Arc, Brave, atau Edge terlebih dahulu."
+        "No supported browser is running. Open Chrome, Safari, Arc, Brave, or Edge first."
             .to_string(),
     )
 }
@@ -114,7 +114,7 @@ fn run_osascript(script: &str, args: &[&str]) -> Result<String, String> {
 
     let output = cmd
         .output()
-        .map_err(|err| format!("Gagal menjalankan osascript: {err}"))?;
+        .map_err(|err| format!("Failed to run osascript: {err}"))?;
 
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
@@ -124,12 +124,12 @@ fn run_osascript(script: &str, args: &[&str]) -> Result<String, String> {
             && stderr.to_ascii_lowercase().contains("apple events")
         {
             return Err(
-                "Fitur JavaScript dari Apple Events belum aktif di browser. Di Chrome/Arc/Brave/Edge buka menu View -> Developer -> Allow JavaScript from Apple Events (di Safari: Develop -> Allow JavaScript from Apple Events)."
+                "JavaScript from Apple Events is not enabled in the browser. In Chrome/Arc/Brave/Edge, open View -> Developer -> Allow JavaScript from Apple Events (Safari: Develop -> Allow JavaScript from Apple Events)."
                     .to_string(),
             );
         }
         Err(if stderr.is_empty() {
-            "Perintah AppleScript browser gagal dijalankan.".to_string()
+            "Browser AppleScript command failed to run.".to_string()
         } else {
             stderr
         })
@@ -159,7 +159,7 @@ fn guard_active_tab_privacy(browser: SupportedBrowser) -> Result<String, String>
     if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
         if sanitize_url_for_context(&raw_url).is_none() {
             return Err(
-                "Akses diblokir: tab aktif terdeteksi sebagai halaman sensitif (login/banking/checkout/password)."
+                "Access blocked: the active tab was detected as a sensitive page (login/banking/checkout/password)."
                     .to_string(),
             );
         }
@@ -207,7 +207,7 @@ end tell"#,
 
         let out = run_osascript(&script, &[])?;
         if out.is_empty() {
-            Ok(format!("Tidak ada tab terbuka di {}.", browser.app_name))
+            Ok(format!("No open tabs in {}.", browser.app_name))
         } else {
             Ok(format!("Tab di {}:\n{}", browser.app_name, out))
         }
@@ -216,7 +216,7 @@ end tell"#,
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (explicit_browser, active_app);
-        Err("Kontrol browser saat ini baru didukung di macOS.".to_string())
+        Err("Browser control is currently only supported on macOS.".to_string())
     }
 }
 
@@ -227,7 +227,7 @@ pub fn browser_switch_tab(
     active_app: Option<&ActiveApp>,
 ) -> Result<String, String> {
     if tab_index == 0 {
-        return Err("tab_index harus >= 1.".to_string());
+        return Err("tab_index must be >= 1.".to_string());
     }
 
     #[cfg(target_os = "macos")]
@@ -253,7 +253,7 @@ end tell"#,
 
         run_osascript(&script, &[])?;
         Ok(format!(
-            "Berhasil pindah ke tab #{tab_index} di {}.",
+            "Switched to tab #{tab_index} in {}.",
             browser.app_name
         ))
     }
@@ -261,7 +261,7 @@ end tell"#,
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (tab_index, explicit_browser, active_app);
-        Err("Kontrol browser saat ini baru didukung di macOS.".to_string())
+        Err("Browser control is currently only supported on macOS.".to_string())
     }
 }
 
@@ -330,7 +330,7 @@ end run"#,
         };
 
         run_osascript(&script, &[&url])?;
-        Ok(format!("Berhasil membuka {url} di {}.", browser.app_name))
+        Ok(format!("Opened {url} in {}.", browser.app_name))
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -338,7 +338,7 @@ end run"#,
         // ponytail: pada Windows/Linux buka URL di browser default OS tanpa CDP/extension
         let _ = (new_tab, explicit_browser, active_app);
         crate::actions::open_url(&url)?;
-        Ok(format!("Berhasil membuka {url} di browser default."))
+        Ok(format!("Opened {url} in the default browser."))
     }
 }
 
@@ -380,7 +380,7 @@ pub fn browser_read_page(
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (explicit_browser, active_app);
-        Err("Kontrol browser saat ini baru didukung di macOS.".to_string())
+        Err("Browser control is currently only supported on macOS.".to_string())
     }
 }
 
@@ -392,7 +392,7 @@ pub fn browser_run_js(
 ) -> Result<String, String> {
     let trimmed = js_code.trim();
     if trimmed.is_empty() {
-        return Err("Script JavaScript tidak boleh kosong.".to_string());
+        return Err("JavaScript script cannot be empty.".to_string());
     }
 
     #[cfg(target_os = "macos")]
@@ -402,7 +402,7 @@ pub fn browser_run_js(
         let out = execute_js_in_browser(browser, trimmed)?;
         if out.is_empty() {
             Ok(format!(
-                "JavaScript berhasil dijalankan di {}.",
+                "JavaScript ran successfully in {}.",
                 browser.app_name
             ))
         } else {
@@ -413,7 +413,7 @@ pub fn browser_run_js(
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (trimmed, explicit_browser, active_app);
-        Err("Kontrol browser saat ini baru didukung di macOS.".to_string())
+        Err("Browser control is currently only supported on macOS.".to_string())
     }
 }
 
@@ -490,7 +490,7 @@ end run"#,
 
         let out = run_osascript(&script, &[js_code])?;
         if out == "__NO_YT_TAB__" {
-            Err(format!("Tidak ada tab YouTube yang terbuka di {}.", browser.app_name))
+            Err(format!("No open YouTube tab in {}.", browser.app_name))
         } else {
             Ok(out)
         }
@@ -499,7 +499,7 @@ end run"#,
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (js_code, active_app);
-        Err("Kontrol tab YouTube saat ini baru didukung di macOS.".to_string())
+        Err("YouTube tab control is currently only supported on macOS.".to_string())
     }
 }
 
@@ -575,7 +575,7 @@ end run"#,
         // ponytail: buka URL YouTube langsung di browser default Windows/Linux tanpa CDP
         let _ = active_app;
         crate::actions::open_url(&url)?;
-        Ok("Membuka YouTube di browser default.".to_string())
+        Ok("Opening YouTube in the default browser.".to_string())
     }
 }
 
@@ -589,7 +589,7 @@ pub fn browser_play_youtube_search(
 ) -> Result<String, String> {
     let trimmed = query.trim();
     if trimmed.is_empty() {
-        return Err("Judul lagu/video tidak boleh kosong.".to_string());
+        return Err("Song/video title cannot be empty.".to_string());
     }
 
     let search_url = format!("https://www.youtube.com/results?search_query={encoded_query}");
@@ -619,7 +619,7 @@ pub fn browser_play_youtube_search(
                 Ok(res) if res.starts_with("CLICKED:") => {
                     let title = res.trim_start_matches("CLICKED:").trim();
                     if title.is_empty() {
-                        return Ok(format!("Memutar hasil pertama untuk \"{trimmed}\" di YouTube."));
+                        return Ok(format!("Playing the first result for \"{trimmed}\" on YouTube."));
                     }
                     return Ok(format!("Memutar \"{title}\" di YouTube."));
                 }
@@ -634,27 +634,27 @@ pub fn browser_play_youtube_search(
         }
 
         Ok(format!(
-            "Hasil pencarian \"{trimmed}\" sudah dibuka di YouTube, silakan pilih videonya."
+            "Search results for \"{trimmed}\" are open on YouTube; please pick a video."
         ))
     }
 
     #[cfg(not(target_os = "macos"))]
     {
-        Ok(format!("Membuka pencarian \"{trimmed}\" di YouTube."))
+        Ok(format!("Opening \"{trimmed}\" search on YouTube."))
     }
 }
 
 pub fn validate_http_url(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.chars().any(char::is_whitespace) {
-        return Err("URL tidak valid.".to_string());
+        return Err("Invalid URL.".to_string());
     }
     if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
         Ok(trimmed.to_string())
     } else if trimmed.contains('.') && !trimmed.contains("://") {
         Ok(format!("https://{trimmed}"))
     } else {
-        Err("Hanya URL http:// atau https:// yang diizinkan.".to_string())
+        Err("Only http:// or https:// URLs are allowed.".to_string())
     }
 }
 

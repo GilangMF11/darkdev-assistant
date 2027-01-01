@@ -291,15 +291,15 @@ fn normalized(config: FocusConfig) -> FocusConfig {
 
 pub fn validate_config(config: &FocusConfig) -> Result<(), String> {
     let start = parse_time(&config.silent_hours.start)
-        .ok_or_else(|| "Format jam mulai harus HH:MM.".to_string())?;
+        .ok_or_else(|| "Start time must be in HH:MM format.".to_string())?;
     let end = parse_time(&config.silent_hours.end)
-        .ok_or_else(|| "Format jam selesai harus HH:MM.".to_string())?;
+        .ok_or_else(|| "End time must be in HH:MM format.".to_string())?;
 
     if config.silent_hours.enabled && start == end {
-        return Err("Jam mulai dan selesai tidak boleh sama.".to_string());
+        return Err("Start and end times cannot be the same.".to_string());
     }
     if config.silent_hours.enabled && config.silent_hours.normalized_days().is_empty() {
-        return Err("Pilih minimal satu hari untuk Silent Hours.".to_string());
+        return Err("Select at least one day for Silent Hours.".to_string());
     }
     Ok(())
 }
