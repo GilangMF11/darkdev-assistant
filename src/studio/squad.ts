@@ -7,6 +7,7 @@ import {
   ChatStreamPayload,
   CommandCodeAuthStatus,
   CommandCodeModelInfo,
+  GenericCliAuthStatus,
   CopilotAuthStatus,
   EVENT_AI_CONFIG_CHANGED,
   EVENT_CHAT_STREAM,
@@ -74,6 +75,9 @@ const ROLE_AI_PROVIDERS: ReadonlyArray<{ value: string; label: string }> = [
   { value: "antigravity", label: "Antigravity" },
   { value: "copilot", label: "GitHub Copilot" },
   { value: "commandcode", label: "Command Code" },
+  { value: "claude_code", label: "Claude Code CLI" },
+  { value: "codex", label: "OpenAI Codex CLI" },
+  { value: "gemini_cli", label: "Gemini CLI" },
 ];
 
 const SQUAD_CUSTOM_MODEL_VALUE = "__custom__";
@@ -98,13 +102,17 @@ async function refreshSquadProviderMetadata(force = false): Promise<void> {
     renderRoleAiConfig();
   }
   try {
-    const [, copilotRes, ccAuthRes, agyModelsRes, ccModelsRes] = await Promise.allSettled([
-      ensureGlobalAiConfig(),
-      invoke<CopilotAuthStatus>("copilot_auth_status"),
-      invoke<CommandCodeAuthStatus>("commandcode_auth_status"),
-      invoke<AgyModelInfo[]>("agy_list_models"),
-      invoke<CommandCodeModelInfo[]>("commandcode_list_models"),
-    ]);
+    const [, copilotRes, ccAuthRes, agyModelsRes, ccModelsRes, claudeRes, codexRes, geminiCliRes] =
+      await Promise.allSettled([
+        ensureGlobalAiConfig(),
+        invoke<CopilotAuthStatus>("copilot_auth_status"),
+        invoke<CommandCodeAuthStatus>("commandcode_auth_status"),
+        invoke<AgyModelInfo[]>("agy_list_models"),
+        invoke<CommandCodeModelInfo[]>("commandcode_list_models"),
+        invoke<GenericCliAuthStatus>("cli_auth_status", { provider: "claude_code" }),
+        invoke<GenericCliAuthStatus>("cli_auth_status", { provider: "codex" }),
+        invoke<GenericCliAuthStatus>("cli_auth_status", { provider: "gemini_cli" }),
+      ]);
 
     const nextStatuses: ProviderRuntimeStatusMap = {};
 
@@ -129,6 +137,19 @@ async function refreshSquadProviderMetadata(force = false): Promise<void> {
     } else {
       nextStatuses.commandcode = { state: "missing", label: "Unavailable" };
     }
+
+    const mapGenericCli = (
+      res: PromiseSettledResult<GenericCliAuthStatus>
+    ): { state: "ready" | "needs_auth" | "missing"; label: string } => {
+      if (res.status !== "fulfilled") return { state: "missing", label: "Unavailable" };
+      const s = res.value;
+      if (s.installed && s.authenticated) return { state: "ready", label: "Logged in" };
+      if (s.installed) return { state: "needs_auth", label: "Not logged in" };
+      return { state: "missing", label: "CLI missing" };
+    };
+    nextStatuses.claude_code = mapGenericCli(claudeRes);
+    nextStatuses.codex = mapGenericCli(codexRes);
+    nextStatuses.gemini_cli = mapGenericCli(geminiCliRes);
 
     const nextModels: Partial<Record<string, ProviderModelOption[]>> = { ...dynamicProviderModels };
     if (agyModelsRes.status === "fulfilled") {
@@ -907,8 +928,8 @@ function renderEmptyThread(hasSession: boolean): void {
   if (!threadEl) return;
   activeStreamBubble = null;
   threadEl.innerHTML = hasSession
-    ? `<div data-squad-empty="1" class="rounded-lg border border-slate-800 bg-slate-900/50 px-3 py-2 text-xs text-slate-400">Belum ada percakapan. Pilih peran atau ketik <span class="font-mono text-slate-200">@reviewer</span> untuk bertanya; hasil tersimpan ke <span class="font-mono text-slate-200">decisions.md</span>.</div>`
-    : `<div data-squad-empty="1" class="rounded-lg border border-slate-800 bg-slate-900/50 px-3 py-2 text-xs text-slate-400">Pilih atau buat sesi Senior Squad untuk memulai diskusi lintas peran.</div>`;
+    ? `<div data-squad-empty="1" class="rounded-lg border border-white/[0.08] bg-[#141415] px-3 py-2 text-xs text-[#85858b]">No conversation yet. Pick a role or type <span class="font-mono text-[#ededed]">@reviewer</span> to ask; notes are saved to <span class="font-mono text-[#ededed]">decisions.md</span>.</div>`
+    : `<div data-squad-empty="1" class="rounded-lg border border-white/[0.08] bg-[#141415] px-3 py-2 text-xs text-[#85858b]">Select or create a Senior Squad session to start cross-role discussion.</div>`;
 }
 
 function appendUserBubble(role: SquadRole, question: string, timeLabel = formatShortTime()): void {
@@ -916,13 +937,13 @@ function appendUserBubble(role: SquadRole, question: string, timeLabel = formatS
   if (!threadEl) return;
   clearThreadEmptyPlaceholder(threadEl);
   const wrap = document.createElement("div");
-  wrap.className = "self-end max-w-[88%] rounded-lg border border-slate-700 bg-slate-800/90 px-3 py-2";
+  wrap.className = "self-end max-w-[88%] rounded-lg border border-white/[0.08] bg-[#19191b] px-3 py-2";
   wrap.innerHTML = `
-    <div class="mb-1 flex items-center justify-between gap-3 font-mono text-[11px] text-slate-400">
-      <span>Ke @${escapeHtml(role)}</span>
+    <div class="mb-1 flex items-center justify-between gap-3 font-mono text-[11px] text-[#85858b]">
+      <span>To @${escapeHtml(role)}</span>
       <span>${escapeHtml(timeLabel)}</span>
     </div>
-    <p class="whitespace-pre-wrap break-words text-xs leading-5 text-slate-100">${escapeHtml(question)}</p>
+    <p class="whitespace-pre-wrap break-words text-xs leading-5 text-[#ededed]">${escapeHtml(question)}</p>
   `;
   threadEl.appendChild(wrap);
   threadEl.scrollTop = threadEl.scrollHeight;
@@ -937,21 +958,21 @@ function createRoleBubble(
 ): { el: HTMLElement; bodyEl: HTMLElement; statusEl: HTMLElement } {
   const threadEl = document.getElementById("squad-stream-body");
   const wrap = document.createElement("div");
-  wrap.className = `self-start w-full rounded-lg border border-slate-800 bg-slate-900/90 px-3 py-2 ${
-    streaming ? "border-l-2 border-l-[var(--studio-primary)]" : ""
+  wrap.className = `self-start w-full rounded-lg border border-white/[0.08] bg-[#141415] px-3 py-2 ${
+    streaming ? "border-l-2 border-l-[var(--studio-primary-border)]" : ""
   }`;
 
   const header = document.createElement("div");
   header.className = "mb-1.5 flex items-center justify-between gap-2";
   header.innerHTML = `
     <div class="flex items-center gap-2">
-      <span class="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[11px] font-medium text-slate-200">@${escapeHtml(role)}</span>
-      <span class="text-[11px] text-slate-400">${escapeHtml(sourceLabel)}</span>
+      <span class="rounded-md border border-white/[0.08] bg-[#0f0f10] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[#ededed]">@${escapeHtml(role)}</span>
+      <span class="text-[11px] text-[#85858b]">${escapeHtml(sourceLabel)}</span>
     </div>
   `;
 
   const statusEl = document.createElement("span");
-  statusEl.className = `font-mono text-[11px] ${streaming ? "inline-flex items-center gap-1.5 text-slate-300" : "text-slate-400"}`;
+  statusEl.className = `font-mono text-[11px] ${streaming ? "inline-flex items-center gap-1.5 text-[#ededed]" : "text-[#85858b]"}`;
   if (streaming) {
     statusEl.innerHTML = `${LOADING_SPINNER_HTML}<span>Writing...</span>`;
   } else {
@@ -960,10 +981,10 @@ function createRoleBubble(
   header.appendChild(statusEl);
 
   const bodyEl = document.createElement("div");
-  bodyEl.className = "break-words text-xs leading-5 text-slate-100 [&_pre]:overflow-x-auto";
+  bodyEl.className = "break-words text-xs leading-5 text-[#ededed] [&_pre]:overflow-x-auto";
   bodyEl.innerHTML = initialMarkdown
     ? renderMarkdownToHtml(initialMarkdown)
-    : '<span class="text-slate-400">Waiting for response...</span>';
+    : '<span class="text-[#85858b]">Waiting for response...</span>';
 
   wrap.appendChild(header);
   wrap.appendChild(bodyEl);
@@ -1015,24 +1036,24 @@ function appendHandoffCard(
 
   if (direction === "forward") {
     card.className =
-      "w-full rounded-lg border border-slate-800 border-l-2 border-l-[var(--studio-primary-border)] bg-slate-900/80 px-3 py-2 text-xs text-slate-200";
+      "w-full rounded-lg border border-white/[0.08] border-l-2 border-l-[var(--studio-primary-border)] bg-[#141415] px-3 py-2 text-xs text-[#ededed]";
     card.innerHTML = `
       <div class="mb-1 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
-        <span class="font-semibold text-slate-100">HANDOFF MAJU · @${escapeHtml(fromRole)} → @${escapeHtml(toRole)}</span>
+        <span class="font-medium text-[#ededed]">FORWARD HANDOFF · @${escapeHtml(fromRole)} → @${escapeHtml(toRole)}</span>
       </div>
-      <p class="leading-5 text-slate-300">${escapeHtml(reason)}</p>
+      <p class="leading-5 text-[#a1a1a6]">${escapeHtml(reason)}</p>
     `;
   } else {
     card.className =
-      "w-full rounded-lg border border-amber-500/35 bg-amber-950/25 px-3 py-2 text-xs text-amber-100";
+      "w-full rounded-lg border border-[#e5a93c]/35 bg-[#19191b] px-3 py-2 text-xs text-[#e5a93c]";
     card.innerHTML = `
       <div class="mb-1 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
-        <span class="font-semibold text-amber-200">LOOP REVISI · @${escapeHtml(fromRole)} → @${escapeHtml(toRole)}</span>
-        <span class="rounded border border-amber-500/40 bg-slate-950/80 px-1.5 py-0.5 text-amber-200">Loop ${loopCount}/${maxLoops}</span>
+        <span class="font-medium text-[#e5a93c]">REVISION LOOP · @${escapeHtml(fromRole)} → @${escapeHtml(toRole)}</span>
+        <span class="rounded-md border border-[#e5a93c]/35 bg-[#141415] px-1.5 py-0.5 text-[#e5a93c]">Loop ${loopCount}/${maxLoops}</span>
       </div>
-      <p class="leading-5 text-amber-100/90">${escapeHtml(reason)}</p>
+      <p class="leading-5 text-[#ededed]">${escapeHtml(reason)}</p>
       <div class="mt-2">
-        <button type="button" data-open-issues class="font-mono text-[11px] text-slate-200 underline hover:text-white">Buka Issues</button>
+        <button type="button" data-open-issues class="font-mono text-[11px] text-[#ededed] underline hover:text-white">Open Issues</button>
       </div>
     `;
     card.querySelector("[data-open-issues]")?.addEventListener("click", () => {
@@ -1329,7 +1350,7 @@ function renderSessionSelector(): void {
   if (sessions.length === 0) {
     const opt = document.createElement("option");
     opt.value = "";
-    opt.textContent = "Belum ada sesi Squad...";
+    opt.textContent = "No Squad sessions yet...";
     sel.appendChild(opt);
     return;
   }
@@ -1679,8 +1700,8 @@ function renderCanvasView(forceReloadIframe = false): void {
     lastRenderedLoopbackUrl = null;
     stateEl.innerHTML = `
       <div class="max-w-sm space-y-1 text-center">
-        <p class="text-xs font-semibold text-slate-100">Belum ada sesi Squad aktif</p>
-        <p class="text-xs text-slate-400">Buat atau pilih sesi Senior Squad untuk melihat pratinjau desain di Canvas.</p>
+        <p class="text-xs font-medium text-[#ededed]">No active Squad session</p>
+        <p class="text-xs text-[#85858b]">Create or select a Senior Squad session to preview designs in Canvas.</p>
       </div>`;
     return;
   }
@@ -1691,10 +1712,10 @@ function renderCanvasView(forceReloadIframe = false): void {
     loopbackShellEl?.classList.add("hidden");
     stateEl.classList.remove("hidden");
     stateEl.innerHTML = `
-      <div class="w-full max-w-md space-y-3 rounded-lg border border-slate-800 bg-slate-900/50 p-4">
-        <div class="h-3 w-40 rounded bg-slate-800"></div>
-        <div class="h-24 w-full rounded border border-slate-800 bg-slate-950"></div>
-        <p class="font-mono text-[11px] text-slate-400">Menyusun spesifikasi dan prototipe UI/UX...</p>
+      <div class="w-full max-w-md space-y-3 rounded-lg border border-white/[0.08] bg-[#141415] p-4">
+        <div class="h-3 w-40 rounded bg-[#232325]"></div>
+        <div class="h-24 w-full rounded border border-white/[0.08] bg-[#0f0f10]"></div>
+        <p class="font-mono text-[11px] text-[#85858b]">Generating UI/UX specification and prototype...</p>
       </div>`;
     return;
   }
@@ -1711,20 +1732,20 @@ function renderCanvasView(forceReloadIframe = false): void {
     lastRenderedLoopbackUrl = null;
     if (uiStage?.status === "skipped") {
       stateEl.innerHTML = `
-        <div class="max-w-sm space-y-1 rounded-lg border border-slate-800 bg-slate-900/40 p-5 text-center">
-          <p class="text-xs font-semibold text-slate-100">Tahap UI/UX dilewati pada sesi ini</p>
-          <p class="text-xs text-slate-400">Preset sesi ini tidak menyertakan tahap desain antarmuka.</p>
+        <div class="max-w-sm space-y-1 rounded-lg border border-white/[0.08] bg-[#141415] p-5 text-center">
+          <p class="text-xs font-medium text-[#ededed]">UI/UX stage skipped for this session</p>
+          <p class="text-xs text-[#85858b]">This session preset does not include the UI/UX design stage.</p>
         </div>`;
       return;
     }
     stateEl.innerHTML = `
-      <div class="max-w-sm space-y-3 rounded-lg border border-slate-800 bg-slate-900/50 p-5 text-center">
+      <div class="max-w-sm space-y-3 rounded-lg border border-white/[0.08] bg-[#141415] p-5 text-center">
         <div class="space-y-1">
-          <p class="text-xs font-semibold text-slate-100">Pratinjau desain belum tersedia</p>
-          <p class="text-xs text-slate-400">Jalankan tahap 2. UI/UX untuk menghasilkan <span class="font-mono text-slate-200">02_design_spec.md</span> dan prototipe <span class="font-mono text-slate-200">02_design_preview.html</span> (serta <span class="font-mono text-slate-200">02_design.figcraft</span> bila FigCraft tersedia).</p>
+          <p class="text-xs font-medium text-[#ededed]">Design preview not available yet</p>
+          <p class="text-xs text-[#85858b]">Run stage 2. UI/UX to generate <span class="font-mono text-[#ededed]">02_design_spec.md</span> and <span class="font-mono text-[#ededed]">02_design_preview.html</span> (plus <span class="font-mono text-[#ededed]">02_design.figcraft</span> when FigCraft is available).</p>
         </div>
-        <button type="button" data-canvas-run-uiux class="btn-primary h-7 rounded px-3 text-[11px] font-medium" ${isRunningStage ? "disabled" : ""}>
-          Jalankan 2. UI/UX
+        <button type="button" data-canvas-run-uiux class="btn-primary h-7 rounded-lg px-3 text-[11px] font-medium" ${isRunningStage ? "disabled" : ""}>
+          Run 2. UI/UX
         </button>
       </div>`;
     stateEl.querySelector("[data-canvas-run-uiux]")?.addEventListener("click", () => {

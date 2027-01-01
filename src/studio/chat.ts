@@ -12,6 +12,7 @@ import {
   CommandCodeAuthStatus,
   CommandCodeModelInfo,
   CopilotAuthStatus,
+  GenericCliAuthStatus,
   EVENT_ACTIVITY_CHANGED,
   EVENT_AGENT_APPROVAL,
   EVENT_AGENT_APPROVAL_RESOLVED,
@@ -23,6 +24,7 @@ import {
 import { reloadOpenTabsFromDisk } from "./editor";
 import { dismissActiveModal, openApprovalModal, openConfirmModal, openPromptModal } from "./modals";
 import { escapeHtml, showToast, studioState } from "./state";
+import { openTerminalAndRunCommand } from "./terminal";
 import { applyWorkspaceSwitch, refreshWorkspace } from "./workspace";
 
 interface SlashPromptTemplate {
@@ -445,6 +447,66 @@ function syncCommandCodeAuthBarVisibility(provider: string): void {
   bar.classList.toggle("flex", show);
   if (show) {
     void refreshCommandCodeAuthStatus(false);
+  }
+  syncGenericCliAuthBarVisibility(provider);
+}
+
+let activeGenericCliStatus: GenericCliAuthStatus | null = null;
+
+function isGenericDevCli(provider: string): boolean {
+  return provider === "claude_code" || provider === "codex" || provider === "gemini_cli";
+}
+
+async function refreshGenericCliAuthStatus(provider: string, showResultToast = false): Promise<void> {
+  const badge = document.getElementById("generic-cli-auth-badge");
+  const detail = document.getElementById("generic-cli-auth-detail");
+  const loginBtn = document.getElementById("generic-cli-login-btn") as HTMLButtonElement | null;
+  if (!badge || !detail) return;
+
+  badge.textContent = "Checking...";
+  badge.className =
+    "shrink-0 rounded-md border border-white/[0.08] bg-[#141415] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#a1a1a6]";
+  try {
+    const status = await invoke<GenericCliAuthStatus>("cli_auth_status", { provider });
+    activeGenericCliStatus = status;
+    if (status.installed && status.authenticated) {
+      badge.textContent = "Logged in";
+      badge.className =
+        "shrink-0 rounded-md border border-[#4cc38a]/35 bg-[#4cc38a]/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#7ad9ab]";
+    } else if (status.installed) {
+      badge.textContent = "Not logged in";
+      badge.className =
+        "shrink-0 rounded-md border border-[#e5a93c]/35 bg-[#e5a93c]/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#e5a93c]";
+    } else {
+      badge.textContent = "CLI missing";
+      badge.className =
+        "shrink-0 rounded-md border border-[#e5484d]/35 bg-[#e5484d]/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#f2a2a5]";
+    }
+    detail.textContent = status.detail;
+    if (loginBtn) {
+      loginBtn.disabled = !status.installed;
+      loginBtn.title = status.installed
+        ? `Run \`${status.loginCommand}\` in Studio Terminal`
+        : "Install the CLI binary first";
+    }
+    if (showResultToast) {
+      showToast(status.detail, !status.installed || !status.authenticated);
+    }
+  } catch (err) {
+    activeGenericCliStatus = null;
+    badge.textContent = "Error";
+    detail.textContent = String(err);
+  }
+}
+
+function syncGenericCliAuthBarVisibility(provider: string): void {
+  const bar = document.getElementById("generic-cli-auth-bar");
+  if (!bar) return;
+  const show = isGenericDevCli(provider);
+  bar.classList.toggle("hidden", !show);
+  bar.classList.toggle("flex", show);
+  if (show) {
+    void refreshGenericCliAuthStatus(provider, false);
   }
 }
 
@@ -912,6 +974,27 @@ export async function setupChatEvents(): Promise<void> {
       event.preventDefault();
       void saveInlineCommandCodeToken();
     }
+  });
+
+  document.getElementById("generic-cli-check-btn")?.addEventListener("click", () => {
+    const provider = (document.getElementById("llm-provider-select") as HTMLSelectElement | null)?.value || "";
+    if (isGenericDevCli(provider)) {
+      void refreshGenericCliAuthStatus(provider, true);
+    }
+  });
+
+  document.getElementById("generic-cli-login-btn")?.addEventListener("click", () => {
+    const provider = (document.getElementById("llm-provider-select") as HTMLSelectElement | null)?.value || "";
+    if (!isGenericDevCli(provider)) return;
+    const cmd =
+      activeGenericCliStatus?.loginCommand ||
+      (provider === "claude_code"
+        ? "claude auth login"
+        : provider === "codex"
+          ? "codex login"
+          : "gemini");
+    void openTerminalAndRunCommand(cmd);
+    showToast(`Opened \`${cmd}\` in Studio Terminal. Click Check Auth once login finishes.`);
   });
 
   document.getElementById("copilot-check-auth-btn")?.addEventListener("click", () => {

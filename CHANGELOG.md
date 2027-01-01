@@ -6,6 +6,20 @@ Format mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id-ID/1.1
 
 ---
 
+## [0.1.9] - 2027-01-01
+
+### Ditambahkan
+- **3 Developer Coding CLI Populer: Claude Code (`claude`), OpenAI Codex (`codex`), & Gemini CLI (`gemini`)** (`src-tauri/src/ai.rs`, `src-tauri/src/agent.rs`, `src-tauri/src/squad.rs`, `src-tauri/src/lib.rs`, `src/studio.html`, `src/studio/chat.ts`, `src/studio/squad.ts`, `src/studio/squadChatHelpers.ts`):
+  - Auto-deteksi binary di `PATH` dan lokasi instalasi umum (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `~/.npm-global/bin`, `~/.volta/bin`).
+  - Bar autentikasi terpadu (`cli_auth_status`) dengan status live (`Logged in` / `Not logged in` / `CLI missing`) dan tombol **Login in Terminal** yang langsung menjalankan `claude auth login`, `codex login`, atau `gemini` di **Embedded PTY Terminal** (tanpa error izin OS/AppleScript).
+  - Dukungan penuh untuk AI Chat, Agent Mode (Human-in-the-Loop approval + streaming), serta **Senior Squad** (semua 6 peran, MCP support, preset model, dan Provider Status Strip).
+
+### Diperbaiki
+- **Sinkronisasi Tema & Bahasa Inggris pada Panel Workspace Squad** (`src/studio.html`, `src/studio/squad.ts`):
+  - Menyelaraskan seluruh area Canvas Squad, drawer Anti-Slop, banner, serta panel kanan **Squad Discussion & Activity** (header, bubble chat, handoff card, empty states) dari warna `slate-*` hardcoded ke palet tema dinamis Studio (`#0f0f10` / `#141415` / `#19191b`) dan bahasa Inggris standar (`unslop`).
+
+---
+
 ## [0.1.8] - 2027-01-01
 
 ### Ditambahkan

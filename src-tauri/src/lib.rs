@@ -2453,6 +2453,13 @@ fn copilot_start_login() -> Result<String, String> {
 }
 
 #[tauri::command]
+async fn cli_auth_status(provider: String) -> Result<ai::GenericCliAuthStatus, String> {
+    let parsed = ai::LlmProvider::parse_strict(&provider)
+        .ok_or_else(|| format!("Unknown CLI provider '{provider}'."))?;
+    Ok(ai::check_generic_cli_auth_status(parsed).await)
+}
+
+#[tauri::command]
 async fn commandcode_auth_status() -> Result<ai::CommandCodeAuthStatus, String> {
     Ok(ai::check_commandcode_auth_status().await)
 }
@@ -3525,6 +3532,7 @@ pub fn run() {
             commandcode_auth_status,
             commandcode_start_login,
             commandcode_list_models,
+            cli_auth_status,
             set_auto_check_updates,
             open_updater_modal,
             updater_get_status,

@@ -289,7 +289,7 @@ fn resolve_role_ai(board: &SquadBoard, role: SquadRole) -> Result<ResolvedRoleAi
         Some(raw) if !raw.trim().is_empty() => Some(LlmProvider::parse_strict(raw).ok_or_else(
             || {
                 format!(
-                    "Provider tidak dikenal pada @{}: '{}'. Pilih salah satu: gemini, openai, anthropic, ollama, antigravity, copilot, commandcode.",
+                    "Provider tidak dikenal pada @{}: '{}'. Pilih salah satu: gemini, openai, anthropic, ollama, antigravity, copilot, commandcode, claude_code, codex, gemini_cli.",
                     role.as_str(),
                     raw.trim()
                 )
@@ -371,7 +371,7 @@ fn validate_role_ai(
             Some(raw) if !raw.trim().is_empty() => {
                 let parsed = LlmProvider::parse_strict(raw).ok_or_else(|| {
                     format!(
-                        "Provider tidak dikenal: {}. Pilih salah satu: gemini, openai, anthropic, ollama, antigravity, copilot, commandcode.",
+                        "Provider tidak dikenal: {}. Pilih salah satu: gemini, openai, anthropic, ollama, antigravity, copilot, commandcode, claude_code, codex, gemini_cli.",
                         raw.trim()
                     )
                 })?;
@@ -1355,7 +1355,12 @@ const MAX_PREVIEW_HTML_BYTES: usize = 512 * 1024;
 pub fn provider_supports_mcp(provider: LlmProvider) -> bool {
     matches!(
         provider,
-        LlmProvider::Antigravity | LlmProvider::Copilot | LlmProvider::CommandCode
+        LlmProvider::Antigravity
+            | LlmProvider::Copilot
+            | LlmProvider::CommandCode
+            | LlmProvider::ClaudeCode
+            | LlmProvider::Codex
+            | LlmProvider::GeminiCli
     )
 }
 

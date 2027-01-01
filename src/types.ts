@@ -388,6 +388,16 @@ export interface CommandCodeAuthStatus {
   detail: string;
 }
 
+export interface GenericCliAuthStatus {
+  provider: string;
+  installed: boolean;
+  authenticated: boolean;
+  binaryPath: string;
+  version?: string | null;
+  loginCommand: string;
+  detail: string;
+}
+
 export type SquadRole = "pm" | "ui_ux" | "architect" | "engineer" | "reviewer" | "qa";
 
 export type StageStatus =

@@ -10,6 +10,9 @@ pub enum LlmProvider {
     Antigravity,
     Copilot,
     CommandCode,
+    ClaudeCode,
+    Codex,
+    GeminiCli,
 }
 
 impl LlmProvider {
@@ -36,6 +39,9 @@ impl LlmProvider {
             "antigravity" | "agy" => Some(Self::Antigravity),
             "copilot" | "github-copilot" | "gh-copilot" => Some(Self::Copilot),
             "commandcode" | "command-code" | "cmdc" => Some(Self::CommandCode),
+            "claude_code" | "claude-code" | "claudecode" => Some(Self::ClaudeCode),
+            "codex" | "openai-codex" | "codex-cli" => Some(Self::Codex),
+            "gemini_cli" | "gemini-cli" | "geminicli" => Some(Self::GeminiCli),
             _ => None,
         }
     }
@@ -49,6 +55,9 @@ impl LlmProvider {
             Self::Antigravity => "antigravity",
             Self::Copilot => "copilot",
             Self::CommandCode => "commandcode",
+            Self::ClaudeCode => "claude_code",
+            Self::Codex => "codex",
+            Self::GeminiCli => "gemini_cli",
         }
     }
 }
@@ -254,6 +263,9 @@ pub async fn ask_llm(
         LlmProvider::CommandCode => {
             ask_commandcode(prompt, history, &system_text).await
         }
+        LlmProvider::ClaudeCode | LlmProvider::Codex | LlmProvider::GeminiCli => {
+            ask_generic_cli(provider, prompt, history, &system_text, None).await
+        }
     }
 }
 
@@ -383,6 +395,19 @@ where
                 history,
                 &system_text,
                 model_override,
+                cancel,
+                &mut on_chunk,
+            )
+            .await
+        }
+        LlmProvider::ClaudeCode | LlmProvider::Codex | LlmProvider::GeminiCli => {
+            stream_generic_cli(
+                provider,
+                prompt,
+                history,
+                &system_text,
+                model_override,
+                false,
                 cancel,
                 &mut on_chunk,
             )
@@ -889,7 +914,12 @@ pub fn extract_stream_delta(provider: LlmProvider, raw_line: &str) -> Option<Str
             }
         }
         LlmProvider::Ollama => val.pointer("/message/content").and_then(|v| v.as_str()),
-        LlmProvider::Antigravity | LlmProvider::Copilot | LlmProvider::CommandCode => None,
+        LlmProvider::Antigravity
+        | LlmProvider::Copilot
+        | LlmProvider::CommandCode
+        | LlmProvider::ClaudeCode
+        | LlmProvider::Codex
+        | LlmProvider::GeminiCli => None,
     };
 
     delta.filter(|s| !s.is_empty()).map(String::from)
@@ -2994,6 +3024,469 @@ where
     }
 }
 
+// =============================================================================
+// Developer Coding CLIs: Claude Code (`claude`), OpenAI Codex (`codex`), Gemini CLI (`gemini`)
+// ponytail: single shared runner + auth detector for all 3 standard developer CLIs
+// =============================================================================
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GenericCliAuthStatus {
+    pub provider: String,
+    pub installed: bool,
+    pub authenticated: bool,
+    pub binary_path: String,
+    pub version: Option<String>,
+    pub login_command: String,
+    pub detail: String,
+}
+
+pub fn generic_cli_display_name(provider: LlmProvider) -> &'static str {
+    match provider {
+        LlmProvider::ClaudeCode => "Claude Code CLI",
+        LlmProvider::Codex => "OpenAI Codex CLI",
+        LlmProvider::GeminiCli => "Gemini CLI",
+        _ => provider.as_str(),
+    }
+}
+
+pub fn generic_cli_login_command(provider: LlmProvider) -> &'static str {
+    match provider {
+        LlmProvider::ClaudeCode => "claude auth login",
+        LlmProvider::Codex => "codex login",
+        LlmProvider::GeminiCli => "gemini",
+        _ => "",
+    }
+}
+
+pub fn resolve_generic_cli_binary(provider: LlmProvider) -> String {
+    let (env_var, bin_name) = match provider {
+        LlmProvider::ClaudeCode => ("DARKDEV_CLAUDE_BIN", "claude"),
+        LlmProvider::Codex => ("DARKDEV_CODEX_BIN", "codex"),
+        LlmProvider::GeminiCli => ("DARKDEV_GEMINI_CLI_BIN", "gemini"),
+        _ => return String::new(),
+    };
+
+    if let Ok(custom) = std::env::var(env_var) {
+        let trimmed = custom.trim();
+        if !trimmed.is_empty() {
+            return crate::platform::expand_tilde_path(trimmed);
+        }
+    }
+
+    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        let home_path = std::path::PathBuf::from(home);
+        candidates.push(home_path.join(".local/bin").join(bin_name));
+        candidates.push(home_path.join(".npm-global/bin").join(bin_name));
+        candidates.push(home_path.join(".volta/bin").join(bin_name));
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        candidates.push(std::path::PathBuf::from("/opt/homebrew/bin").join(bin_name));
+        candidates.push(std::path::PathBuf::from("/usr/local/bin").join(bin_name));
+    }
+    for cand in candidates {
+        if cand.is_file() {
+            return cand.to_string_lossy().to_string();
+        }
+    }
+    bin_name.to_string()
+}
+
+pub fn build_generic_cli_args(
+    provider: LlmProvider,
+    prompt: &str,
+    model: Option<&str>,
+    allow_agent_tools: bool,
+) -> Vec<String> {
+    let safe_model = model
+        .map(str::trim)
+        .filter(|m| !m.is_empty() && is_safe_model_id(m));
+
+    match provider {
+        LlmProvider::ClaudeCode => {
+            let mut args = vec![
+                "-p".to_string(),
+                prompt.to_string(),
+                "--output-format".to_string(),
+                "text".to_string(),
+            ];
+            if let Some(m) = safe_model {
+                args.push("--model".to_string());
+                args.push(m.to_string());
+            }
+            if allow_agent_tools {
+                args.push("--permission-mode".to_string());
+                args.push("bypassPermissions".to_string());
+            }
+            args
+        }
+        LlmProvider::Codex => {
+            let mut args = vec!["exec".to_string()];
+            if allow_agent_tools {
+                args.push("--full-auto".to_string());
+            }
+            if let Some(m) = safe_model {
+                args.push("--model".to_string());
+                args.push(m.to_string());
+            }
+            args.push(prompt.to_string());
+            args
+        }
+        LlmProvider::GeminiCli => {
+            let mut args = vec!["-p".to_string(), prompt.to_string()];
+            if let Some(m) = safe_model {
+                args.push("--model".to_string());
+                args.push(m.to_string());
+            }
+            if allow_agent_tools {
+                args.push("--yolo".to_string());
+            }
+            args
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn has_non_empty_file(rel_parts: &[&str]) -> bool {
+    let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) else {
+        return false;
+    };
+    let mut path = std::path::PathBuf::from(home);
+    for p in rel_parts {
+        path.push(p);
+    }
+    std::fs::metadata(&path)
+        .map(|m| m.is_file() && m.len() > 2)
+        .unwrap_or(false)
+}
+
+pub async fn check_generic_cli_auth_status(provider: LlmProvider) -> GenericCliAuthStatus {
+    let bin = resolve_generic_cli_binary(provider);
+    let login_cmd = generic_cli_login_command(provider).to_string();
+    let display = generic_cli_display_name(provider);
+
+    let bin_for_ver = bin.clone();
+    let ver_output = tokio::task::spawn_blocking(move || {
+        let mut cmd = std::process::Command::new(&bin_for_ver);
+        cmd.arg("--version");
+        crate::platform::hide_console_window(&mut cmd).output()
+    })
+    .await;
+
+    let version = match ver_output {
+        Ok(Ok(out)) if out.status.success() => {
+            let line = String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            Some(if line.is_empty() { "installed".to_string() } else { line })
+        }
+        _ => {
+            return GenericCliAuthStatus {
+                provider: provider.as_str().to_string(),
+                installed: false,
+                authenticated: false,
+                binary_path: bin,
+                version: None,
+                login_command: login_cmd,
+                detail: format!("{display} not found in PATH."),
+            };
+        }
+    };
+
+    let (authenticated, source_hint) = match provider {
+        LlmProvider::ClaudeCode => {
+            if std::env::var("ANTHROPIC_API_KEY")
+                .map(|v| !v.trim().is_empty())
+                .unwrap_or(false)
+            {
+                (true, "ANTHROPIC_API_KEY")
+            } else if has_non_empty_file(&[".claude", ".credentials.json"])
+                || has_non_empty_file(&[".claude.json"])
+            {
+                (true, "~/.claude")
+            } else {
+                let bin_chk = bin.clone();
+                let ok = tokio::task::spawn_blocking(move || {
+                    let mut cmd = std::process::Command::new(&bin_chk);
+                    cmd.args(["auth", "status"]);
+                    crate::platform::hide_console_window(&mut cmd)
+                        .output()
+                        .map(|o| o.status.success())
+                        .unwrap_or(false)
+                })
+                .await
+                .unwrap_or(false);
+                (ok, "claude auth")
+            }
+        }
+        LlmProvider::Codex => {
+            if std::env::var("OPENAI_API_KEY")
+                .map(|v| !v.trim().is_empty())
+                .unwrap_or(false)
+            {
+                (true, "OPENAI_API_KEY")
+            } else if has_non_empty_file(&[".codex", "auth.json"]) {
+                (true, "~/.codex/auth.json")
+            } else {
+                let bin_chk = bin.clone();
+                let ok = tokio::task::spawn_blocking(move || {
+                    let mut cmd = std::process::Command::new(&bin_chk);
+                    cmd.args(["login", "status"]);
+                    crate::platform::hide_console_window(&mut cmd)
+                        .output()
+                        .map(|o| o.status.success())
+                        .unwrap_or(false)
+                })
+                .await
+                .unwrap_or(false);
+                (ok, "codex login")
+            }
+        }
+        LlmProvider::GeminiCli => {
+            if std::env::var("GEMINI_API_KEY")
+                .or_else(|_| std::env::var("GOOGLE_API_KEY"))
+                .map(|v| !v.trim().is_empty())
+                .unwrap_or(false)
+            {
+                (true, "GEMINI_API_KEY")
+            } else if has_non_empty_file(&[".gemini", "oauth_creds.json"])
+                || has_non_empty_file(&[".gemini", "google_accounts.json"])
+            {
+                (true, "~/.gemini OAuth")
+            } else {
+                (false, "")
+            }
+        }
+        _ => (false, ""),
+    };
+
+    let detail = if authenticated {
+        format!(
+            "{} · Logged in ({source_hint})",
+            version.as_deref().unwrap_or("installed")
+        )
+    } else {
+        format!(
+            "{} · Not logged in — click Login in Terminal (`{login_cmd}`)",
+            version.as_deref().unwrap_or("installed")
+        )
+    };
+
+    GenericCliAuthStatus {
+        provider: provider.as_str().to_string(),
+        installed: true,
+        authenticated,
+        binary_path: bin,
+        version,
+        login_command: login_cmd,
+        detail,
+    }
+}
+
+pub async fn stream_generic_cli<F>(
+    provider: LlmProvider,
+    prompt: &str,
+    history: &[ChatTurn],
+    system_text: &str,
+    model_override: Option<&str>,
+    allow_agent_tools: bool,
+    cancel: Option<std::sync::Arc<StreamCancelHandle>>,
+    on_chunk: &mut F,
+) -> Result<String, String>
+where
+    F: FnMut(&str),
+{
+    let bin = resolve_generic_cli_binary(provider);
+    let display = generic_cli_display_name(provider);
+    let login_cmd = generic_cli_login_command(provider);
+
+    let full_prompt = build_cli_prompt(prompt, history, system_text);
+    let model = model_override
+        .map(str::trim)
+        .filter(|m| !m.is_empty() && is_safe_model_id(m))
+        .map(|s| s.to_string())
+        .or_else(|| {
+            std::env::var("DARKDEV_LLM_MODEL")
+                .ok()
+                .map(|m| m.trim().to_string())
+                .filter(|m| !m.is_empty() && is_safe_model_id(m))
+        });
+    let args = build_generic_cli_args(provider, &full_prompt, model.as_deref(), allow_agent_tools);
+    let workspace_dir = crate::platform::default_workspace_root();
+
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Result<String, String>>();
+    let child_pid: std::sync::Arc<std::sync::Mutex<Option<u32>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(None));
+    let worker_pid = child_pid.clone();
+
+    if let Some(ref handle) = cancel {
+        let cancel_pid = child_pid.clone();
+        let cancel_clone = handle.clone();
+        tokio::spawn(async move {
+            cancel_clone.cancelled().await;
+            if let Ok(mut guard) = cancel_pid.lock() {
+                if let Some(pid) = guard.take() {
+                    terminate_process_pid(pid);
+                }
+            }
+        });
+    }
+
+    std::thread::spawn(move || {
+        use std::io::{BufRead, BufReader};
+        let mut cmd = std::process::Command::new(&bin);
+        cmd.args(&args)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        if !workspace_dir.is_empty() && std::path::Path::new(&workspace_dir).is_dir() {
+            cmd.current_dir(&workspace_dir);
+        }
+        let mut child = match crate::platform::hide_console_window(&mut cmd).spawn() {
+            Ok(c) => c,
+            Err(err) => {
+                let _ = tx.send(Err(format!(
+                    "Failed to launch {display} ('{bin}'): {err}. Make sure it is installed and run `{login_cmd}`."
+                )));
+                return;
+            }
+        };
+
+        if let Ok(mut guard) = worker_pid.lock() {
+            *guard = Some(child.id());
+        }
+
+        let stderr_handle = child.stderr.take().map(|stderr| {
+            std::thread::spawn(move || {
+                let mut buf = String::new();
+                let mut reader = BufReader::new(stderr);
+                let _ = std::io::Read::read_to_string(&mut reader, &mut buf);
+                buf
+            })
+        });
+
+        if let Some(stdout) = child.stdout.take() {
+            let reader = BufReader::new(stdout);
+            for line_res in reader.lines() {
+                if let Ok(line) = line_res {
+                    let clean = strip_ansi_str(&line);
+                    let _ = tx.send(Ok(format!("{clean}\n")));
+                }
+            }
+        }
+
+        let status = child.wait();
+        if let Ok(mut guard) = worker_pid.lock() {
+            *guard = None;
+        }
+        let stderr_text = stderr_handle
+            .and_then(|h| h.join().ok())
+            .unwrap_or_default();
+
+        match status {
+            Ok(s) if s.success() => {}
+            Ok(s) => {
+                let detail = redact_commandcode_secrets(strip_ansi_str(&stderr_text).trim());
+                let msg = if detail.is_empty() {
+                    format!("{display} exited with status {s}. Try running `{login_cmd}` in Terminal.")
+                } else {
+                    format!("{display} error: {detail}")
+                };
+                let _ = tx.send(Err(msg));
+            }
+            Err(err) => {
+                let _ = tx.send(Err(format!("Failed waiting for {display}: {err}")));
+            }
+        }
+    });
+
+    let mut full = String::new();
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(600);
+    loop {
+        if cancel.as_deref().is_some_and(StreamCancelHandle::is_cancelled) {
+            return Ok(full.trim().to_string());
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            if let Ok(mut guard) = child_pid.lock() {
+                if let Some(pid) = guard.take() {
+                    terminate_process_pid(pid);
+                }
+            }
+            return Err(format!("{display} timed out after 600 seconds."));
+        }
+        let next_msg = if let Some(ref handle) = cancel {
+            tokio::select! {
+                _ = handle.cancelled() => return Ok(full.trim().to_string()),
+                res = tokio::time::timeout(remaining, rx.recv()) => res,
+            }
+        } else {
+            tokio::time::timeout(remaining, rx.recv()).await
+        };
+        match next_msg {
+            Ok(Some(Ok(chunk))) => {
+                full.push_str(&chunk);
+                on_chunk(&chunk);
+            }
+            Ok(Some(Err(err))) => return Err(err),
+            Ok(None) => break,
+            Err(_) => return Err(format!("{display} timed out after 600 seconds.")),
+        }
+    }
+
+    let trimmed = full.trim().to_string();
+    if trimmed.is_empty() {
+        return Err(format!("{display} returned an empty response."));
+    }
+    Ok(trimmed)
+}
+
+async fn ask_generic_cli(
+    provider: LlmProvider,
+    prompt: &str,
+    history: &[ChatTurn],
+    system_text: &str,
+    model_override: Option<&str>,
+) -> Result<String, String> {
+    let mut noop = |_chunk: &str| {};
+    stream_generic_cli(
+        provider,
+        prompt,
+        history,
+        system_text,
+        model_override,
+        false,
+        None,
+        &mut noop,
+    )
+    .await
+}
+
+fn build_cli_prompt(prompt: &str, history: &[ChatTurn], system_text: &str) -> String {
+    let mut parts = Vec::new();
+    if !system_text.trim().is_empty() {
+        parts.push(format!("System instructions:\n{}\n", system_text.trim()));
+    }
+    if !history.is_empty() {
+        let mut hist = String::from("Conversation history:\n");
+        for turn in history.iter().rev().take(8).rev() {
+            let role = match turn.role {
+                ChatRole::User => "User",
+                ChatRole::Model => "Assistant",
+            };
+            hist.push_str(&format!("{role}: {}\n", turn.text));
+        }
+        parts.push(hist);
+    }
+    parts.push(format!("User request:\n{prompt}"));
+    parts.join("\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3398,5 +3891,41 @@ mod tests {
             .expect("cancelled waiter should resolve")
             .expect("task should join");
         assert!(observed);
+    }
+
+    #[test]
+    fn developer_cli_providers_parse_and_build_safe_args() {
+        assert_eq!(LlmProvider::parse_strict("claude_code"), Some(LlmProvider::ClaudeCode));
+        assert_eq!(LlmProvider::parse_strict("claude-code"), Some(LlmProvider::ClaudeCode));
+        assert_eq!(LlmProvider::parse_strict("codex"), Some(LlmProvider::Codex));
+        assert_eq!(LlmProvider::parse_strict("gemini_cli"), Some(LlmProvider::GeminiCli));
+        assert_eq!(LlmProvider::parse_strict("gemini-cli"), Some(LlmProvider::GeminiCli));
+
+        let claude_args =
+            build_generic_cli_args(LlmProvider::ClaudeCode, "Fix bug", Some("claude-sonnet-4-6"), true);
+        assert!(claude_args.contains(&"-p".to_string()));
+        assert!(claude_args.contains(&"--permission-mode".to_string()));
+        assert!(claude_args.contains(&"claude-sonnet-4-6".to_string()));
+
+        let codex_args =
+            build_generic_cli_args(LlmProvider::Codex, "Write tests", Some("o4-mini"), true);
+        assert_eq!(codex_args[0], "exec");
+        assert!(codex_args.contains(&"--full-auto".to_string()));
+        assert!(codex_args.contains(&"o4-mini".to_string()));
+
+        let gemini_args =
+            build_generic_cli_args(LlmProvider::GeminiCli, "Audit SQL", Some("gemini-2.5-pro"), true);
+        assert!(gemini_args.contains(&"-p".to_string()));
+        assert!(gemini_args.contains(&"--yolo".to_string()));
+        assert!(gemini_args.contains(&"gemini-2.5-pro".to_string()));
+
+        assert_eq!(
+            build_openai_chat_completions_url(Some("https://openrouter.ai/api/v1/")),
+            "https://openrouter.ai/api/v1/chat/completions"
+        );
+        assert_eq!(
+            build_openai_chat_completions_url(None),
+            "https://api.openai.com/v1/chat/completions"
+        );
     }
 }

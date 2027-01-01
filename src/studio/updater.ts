@@ -81,7 +81,7 @@ export function syncUpdaterSettingsUi(settings: PetSettings): void {
   }
   const meta = document.getElementById("settings-updater-meta");
   if (meta) {
-    const ver = currentSnapshot?.currentVersion ?? "0.1.8";
+    const ver = currentSnapshot?.currentVersion ?? "0.1.9";
     const lastCheck = settings.lastUpdateCheckAt
       ? ` · Last checked: ${new Date(settings.lastUpdateCheckAt).toLocaleString("en-US")}`
       : "";

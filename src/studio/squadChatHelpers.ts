@@ -153,6 +153,9 @@ export interface ProviderRuntimeStatusMap {
   antigravity?: ProviderStatusInfo;
   copilot?: ProviderStatusInfo;
   commandcode?: ProviderStatusInfo;
+  claude_code?: ProviderStatusInfo;
+  codex?: ProviderStatusInfo;
+  gemini_cli?: ProviderStatusInfo;
 }
 
 export interface ProviderModelOption {
@@ -191,6 +194,22 @@ const PROVIDER_PRESET_MODELS: Record<string, ReadonlyArray<ProviderModelOption>>
     { id: "gpt-4.1", label: "gpt-4.1" },
     { id: "claude-3.7-sonnet", label: "claude-3.7-sonnet" },
     { id: "o3-mini", label: "o3-mini" },
+  ],
+  claude_code: [
+    { id: "claude-sonnet-4-6", label: "claude-sonnet-4-6" },
+    { id: "claude-opus-4-6", label: "claude-opus-4-6" },
+    { id: "claude-haiku-4-5", label: "claude-haiku-4-5" },
+  ],
+  codex: [
+    { id: "o4-mini", label: "o4-mini" },
+    { id: "o3", label: "o3" },
+    { id: "gpt-4.1", label: "gpt-4.1" },
+    { id: "codex-mini-latest", label: "codex-mini-latest" },
+  ],
+  gemini_cli: [
+    { id: "gemini-2.5-pro", label: "gemini-2.5-pro" },
+    { id: "gemini-2.5-flash", label: "gemini-2.5-flash" },
+    { id: "gemini-2.0-flash", label: "gemini-2.0-flash" },
   ],
 };
 
@@ -244,6 +263,15 @@ export function resolveProviderConfigStatus(
   }
   if (key === "commandcode") {
     return runtimeStatuses?.commandcode ?? { state: "checking", label: "Checking" };
+  }
+  if (key === "claude_code") {
+    return runtimeStatuses?.claude_code ?? { state: "checking", label: "Checking" };
+  }
+  if (key === "codex") {
+    return runtimeStatuses?.codex ?? { state: "checking", label: "Checking" };
+  }
+  if (key === "gemini_cli") {
+    return runtimeStatuses?.gemini_cli ?? { state: "checking", label: "Checking" };
   }
   return { state: "missing", label: "Unknown" };
 }

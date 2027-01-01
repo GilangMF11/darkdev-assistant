@@ -1053,6 +1053,19 @@ pub async fn run_agent_turn_with_provider(
             )
             .await
         }
+        LlmProvider::ClaudeCode | LlmProvider::Codex | LlmProvider::GeminiCli => {
+            run_generic_cli_agent_turn(
+                app,
+                approval_hub,
+                workspace_root,
+                provider,
+                prompt,
+                history,
+                model_override,
+                stream_id,
+            )
+            .await
+        }
     }
 }
 
@@ -1729,6 +1742,105 @@ async fn run_ollama_agent_turn(
         used_tools,
         streamed: false,
     })
+}
+
+async fn run_generic_cli_agent_turn(
+    app: &AppHandle,
+    approval_hub: &SharedApprovalHub,
+    workspace_root: &Path,
+    provider: LlmProvider,
+    prompt: &str,
+    history: &[ChatTurn],
+    model_override: Option<&str>,
+    stream_id: Option<&str>,
+) -> Result<AgentTurnResult, String> {
+    let display = crate::ai::generic_cli_display_name(provider);
+    let tool_name = format!("{}_agent", provider.as_str());
+    let ws_str = workspace_root.display().to_string();
+
+    approval_hub.reset_cancel();
+    emit_activity(app, &format!("Waiting for approval to run {display}..."));
+    let approved = approval_hub
+        .request_approval(
+            app,
+            &tool_name,
+            format!("Run {display} with workspace tool permissions in {ws_str}"),
+            truncate_bytes(prompt.to_string(), 350),
+        )
+        .await;
+
+    if !approved {
+        let msg = format!("DENIED: User declined running {display}.");
+        record_tool_log(
+            app,
+            provider.as_str(),
+            &tool_name,
+            &json!({ "workspace": ws_str }),
+            &msg,
+        );
+        return Ok(AgentTurnResult {
+            answer: format!("Execution of {display} was cancelled."),
+            used_tools: 0,
+            streamed: false,
+        });
+    }
+
+    let system_text = format!(
+        "You are running inside DarkDev Studio workspace at {ws_str}. Complete the user request accurately and concisely."
+    );
+    emit_activity(app, &format!("Running {display}..."));
+
+    let app_clone = app.clone();
+    let sid_owned = stream_id.map(|s| s.to_string());
+    let mut did_stream = false;
+    let mut on_chunk = |chunk: &str| {
+        if let Some(ref sid) = sid_owned {
+            did_stream = true;
+            let _ = app_clone.emit(
+                "darkdev://ai-stream-chunk",
+                serde_json::json!({ "streamId": sid, "chunk": chunk }),
+            );
+        }
+    };
+
+    let result = crate::ai::stream_generic_cli(
+        provider,
+        prompt,
+        history,
+        &system_text,
+        model_override,
+        true,
+        None,
+        &mut on_chunk,
+    )
+    .await;
+
+    match result {
+        Ok(answer) => {
+            record_tool_log(
+                app,
+                provider.as_str(),
+                &tool_name,
+                &json!({ "workspace": ws_str }),
+                &format!("OK ({} chars)", answer.len()),
+            );
+            Ok(AgentTurnResult {
+                answer,
+                used_tools: 1,
+                streamed: did_stream,
+            })
+        }
+        Err(err) => {
+            record_tool_log(
+                app,
+                provider.as_str(),
+                &tool_name,
+                &json!({ "workspace": ws_str }),
+                &err,
+            );
+            Err(err)
+        }
+    }
 }
 
 /// Delegates multi-step workspace agent execution to the official GitHub Copilot CLI (`copilot`),

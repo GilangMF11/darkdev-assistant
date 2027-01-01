@@ -237,4 +237,13 @@ test("resolveProviderConfigStatus detects API key, local, and CLI login states",
     resolveProviderConfigStatus("antigravity", {}, {}),
     { state: "checking", label: "Checking" }
   );
+  assert.deepEqual(
+    resolveProviderConfigStatus("claude_code", {}, {
+      claude_code: { state: "ready", label: "Logged in" },
+    }),
+    { state: "ready", label: "Logged in" }
+  );
+  assert.ok(getProviderModelOptions("claude_code").some((m) => m.id === "claude-sonnet-4-6"));
+  assert.ok(getProviderModelOptions("codex").some((m) => m.id === "o4-mini"));
+  assert.ok(getProviderModelOptions("gemini_cli").some((m) => m.id === "gemini-2.5-pro"));
 });
